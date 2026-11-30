@@ -260,3 +260,59 @@ Optional hardening: add Cloudflare Access (needs a Zero Trust org; Cloudflare as
 - [x] passkey owner login with setup-code claim and reset-owner recovery
 - [x] Plaid SDK on workerd, cron coexisting with OpenNext, CPU/subrequest measurements
 - [ ] Deploy button run on a fork, real-device passkey test, real claude.ai connector test
+
+## Port contract (foundation / data layer / sync core, branch `work/cf-foundation`)
+
+Written early so the auth + MCP port can code against it. Source of truth is the code; this is the summary.
+
+**Env and bindings** (`lib/db.ts`)
+- `type Env = { DB: D1Database; OAUTH_KV: KVNamespace; OWNER_PASSPHRASE: string; RESET_OWNER?: string; ASSETS?; SELF?; BASE_URL?; PLAID_*? }`.
+- `getEnv()` returns the Env everywhere: Next handlers (OpenNext context), `next dev`, tests. In the Worker entry call **`bindEnv(env)` first thing in `fetch()` and `scheduled()`** (it is a module-level cache; bindings are constant per isolate). `tryGetEnv()` returns undefined instead of throwing. `db()` = `getEnv().DB`.
+- D1 helpers (all in `lib/db.ts`): ``sql`...` `` tagged template (fragments nest; values are always bound), `all/first/exec/batch`, `inList(xs)` (one bound JSON param, use instead of `in (?,?,...)`: D1 allows 100 params per statement), `json()`, `readonlyQuery(sql, maxRows, params)` (validator in `lib/sql-sandbox.ts`).
+- Secrets: **one**, `OWNER_PASSPHRASE` (12+ chars, 20+ recommended). `lib/crypto.ts`: `deriveKey("encryption"|"setup-code"|"session"|"cron")` (HKDF-SHA256, salt `openbursar`), `setupCodeMatches(candidate)` (constant time, for the claim form), `encrypt/decrypt`, `safeEqual`, `randomToken`, `sha256hex`. Use `deriveKey("session")` for the cookie HMAC. Env vars: `envVar(name)` in `lib/env.ts`.
+
+**Schema** (`migrations/`, wrangler D1 migrations; apply with `wrangler d1 migrations apply DB`)
+- Auth tables the other agent owns: `fin_owner(user_id pk, created_at)` (single row; replaces the spike's `fin_members`, no email), `fin_passkeys(credential_id pk, user_id -> fin_owner, public_key, counter, transports, device_type, backed_up, label, created_at, last_used_at)`, and `fin_settings(key, value json text, secret_enc, updated_at)` (use `getSetting/setSetting` from `lib/settings.ts`; the spike's `reset_applied` / `setup_fail` keys live here).
+- Money columns are integer cents (`*_cents`); `agent_*` views expose decimal dollars; booleans 0/1; dates `YYYY-MM-DD` text; ids uuid-v4 text.
+
+**Sync** (`lib/sync.ts`)
+- `syncAll(reason, { connectionId? })`, `syncConnection(id, reason)`, `createConnection(providerId, connected)`, `disconnectConnection(id, opts)`, `recentRefresh()` (5-minute cooldown lookup used by the MCP `refresh` tool).
+- `runScheduledSync(env, ctx)`: call from `scheduled()`. Fans out one connection per invocation (self-fetch `POST /api/cron/connection?id=` with `Authorization: Bearer <deriveKey("cron") hex>`; falls back to inline when the origin is unknown). **The Worker entry's session gate must let `/api/cron/*` and `/api/webhooks/*` through** (both authenticate themselves).
+- Background work uses `runInBackground(promise)` (`lib/background.ts`): `ctx.waitUntil` under Workers.
+- Do not edit `lib/queries.ts` signatures; MCP tool bodies call them. `lib/mcp.ts` only needed a 5-line patch for the `refresh` cooldown and imports (see commit log).
+
+## Deploy (Workers Builds)
+
+Production deploys from Cloudflare Workers Builds (GitHub), not from a dev container.
+- Worker `openbursar`; D1 `openbursar` (binding `DB`, `migrations_dir: migrations`); KV `openbursar-oauth` (binding `OAUTH_KV`). Required secret: `OWNER_PASSPHRASE`.
+- Build command: `npm run build` (= `opennextjs-cloudflare build`, produces `.open-next/`).
+- Deploy command: `npm run deploy` (= `wrangler d1 migrations apply DB --remote && wrangler deploy`). `npm run deploy:local-build` builds first, for a normal machine.
+- `wrangler.jsonc` declares `DB` and `OAUTH_KV` without ids. Wrangler 4.45+ auto-provisions bindings during `wrangler deploy`, but `d1 migrations apply` runs BEFORE the deploy, so on the very first build the database may not exist yet. Unverified. Safe path: pre-create D1 `openbursar` and KV `openbursar-oauth` once (API or dashboard); if migrations still cannot resolve the DB, add its `database_id` to `wrangler.jsonc`.
+
+### Port contract: additions (end of foundation work)
+- **Owner check placeholder:** pages, server actions and owner-only API routes import `getOwner()` from `lib/owner.ts` (null = signed out; `ownerExists()` = has fin_owner a row). The placeholder only passes with `DEV_AUTH_BYPASS=1`. The auth port should re-implement it (same signature) rather than touch every call site. `signOut` in `app/actions.ts` just deletes cookie `__Host-ob_session` (rename to match).
+- **Legacy files left for the auth/MCP port to delete or replace** (they still import Supabase/jose and do not compile): `lib/auth.ts`, `app/login/*`, `app/oauth/consent/*`, `app/api/oauth/protected-resource/route.ts`, `app/api/mcp/route.ts`. `lib/mcp.ts` compiles (imports `recentRefresh`); its `SQL_SCHEMA` text still says Postgres `agent.*` and must say SQLite `agent_*`. `tests/mcp/` was removed (Postgres harness); re-create it on `tests/helpers/db.ts` (`startDb()`, `T`/`W` SQL shorthands).
+- `src/worker.ts` is a placeholder (forwards to OpenNext, exports `scheduled`); replace it.
+- `PLAID_BASE_URL` (optional env) overrides the Plaid host (local proxy/relay for sandbox testing from containers whose workerd bypasses the HTTPS proxy).
+- `OWNER_PASSPHRASE` minimum length 12 (`MIN_PASSPHRASE_LENGTH`).
+
+## Foundation progress (branch `work/cf-foundation`)
+- [x] wrangler.jsonc (DB, OAUTH_KV, daily cron, nodejs_compat), open-next.config.ts, next.config.ts, scripts; Supabase/postgres/jose, `proxy.ts`, `vercel.json`, `scripts/migrate.mjs` removed
+- [x] D1 migrations 0001 schema (cents, fin_owner, fin_passkeys, rules, saved queries), 0002 agent_* views (dollars), 0003 seeded saved queries
+- [x] `lib/db.ts` D1 accessor + SQL builder (works in Next, `next dev`, Worker entry, tests)
+- [x] `lib/queries.ts`, `lib/saved-queries.ts`, `lib/settings.ts`, `lib/rules.ts` on SQLite
+- [x] `lib/sql-sandbox.ts` validator (+ `$N` parameters, AGENT_VIEWS allow-list, join cap) with CI schema-convention test
+- [x] `lib/sync.ts`: D1 batch apply (cursor in the same batch), epoch-ms leases, rules in SQL, sync_runs, `runScheduledSync` fan-out, background via waitUntil
+- [x] `lib/crypto.ts`: one secret, HKDF infos `encryption | setup-code | session | cron`
+- [x] dashboard pages/actions/routes/setup checklist adapted; no auth UI built
+- [x] tests on local D1 (Miniflare via wrangler `getPlatformProxy`) + CI workflow
+- [ ] Not done: README/docs/setup.md/security.md still describe Vercel + Supabase; `docs/` rewrite; data migration script from Supabase; real-browser check of client JS (assets upload is broken in this session's proxy); vinext evaluation
+
+## Decisions made in the port
+- **Rules failure vs atomicity:** the rules statement runs right after the atomic batch, not inside it, so a rule problem can never fail a sync (the Postgres version used a savepoint for the same reason). The cursor and data are atomic.
+- **Transaction `raw` is not stored** (spike behavior; saves rows written and CPU; nothing reads it). Account `raw` is stored.
+- **Fan-out transport:** `SELF` service binding if configured, else self-fetch of BASE_URL / remembered origin, else inline. Remembered origin is written by the dashboard layout (`fin_settings.base_url`).
+- **Queries read the agent_* views** (dollars as REAL) and round to 2 decimals, as before; sums of cents-derived floats can differ from exact integer sums only below the rounding digit.
+- **Leases:** conservative follow-up rule: any request that arrives after the lease was taken triggers one more pass.
+- **Test engine:** wrangler `getPlatformProxy` (workerd + real D1 binding). Wrapped to throw above 100 bound params, which local D1 does not enforce.
+- `build` script = `opennextjs-cloudflare build` with `buildCommand: "next build"` in open-next.config.ts (otherwise OpenNext re-invokes `npm run build` forever).

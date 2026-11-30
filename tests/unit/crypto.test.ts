@@ -1,16 +1,20 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { deriveKey, decrypt, encrypt, masterSecret, randomToken, safeEqual, sha256hex } from "../../lib/crypto";
+import { deriveKey, decrypt, encrypt, masterSecret, randomToken, safeEqual, setupCodeMatches, sha256hex } from "../../lib/crypto";
 
-const KEYS = ["TOKEN_ENC_KEY", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"] as const;
-const saved: Record<string, string | undefined> = {};
-const setKeys = (v: Partial<Record<(typeof KEYS)[number], string>>) => {
-  for (const k of KEYS) delete process.env[k];
+const PINNED = {
+  encryption: "73092150afa64e2ccfec6e6defad6a1c8a02bc515a9e254415a342180f4902bb",
+  setup: "ce7d50a64280d0b0c2812ec3ee11ef3036c4c5ee7f909addb20cd805578ab3b0",
+  session: "68bc47f62c534f7211b2cc4834f72a2ef604bdf946b07205d822fda630e5046a",
+};
+const saved = process.env.OWNER_PASSPHRASE;
+const setKeys = (v: { OWNER_PASSPHRASE?: string }) => {
+  delete process.env.OWNER_PASSPHRASE;
   Object.assign(process.env, v);
 };
-beforeEach(() => { for (const k of KEYS) saved[k] = process.env[k]; setKeys({ TOKEN_ENC_KEY: "unit-test-master-secret" }); });
-afterEach(() => { for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+beforeEach(() => { setKeys({ OWNER_PASSPHRASE: "unit-test-master-secret" }); });
+afterEach(() => { if (saved === undefined) delete process.env.OWNER_PASSPHRASE; else process.env.OWNER_PASSPHRASE = saved; });
 
 describe("encrypt / decrypt", () => {
   test("round trips, including empty and non-ASCII strings", () => {
@@ -28,7 +32,7 @@ describe("encrypt / decrypt", () => {
   });
   test("a different master secret cannot decrypt", () => {
     const enc = encrypt("secret");
-    setKeys({ TOKEN_ENC_KEY: "another-master-secret" });
+    setKeys({ OWNER_PASSPHRASE: "another-master-secret" });
     assert.throws(() => decrypt(enc));
   });
   test("tampering with any part is detected", () => {
@@ -43,58 +47,55 @@ describe("encrypt / decrypt", () => {
   });
 });
 
-describe("key derivation", () => {
+describe("key derivation (one secret, HKDF with distinct info strings)", () => {
   test("is deterministic, 32 bytes, and separated by purpose", () => {
     const a = deriveKey("encryption");
     assert.equal(a.length, 32);
     assert.deepEqual(a, deriveKey("encryption"));
-    assert.notDeepEqual(a, deriveKey("agent_reader"));
+    const all = (["encryption", "setup-code", "session", "cron"] as const).map((p) => deriveKey(p).toString("hex"));
+    assert.equal(new Set(all).size, 4, "every purpose derives a different key");
   });
-  test("is stable across processes (pinned vector, and a child process agrees)", () => {
-    setKeys({ TOKEN_ENC_KEY: "0".repeat(64) });
-    const here = deriveKey("agent_reader").toString("hex");
-    // Pinned: changing this value would lock every existing deployment out of its encrypted data and
-    // change the agent_reader password that scripts/migrate.mjs sets.
-    assert.equal(here, "e19efd3d67a9b76737ab391eb1c510610f360031620e598ffc07b393d542ddef");
-    assert.equal(deriveKey("encryption").toString("hex"), "73092150afa64e2ccfec6e6defad6a1c8a02bc515a9e254415a342180f4902bb");
+  test("is stable across processes (pinned vectors, and a child process agrees)", () => {
+    setKeys({ OWNER_PASSPHRASE: "0".repeat(64) });
+    // Pinned: changing these would lock every existing deployment out of its encrypted data and sessions.
+    assert.equal(deriveKey("encryption").toString("hex"), PINNED.encryption);
+    assert.equal(deriveKey("setup-code").toString("hex"), PINNED.setup);
+    assert.equal(deriveKey("session").toString("hex"), PINNED.session);
     const out = execFileSync(
       process.execPath,
-      ["--import", "tsx", "--input-type=module", "-e", `import { deriveKey } from "./lib/crypto.ts"; process.stdout.write(deriveKey("agent_reader").toString("hex"))`],
-      { env: { ...process.env, TOKEN_ENC_KEY: "0".repeat(64) }, encoding: "utf8" },
+      ["--import", "tsx", "--input-type=module", "-e", `import { deriveKey } from "./lib/crypto.ts"; process.stdout.write(deriveKey("encryption").toString("hex"))`],
+      { env: { ...process.env, OWNER_PASSPHRASE: "0".repeat(64) }, encoding: "utf8" },
     );
-    assert.equal(out, here);
+    assert.equal(out, PINNED.encryption);
   });
   test("ciphertext written by one process decrypts in another", () => {
-    setKeys({ TOKEN_ENC_KEY: "cross-process" });
+    setKeys({ OWNER_PASSPHRASE: "cross-process-passphrase" });
     const enc = encrypt("hello from parent");
     const out = execFileSync(
       process.execPath,
       ["--import", "tsx", "--input-type=module", "-e", `import { decrypt } from "./lib/crypto.ts"; process.stdout.write(decrypt(process.argv[1]))`, enc],
-      { env: { ...process.env, TOKEN_ENC_KEY: "cross-process" }, encoding: "utf8" },
+      { env: { ...process.env, OWNER_PASSPHRASE: "cross-process-passphrase" }, encoding: "utf8" },
     );
     assert.equal(out, "hello from parent");
   });
-  test("the migration runner and lib/crypto derive the same agent_reader password", async () => {
-    // scripts/migrate.mjs duplicates the derivation (it cannot import TS); keep them in lockstep.
-    const { hkdfSync } = await import("node:crypto");
-    setKeys({ TOKEN_ENC_KEY: "lockstep" });
-    const viaMigrate = Buffer.from(hkdfSync("sha256", Buffer.from("lockstep", "utf8"), "openbursar", "agent_reader", 32)).toString("hex");
-    assert.equal(deriveKey("agent_reader").toString("hex"), viaMigrate);
-  });
 });
 
-describe("master secret precedence", () => {
-  test("TOKEN_ENC_KEY > SUPABASE_SECRET_KEY > SUPABASE_SERVICE_ROLE_KEY", () => {
-    setKeys({ TOKEN_ENC_KEY: "a", SUPABASE_SECRET_KEY: "b", SUPABASE_SERVICE_ROLE_KEY: "c" });
-    assert.equal(masterSecret().source, "TOKEN_ENC_KEY");
-    setKeys({ SUPABASE_SECRET_KEY: "b", SUPABASE_SERVICE_ROLE_KEY: "c" });
-    assert.equal(masterSecret().source, "SUPABASE_SECRET_KEY");
-    setKeys({ SUPABASE_SERVICE_ROLE_KEY: "c" });
-    assert.equal(masterSecret().source, "SUPABASE_SERVICE_ROLE_KEY");
+describe("OWNER_PASSPHRASE", () => {
+  test("the setup code is the passphrase: matches only itself, in constant-time form", () => {
+    setKeys({ OWNER_PASSPHRASE: "my long owner passphrase" });
+    assert.equal(setupCodeMatches("my long owner passphrase"), true);
+    assert.equal(setupCodeMatches("my long owner passphrasE"), false);
+    assert.equal(setupCodeMatches(""), false);
+    assert.equal(setupCodeMatches("x".repeat(10_000)), false);
   });
-  test("with none set, a helpful error", () => {
+  test("the setup-code key is not the encryption key (typing it never reveals the data key)", () => {
+    assert.notDeepEqual(deriveKey("setup-code"), deriveKey("encryption"));
+  });
+  test("with none set, or too short, a helpful error", () => {
     setKeys({});
     assert.throws(() => encrypt("x"), /No master secret/);
+    setKeys({ OWNER_PASSPHRASE: "short" });
+    assert.throws(() => masterSecret(), /too short/);
   });
 });
 

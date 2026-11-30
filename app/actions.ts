@@ -2,18 +2,17 @@
 // Server actions. Every one re-checks the owner session.
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { db } from "@/lib/db";
-import { env } from "@/lib/env";
-import { getOwner, supabaseServer } from "@/lib/supabase/server";
+import { exec, first, sql } from "@/lib/db";
+import { getOwner } from "@/lib/owner";
+import { runInBackground } from "@/lib/background";
 import { setSecret, setSetting } from "@/lib/settings";
-import { createConnection, disconnectConnection, syncAll } from "@/lib/sync";
+import { createConnection, disconnectConnection, recentRefresh, syncAll } from "@/lib/sync";
 import { providerCtx, ProviderError } from "@/lib/providers";
 import { createSandboxItem, plaidProvider } from "@/lib/providers/plaid";
 import { demoProvider } from "@/lib/providers/demo";
-import { applyRulesToAll, parseRule } from "@/lib/rules";
-import { getSavedQuery, runSavedQuery, validateQueryInput } from "@/lib/saved-queries";
+import { applyRulesToAll, deleteRuleRow, insertRule, parseRule, setRuleEnabledRow } from "@/lib/rules";
+import { deleteSavedQuery, getSavedQuery, runSavedQuery, saveQuery as storeQuery, validateQueryInput } from "@/lib/saved-queries";
 
 type Result = { error?: string } | void;
 
@@ -26,16 +25,15 @@ const msg = (e: unknown) => (e instanceof ProviderError ? e.hint ?? e.message : 
 
 export async function refreshAll(): Promise<Result> {
   await owner();
-  const [recent] = await db()`select 1 from fin.sync_runs where kind = 'refresh' and started_at > now() - interval '5 minutes' limit 1`;
-  if (recent) return { error: "A sync ran in the last 5 minutes." };
-  after(() => syncAll("refresh"));
+  if (await recentRefresh()) return { error: "A sync ran in the last 5 minutes." };
+  runInBackground(() => syncAll("refresh"));
   await new Promise((r) => setTimeout(r, 300));
   revalidatePath("/", "layout");
 }
 
 export async function syncConnectionNow(id: string): Promise<Result> {
   await owner();
-  after(() => syncAll("refresh", { connectionId: id }));
+  runInBackground(() => syncAll("refresh", { connectionId: id }));
   await new Promise((r) => setTimeout(r, 300));
   revalidatePath("/", "layout");
 }
@@ -49,7 +47,7 @@ export async function removeConnection(id: string, keepHistory: boolean): Promis
 
 export async function toggleAccountHidden(accountId: string, hidden: boolean): Promise<Result> {
   await owner();
-  await db()`update fin.accounts set hidden = ${hidden} where id = ${accountId}`;
+  await exec(sql`update fin_accounts set hidden = ${hidden} where id = ${accountId}`);
   revalidatePath("/", "layout");
 }
 
@@ -73,7 +71,7 @@ export async function savePlaidKeys(_prev: unknown, form: FormData): Promise<{ e
 
 export async function addDemo(): Promise<Result> {
   await owner();
-  const [existing] = await db()`select 1 from fin.connections where provider = 'demo' and status <> 'disconnected' limit 1`;
+  const existing = await first(sql`select 1 as x from fin_connections where provider = 'demo' and status <> 'disconnected' limit 1`);
   if (existing) return { error: "Demo data is already connected." };
   const ctx = await providerCtx(demoProvider);
   const id = await createConnection("demo", await demoProvider.complete(ctx, {}));
@@ -88,7 +86,7 @@ export async function addSandboxBank(): Promise<Result> {
     const { publicToken } = await createSandboxItem(ctx);
     const connected = await plaidProvider.complete(ctx, { public_token: publicToken, institution: { name: "First Platypus Bank (test)" } });
     const id = await createConnection("plaid", connected);
-    after(() => syncAll("connect", { connectionId: id }));
+    runInBackground(() => syncAll("connect", { connectionId: id }));
   } catch (e) {
     return { error: msg(e) };
   }
@@ -112,14 +110,6 @@ export async function setTheme(theme: string): Promise<void> {
   revalidatePath("/", "layout");
 }
 
-export async function revokeClient(clientId: string): Promise<Result> {
-  await owner();
-  const sb = await supabaseServer();
-  const { error } = await sb.auth.oauth.revokeGrant({ clientId });
-  if (error) return { error: error.message };
-  revalidatePath("/settings");
-}
-
 // ---- categorization rules (extension tier 1) ----
 const num = (v: FormDataEntryValue | null) => {
   const s = String(v ?? "").trim().replace(/,/g, "");
@@ -138,8 +128,7 @@ export async function addRule(_prev: unknown, form: FormData): Promise<{ error?:
       },
       action: { category: String(form.get("category") ?? "") || undefined, is_transfer: t === "yes" ? true : t === "no" ? false : undefined },
     });
-    const sql = db();
-    await sql`insert into fin.rules (name, match, action, priority) values (${r.name}, ${sql.json(r.match as never)}, ${sql.json(r.action as never)}, ${r.priority})`;
+    await insertRule(r);
     await applyRulesToAll();
   } catch (e) {
     return { error: (e as Error).message };
@@ -150,14 +139,14 @@ export async function addRule(_prev: unknown, form: FormData): Promise<{ error?:
 
 export async function setRuleEnabled(id: string, enabled: boolean): Promise<Result> {
   await owner();
-  await db()`update fin.rules set enabled = ${enabled} where id = ${id}`;
+  await setRuleEnabledRow(id, enabled);
   await applyRulesToAll();
   revalidatePath("/", "layout");
 }
 
 export async function deleteRule(id: string): Promise<Result> {
   await owner();
-  await db()`delete from fin.rules where id = ${id}`;
+  await deleteRuleRow(id);
   await applyRulesToAll();
   revalidatePath("/", "layout");
 }
@@ -189,17 +178,9 @@ export async function saveQuery(_prev: unknown, form: FormData): Promise<{ error
       slug: String(form.get("slug") ?? ""), title: String(form.get("title") ?? ""), description: String(form.get("description") ?? ""),
       sql: String(form.get("sql") ?? ""), params, expose_as_tool: form.get("expose_as_tool") === "on", show_on_dashboard: form.get("show_on_dashboard") === "on",
     });
-    const sql = db();
-    if (id) {
-      await sql`update fin.saved_queries set slug = ${q.slug}, title = ${q.title}, description = ${q.description}, sql = ${q.sql},
-        params = ${sql.json(q.params as never)}, expose_as_tool = ${q.expose_as_tool}, show_on_dashboard = ${q.show_on_dashboard} where id = ${id}`;
-    } else {
-      await sql`insert into fin.saved_queries (slug, title, description, sql, params, expose_as_tool, show_on_dashboard)
-        values (${q.slug}, ${q.title}, ${q.description}, ${q.sql}, ${sql.json(q.params as never)}, ${q.expose_as_tool}, ${q.show_on_dashboard})`;
-    }
+    await storeQuery(id || null, q);
   } catch (e) {
-    const err = e as Error & { code?: string };
-    return { error: err.code === "23505" ? "That slug is already used by another query." : err.message };
+    return { error: (e as Error).message };
   }
   revalidatePath("/", "layout");
   return { ok: true };
@@ -207,7 +188,7 @@ export async function saveQuery(_prev: unknown, form: FormData): Promise<{ error
 
 export async function deleteQuery(id: string): Promise<Result> {
   await owner();
-  await db()`delete from fin.saved_queries where id = ${id}`;
+  await deleteSavedQuery(id);
   revalidatePath("/", "layout");
 }
 
@@ -224,38 +205,8 @@ export async function testQuery(id: string): Promise<{ error?: string; rows?: Re
   }
 }
 
+/** PLACEHOLDER until the passkey session lands: clears the session cookie the auth port sets. */
 export async function signOut(): Promise<void> {
-  const sb = await supabaseServer();
-  await sb.auth.signOut();
+  (await cookies()).delete("__Host-ob_session");
   redirect("/login");
-}
-
-// ---- login (email link or 6-digit code) ----
-export async function sendLogin(_prev: unknown, form: FormData): Promise<{ sent?: string; error?: string }> {
-  const email = String(form.get("email") ?? "").trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email address." };
-  const next = String(form.get("next") ?? "/");
-  // Only owner emails get a message, but the response is identical either way (no enumeration).
-  if (env.ownerEmails.includes(email)) {
-    const sb = await supabaseServer();
-    const { error } = await sb.auth.signInWithOtp({
-      email, options: { shouldCreateUser: true, emailRedirectTo: `${env.baseUrl}/auth/callback?next=${encodeURIComponent(safeNext(next))}` },
-    });
-    if (error && !/rate/i.test(error.message)) return { error: error.message };
-    if (error) return { error: "Too many emails sent. Wait a minute and try again." };
-  }
-  return { sent: email };
-}
-
-export async function verifyCode(_prev: unknown, form: FormData): Promise<{ error?: string }> {
-  const email = String(form.get("email") ?? "").trim().toLowerCase();
-  const token = String(form.get("code") ?? "").replace(/\s/g, "");
-  const sb = await supabaseServer();
-  const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
-  if (error) return { error: "That code didn't work. Check it or request a new one." };
-  redirect(safeNext(String(form.get("next") ?? "/")));
-}
-
-function safeNext(n: string) {
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/";
 }

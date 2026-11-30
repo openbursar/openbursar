@@ -1,8 +1,7 @@
 // SnapTrade end to end: fake API -> snaptradeProvider -> syncAll -> database -> the queries the Investments page uses.
-import { closeDb, count, resetData, today } from "../helpers/db";
-import { test, describe, beforeEach, afterEach, after } from "node:test";
+import { closeDb, count, resetData, today, startDb, T, W } from "../helpers/db";
+import { test, describe, before, beforeEach, afterEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { db } from "../../lib/db";
 import { decrypt } from "../../lib/crypto";
 import { snaptradeProvider } from "../../lib/providers/snaptrade";
 import { createConnection, disconnectConnection, syncAll } from "../../lib/sync";
@@ -12,6 +11,7 @@ import { ACCT_BRK, ACCT_IRA, CLIENT_ID, CONSUMER_KEY, baseWorld, installFakeSnap
 after(closeDb);
 let fake: ReturnType<typeof installFakeSnaptrade>;
 let world = baseWorld();
+before(startDb);
 beforeEach(async () => { await resetData(); world = baseWorld(); fake = installFakeSnaptrade(world); });
 afterEach(() => fake.restore());
 
@@ -20,7 +20,7 @@ async function connect() {
   const c = await snaptradeProvider.complete(ctx(), { client_id: CLIENT_ID, consumer_key: CONSUMER_KEY });
   return createConnection("snaptrade", c);
 }
-const conn = async (id: string) => (await db()`select * from fin.connections where id = ${id}`)[0];
+const conn = async (id: string) => (await T`select * from fin_connections where id = ${id}`)[0];
 
 describe("SnapTrade sync into the database", () => {
   test("first sync writes accounts, holdings (with cash), snapshots and investment activity", async () => {
@@ -33,14 +33,14 @@ describe("SnapTrade sync into the database", () => {
     assert.equal(r.investment_transactions, 5);
 
     // accounts: investment, balance = total value
-    const accts = await db()`select name, type, current_balance::float8 as bal, currency, mask from fin.accounts order by name`;
+    const accts = await T`select name, type, current_balance_cents / 100.0 as bal, currency, mask from fin_accounts order by name`;
     assert.deepEqual(accts.map((a) => [a.name, a.type, a.bal, a.currency, a.mask]), [
       ["Individual Brokerage", "investment", 5980, "USD", "5521"],
       ["ROTH IRA", "investment", 6250.5, "USD", "7740"],
     ]);
 
-    // agent.holdings: latest positions incl. the cash position, ticker/type/cost basis
-    const h = await db()`select account, ticker, security_type, quantity::float8 as qty, price::float8 as price, value::float8 as value, cost_basis::float8 as cost from agent.holdings order by account, ticker`;
+    // agent_holdings: latest positions incl. the cash position, ticker/type/cost basis
+    const h = await T`select account, ticker, security_type, quantity as qty, price as price, value as value, cost_basis as cost from agent_holdings order by account, ticker`;
     const row = (acct: string, t: string) => h.find((x) => x.account === acct && x.ticker === t)!;
     assert.equal(h.length, 7); // AAPL, VTI, SPAXX, call, CUR:USD | VXUS, CUR:USD
     assert.deepEqual([row("Individual Brokerage", "AAPL").value, row("Individual Brokerage", "AAPL").cost, row("Individual Brokerage", "AAPL").security_type], [1905, 1500, "equity"]);
@@ -55,12 +55,12 @@ describe("SnapTrade sync into the database", () => {
     assert.equal(total("ROTH IRA"), 6250.5);
 
     // portfolio_value_daily equals the account totals
-    const pv = await db()`select account, value::float8 as value, cost_basis::float8 as cost from agent.portfolio_value_daily where date = ${today()} order by account`;
+    const pv = await T`select account, value as value, cost_basis as cost from agent_portfolio_value_daily where date = ${today()} order by account`;
     assert.deepEqual(pv.map((p) => [p.account, p.value]), [["Individual Brokerage", 5980], ["ROTH IRA", 6250.5]]);
     assert.equal(await count("balance_snapshots"), 2);
 
     // investment transactions: negative = cash out
-    const t = await db()`select type, subtype, ticker, quantity::float8 as qty, amount::float8 as amount, fees::float8 as fees, currency, date::text as date from agent.investment_transactions order by date desc`;
+    const t = await T`select type, subtype, ticker, quantity as qty, amount as amount, fees as fees, currency, date from agent_investment_transactions order by date desc`;
     assert.equal(t.length, 5);
     const byType = (ty: string, st?: string) => t.find((x) => x.type === ty && (!st || x.subtype === st))!;
     assert.deepEqual([byType("buy").amount, byType("buy").qty, byType("buy").ticker, byType("buy").date, byType("buy").currency], [-1905, 10, "AAPL", "2026-11-20", "USD"]);
@@ -73,7 +73,7 @@ describe("SnapTrade sync into the database", () => {
     const c = await conn(id);
     assert.equal(c.status, "ok");
     assert.equal(c.error, null);
-    assert.deepEqual(c.cursor, { activity: { [ACCT_BRK]: today(), [ACCT_IRA]: today() } });
+    assert.deepEqual(JSON.parse(c.cursor), { activity: { [ACCT_BRK]: today(), [ACCT_IRA]: today() } });
     assert.ok(fake.calls.every((x) => x.signatureOk));
   });
 
@@ -83,7 +83,7 @@ describe("SnapTrade sync into the database", () => {
     const c = await conn(id);
     assert.ok(!String(c.secret_enc).includes(CONSUMER_KEY));
     assert.deepEqual(JSON.parse(decrypt(c.secret_enc)), { clientId: CLIENT_ID, consumerKey: CONSUMER_KEY });
-    const all = JSON.stringify([results, c.error, await db()`select summary from fin.sync_runs`]);
+    const all = JSON.stringify([results, c.error, await T`select summary from fin_sync_runs`]);
     assert.ok(!all.includes(CONSUMER_KEY));
   });
 
@@ -104,7 +104,7 @@ describe("SnapTrade sync into the database", () => {
     assert.equal(Number(hist.series[0].value), 12230.5);
     const act = await q.investmentActivity({});
     assert.equal(act.activity.length, 5);
-    const nw = await q.holdings({ account_id: String((await db()`select id from fin.accounts where name = 'ROTH IRA'`)[0].id) });
+    const nw = await q.holdings({ account_id: String((await T`select id from fin_accounts where name = 'ROTH IRA'`)[0].id) });
     assert.equal(nw.total_value, 6250.5);
   });
 
@@ -121,7 +121,7 @@ describe("SnapTrade sync into the database", () => {
     assert.deepEqual(r.errors, []);
     assert.equal(await count("investment_transactions"), 6); // 5 + 1 new, no duplicates from the overlap window
     assert.equal(await count("holding_snapshots", `date = '${today()}'`), 6); // today's snapshot replaced, not appended
-    const h = await db()`select ticker from agent.holdings where account = 'Individual Brokerage' order by ticker`;
+    const h = await T`select ticker from agent_holdings where account = 'Individual Brokerage' order by ticker`;
     assert.ok(!h.some((x) => x.ticker === "VTI"));
     const txCalls = fake.calls.filter((c) => c.path.endsWith("/transactions") && c.path.includes(ACCT_BRK));
     const d = new Date(Date.parse(today() + "T00:00:00Z") - 7 * 86400_000).toISOString().slice(0, 10);

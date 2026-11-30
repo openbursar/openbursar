@@ -1,34 +1,83 @@
-// Shared setup for the DB-backed suites (tests/db, tests/mcp). Import this FIRST in a test file:
-// it applies the test env defaults before any lib/* module reads process.env.
+// Shared setup for the D1-backed suites (tests/db). Import this FIRST in a test file.
+//
+// Why wrangler's getPlatformProxy (Miniflare + workerd) and not better-sqlite3: it is the same D1 engine and the same
+// D1 binding API the Worker uses (prepare/bind/batch semantics, json_each, UPSERT, window functions, the authorizer),
+// so a green suite means the SQL runs on workerd. better-sqlite3 would need a hand-written D1 shim and a native build.
+// Cost: ~1 s startup per test file. The binding is wrapped to enforce D1's 100-bound-parameters-per-statement limit,
+// which local workerd does not enforce but production D1 does.
 import { applyTestEnv } from "../env.mjs";
 applyTestEnv();
 
-import { db } from "../../lib/db";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getPlatformProxy } from "wrangler";
+import type { D1Database, D1PreparedStatement, KVNamespace } from "@cloudflare/workers-types";
+import { all, bindEnv, exec, raw as sqlRaw, sql, type Env } from "../../lib/db";
 import { demoProvider } from "../../lib/providers/demo";
 import { createConnection, syncAll } from "../../lib/sync";
 import { localDate } from "../../lib/settings";
 
-/** The tests TRUNCATE the fin schema, so refuse to run against anything that does not look like a test database. */
-export function assertTestDatabase() {
-  const url = process.env.POSTGRES_URL ?? process.env.DATABASE_URL;
-  if (!url) throw new Error("DB tests need POSTGRES_URL (see README > Testing).");
-  const name = decodeURIComponent(new URL(url).pathname.slice(1));
-  if (!/test/i.test(name) && process.env.OB_TEST_ALLOW_ANY_DB !== "1") {
-    throw new Error(`Refusing to wipe database "${name}": the name must contain "test" (or set OB_TEST_ALLOW_ANY_DB=1).`);
-  }
+const MAX_PARAMS = 100;
+
+function limitParams(d: D1Database): D1Database {
+  return new Proxy(d, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (q: string) => {
+          const st = target.prepare(q);
+          return new Proxy(st, {
+            get(t, p) {
+              if (p === "bind") {
+                return (...args: unknown[]) => {
+                  if (args.length > MAX_PARAMS) throw new Error(`D1 limit: ${args.length} bound parameters (max ${MAX_PARAMS}) in: ${q.slice(0, 80)}`);
+                  return (t as unknown as { bind: (...a: unknown[]) => D1PreparedStatement }).bind(...args);
+                };
+              }
+              const v = (t as unknown as Record<string | symbol, unknown>)[p];
+              return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+            },
+          });
+        };
+      }
+      const v = (target as unknown as Record<string | symbol, unknown>)[prop];
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
 }
 
-/** Empty every data table (keeps fin.schema_migrations and the schema itself). */
-export async function resetData() {
-  assertTestDatabase();
-  await db()`truncate fin.settings, fin.members, fin.connections, fin.securities, fin.sync_runs restart identity cascade`;
+/** Split a migration file into statements (comments stripped; none of ours has ';' inside a string). */
+export function migrationStatements(file: string): string[] {
+  return readFileSync(file, "utf8").replace(/--.*$/gm, "").split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter(Boolean);
+}
+export const migrationFiles = () => readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort().map((f) => join("migrations", f));
+
+let proxy: Awaited<ReturnType<typeof getPlatformProxy>> | undefined;
+let rawDb: D1Database;
+
+/** Start an in-memory local D1, apply every migration, bind it as the app's Env. Call in `before()`. */
+export async function startDb() {
+  proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", persist: false });
+  rawDb = (proxy.env as unknown as { DB: D1Database }).DB;
+  for (const f of migrationFiles()) for (const stmt of migrationStatements(f)) await rawDb.prepare(stmt).run();
+  bindEnv({ DB: limitParams(rawDb), OAUTH_KV: (proxy.env as unknown as { OAUTH_KV: KVNamespace }).OAUTH_KV, OWNER_PASSPHRASE: process.env.OWNER_PASSPHRASE! } satisfies Env);
 }
 
-/** Close the connection pools so the test process can exit. */
 export async function closeDb() {
-  await db().end({ timeout: 2 });
-  const ro = (globalThis as unknown as { _ro?: { end: (o?: { timeout: number }) => Promise<void> } })._ro;
-  if (ro) await ro.end({ timeout: 2 });
+  await proxy?.dispose();
+  proxy = undefined;
+}
+
+/** Tagged-template shorthand: `await T`select ...`` returns rows. */
+export const T = (s: TemplateStringsArray, ...v: unknown[]) => all(sql(s, ...v));
+/** Tagged-template write: returns rows changed. */
+export const W = (s: TemplateStringsArray, ...v: unknown[]) => exec(sql(s, ...v));
+
+/** Empty every data table (keeps the schema and the seeded saved queries' table). */
+export async function resetData() {
+  for (const t of ["fin_sync_runs", "fin_recurring_streams", "fin_investment_transactions", "fin_holding_snapshots", "fin_securities", "fin_transactions",
+    "fin_balance_snapshots", "fin_accounts", "fin_connections", "fin_settings", "fin_rules", "fin_passkeys", "fin_owner"]) {
+    await W`delete from ${sqlRaw(t)}`;
+  }
 }
 
 export const today = () => localDate("UTC");
@@ -40,9 +89,9 @@ export async function seedDemo() {
   return { id, results };
 }
 
-/** Row count of a fin table. */
+/** Row count of a fin table (name without the fin_ prefix). */
 export async function count(table: string, where = "true"): Promise<number> {
-  const [r] = await db().unsafe(`select count(*)::int as n from fin.${table} where ${where}`);
+  const [r] = await T`select count(*) as n from ${sqlRaw("fin_" + table)} where ${sqlRaw(where)}`;
   return Number(r.n);
 }
 

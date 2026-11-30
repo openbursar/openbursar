@@ -1,14 +1,12 @@
-import { after } from "next/server";
-import { db } from "@/lib/db";
+import { exec, sql } from "@/lib/db";
+import { runInBackground } from "@/lib/background";
 import { disconnectConnection, syncAll } from "@/lib/sync";
 import { jsonError, ownerRoute, UUID_RE } from "@/lib/http";
-
-export const maxDuration = 300;
 
 /** Sync one connection now. */
 export const POST = ownerRoute<{ id: string }>(async (_req, { id }) => {
   if (!UUID_RE.test(id)) return jsonError("invalid id");
-  after(() => syncAll("refresh", { connectionId: id }));
+  runInBackground(() => syncAll("refresh", { connectionId: id }));
   return Response.json({ ok: true, queued: true });
 });
 
@@ -17,7 +15,7 @@ export const PATCH = ownerRoute<{ id: string }>(async (req, { id }) => {
   if (!UUID_RE.test(id)) return jsonError("invalid id");
   const body = (await req.json().catch(() => ({}))) as { institution_name?: string };
   if (typeof body.institution_name === "string") {
-    await db()`update fin.connections set institution_name = ${body.institution_name.slice(0, 100)} where id = ${id}`;
+    await exec(sql`update fin_connections set institution_name = ${body.institution_name.slice(0, 100)} where id = ${id}`);
   }
   return Response.json({ ok: true });
 });

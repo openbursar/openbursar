@@ -1,11 +1,12 @@
-// Categorization rules (extension tier 1). Matching and application are set-based SQL (fin.rule_matches /
-// fin.apply_rules in migration 0004); this module is the typed wrapper.
+// Categorization rules (extension tier 1). Matching and application are set-based SQL generated here (the plpgsql
+// fin.rule_matches / fin.apply_rules of the Postgres version do not port): the enabled rules travel as ONE JSON
+// parameter and are expanded with json_each, so a statement never nears D1's 100-bound-parameter limit.
 //
 // Precedence (documented in DESIGN.md):
 //   category:    category_user > category_rule (first matching enabled rule by priority) > category_provider
 //   is_transfer: rule (is_transfer_rule, when a matching rule sets it) > provider flag. The provider's value is
 //                never overwritten, so disabling or deleting a rule restores it.
-import { db } from "./db";
+import { all, exec, first, json, raw, sql, type Sql } from "./db";
 import { CATEGORIES } from "./categories";
 
 export type RuleMatch = {
@@ -13,7 +14,7 @@ export type RuleMatch = {
   account_id?: string; provider_category?: string;
 };
 export type RuleAction = { category?: string; is_transfer?: boolean };
-export type Rule = { id: string; name: string; enabled: boolean; priority: number; match: RuleMatch; action: RuleAction; created_at: Date; matches: number };
+export type Rule = { id: string; name: string; enabled: boolean; priority: number; match: RuleMatch; action: RuleAction; created_at: string; matches: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,17 +55,98 @@ export function parseRule(input: { name?: string; match: RuleMatch; action: Rule
   return { name: name || `${label} → ${action.category ? CATEGORIES[action.category].label : action.is_transfer ? "transfer" : "not a transfer"}`.slice(0, 120), match, action, priority: input.priority ?? 100 };
 }
 
+type RuleRow = { id: string; name: string; enabled: number; priority: number; match: string; action: string; created_at: string };
+
+// ---------- persistence ----------
+
+export async function insertRule(r: ReturnType<typeof parseRule>) {
+  await exec(sql`insert into fin_rules (id, name, match, action, priority) values (${crypto.randomUUID()}, ${r.name}, ${json(r.match)}, ${json(r.action)}, ${r.priority})`);
+}
+export async function setRuleEnabledRow(id: string, enabled: boolean) {
+  await exec(sql`update fin_rules set enabled = ${enabled} where id = ${id}`);
+}
+export async function deleteRuleRow(id: string) {
+  await exec(sql`delete from fin_rules where id = ${id}`);
+}
+
+// ---------- matching and application (SQL) ----------
+
+/**
+ * SQL boolean: does the rule in json_each row `r` match transaction alias `t`? The rule JSON is
+ * {"m": {...match, amounts in CENTS}, "c": category|null, "x": 0|1|null}. An empty match matches nothing.
+ */
+const matchSql = (r: string, t: string) => raw(`(
+  (json_extract(${r}.value,'$.m.merchant_contains') is not null or json_extract(${r}.value,'$.m.description_contains') is not null
+   or json_extract(${r}.value,'$.m.amount_min') is not null or json_extract(${r}.value,'$.m.amount_max') is not null
+   or json_extract(${r}.value,'$.m.account_id') is not null or json_extract(${r}.value,'$.m.provider_category') is not null)
+  and (json_extract(${r}.value,'$.m.merchant_contains') is null
+       or instr(lower(coalesce(${t}.merchant, ${t}.description, '')), lower(json_extract(${r}.value,'$.m.merchant_contains'))) > 0)
+  and (json_extract(${r}.value,'$.m.description_contains') is null
+       or instr(lower(coalesce(${t}.description, '')), lower(json_extract(${r}.value,'$.m.description_contains'))) > 0)
+  and (json_extract(${r}.value,'$.m.amount_min') is null or ${t}.amount_cents >= json_extract(${r}.value,'$.m.amount_min'))
+  and (json_extract(${r}.value,'$.m.amount_max') is null or ${t}.amount_cents <= json_extract(${r}.value,'$.m.amount_max'))
+  and (json_extract(${r}.value,'$.m.account_id') is null or ${t}.account_id = lower(json_extract(${r}.value,'$.m.account_id')))
+  and (json_extract(${r}.value,'$.m.provider_category') is null
+       or upper(coalesce(${t}.category_provider, '')) = upper(json_extract(${r}.value,'$.m.provider_category')))
+)`);
+
+const cents = (n: unknown) => (typeof n === "number" ? Math.round(n * 100) : null);
+const ruleMatchJson = (r: RuleRow) => {
+  const m = JSON.parse(r.match) as RuleMatch;
+  return { ...m, amount_min: cents(m.amount_min), amount_max: cents(m.amount_max) };
+};
+
+/** Enabled rules in precedence order (priority, created_at, id) as the JSON array that applyRulesSql expands. */
+export async function compiledRules(): Promise<string> {
+  const rows = await all<RuleRow>(sql`select * from fin_rules where enabled = 1 order by priority, created_at, id`);
+  return JSON.stringify(rows.map((r) => {
+    const a = JSON.parse(r.action) as RuleAction;
+    return {
+      m: ruleMatchJson(r),
+      c: typeof a.category === "string" && a.category !== "" ? a.category : null,
+      x: typeof a.is_transfer === "boolean" ? (a.is_transfer ? 1 : 0) : null,
+    };
+  }));
+}
+
+/**
+ * One set-based statement that recomputes category_rule / is_transfer_rule for the transactions selected by `scope`
+ * (a predicate over fin_transactions alias t). Never touches category_user. Only rows whose value changes are
+ * written, so the statement's change count is the number of transactions that changed.
+ */
+export function applyRulesSql(rulesJson: string, scope: Sql): Sql {
+  return sql`
+    with rules as (select key, value from json_each(${rulesJson})),
+    calc as (
+      select t.id,
+        (select json_extract(r.value,'$.c') from rules r
+          where json_extract(r.value,'$.c') is not null and ${matchSql("r", "t")} order by r.key limit 1) as cat,
+        (select json_extract(r.value,'$.x') from rules r
+          where json_extract(r.value,'$.x') is not null and ${matchSql("r", "t")} order by r.key limit 1) as xfer
+      from fin_transactions t where ${scope}
+    )
+    update fin_transactions set category_rule = calc.cat, is_transfer_rule = calc.xfer
+    from calc
+    where calc.id = fin_transactions.id
+      and (fin_transactions.category_rule is not calc.cat or fin_transactions.is_transfer_rule is not calc.xfer)`;
+}
+
 /** Rules with the number of transactions each one's conditions match (independent of precedence). */
 export async function listRules(): Promise<Rule[]> {
-  const rows = await db()`
-    select r.id, r.name, r.enabled, r.priority, r.match, r.action, r.created_at,
-           (select count(*)::int from fin.transactions t where fin.rule_matches(r.match, t)) as matches
-    from fin.rules r order by r.priority, r.created_at, r.id`;
-  return rows as unknown as Rule[];
+  const rows = await all<RuleRow>(sql`select * from fin_rules order by priority, created_at, id`);
+  const out: Rule[] = [];
+  for (const r of rows) {
+    const one = JSON.stringify([{ m: ruleMatchJson(r) }]);
+    const n = await first<{ n: number }>(sql`select count(*) as n from fin_transactions t, json_each(${one}) r where ${matchSql("r", "t")}`);
+    out.push({
+      id: r.id, name: r.name, enabled: !!r.enabled, priority: r.priority, match: JSON.parse(r.match) as RuleMatch,
+      action: JSON.parse(r.action) as RuleAction, created_at: r.created_at, matches: Number(n?.n ?? 0),
+    });
+  }
+  return out;
 }
 
 /** Recompute rule-driven category / transfer flag for all transactions. Returns the number of rows changed. */
 export async function applyRulesToAll(): Promise<number> {
-  const [r] = await db()`select fin.apply_rules(null) as n`;
-  return Number(r.n);
+  return exec(applyRulesSql(await compiledRules(), sql`true`));
 }

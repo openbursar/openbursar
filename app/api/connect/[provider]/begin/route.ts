@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { first, sql } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { getProvider, providerCtx } from "@/lib/providers";
 import { jsonError, ownerRoute, UUID_RE } from "@/lib/http";
@@ -12,9 +12,9 @@ export const POST = ownerRoute<{ provider: string }>(async (req, { provider }) =
   let connection;
   if (body.connection_id) {
     if (!UUID_RE.test(body.connection_id)) return jsonError("invalid connection_id");
-    const [c] = await db()`select external_id, secret_enc, cursor from fin.connections where id = ${body.connection_id} and provider = ${provider}`;
+    const c = await first<{ external_id: string; secret_enc: string | null; cursor: string | null }>(sql`select external_id, secret_enc, cursor from fin_connections where id = ${body.connection_id} and provider = ${provider}`);
     if (!c) return jsonError("connection not found", 404);
-    connection = { externalId: String(c.external_id), secret: c.secret_enc ? decrypt(String(c.secret_enc)) : null, cursor: c.cursor };
+    connection = { externalId: String(c.external_id), secret: c.secret_enc ? decrypt(String(c.secret_enc)) : null, cursor: c.cursor ? JSON.parse(c.cursor) : null };
   }
   return Response.json(await p.begin(await providerCtx(p), { connection, options: body.options }));
 });

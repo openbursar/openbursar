@@ -1,21 +1,26 @@
-import { db } from "./db";
+import { all, exec, first, inList, json, sql } from "./db";
 import { decrypt, encrypt } from "./crypto";
+import { envVar } from "./env";
 
 export async function getSetting<T = unknown>(key: string): Promise<T | undefined> {
-  const [row] = await db()`select value from fin.settings where key = ${key}`;
-  return (row?.value ?? undefined) as T | undefined;
+  const row = await first<{ value: string | null }>(sql`select value from fin_settings where key = ${key}`);
+  if (row?.value == null) return undefined;
+  try {
+    return JSON.parse(row.value) as T;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function setSetting(key: string, value: unknown) {
-  const sql = db();
-  await sql`
-    insert into fin.settings (key, value) values (${key}, ${sql.json(value as never)})
-    on conflict (key) do update set value = excluded.value, updated_at = now()`;
+  await exec(sql`
+    insert into fin_settings (key, value) values (${key}, ${json(value)})
+    on conflict (key) do update set value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`);
 }
 
 /** Encrypted settings (provider credentials). Returns undefined if unset or undecryptable. */
 export async function getSecret<T = unknown>(key: string): Promise<T | undefined> {
-  const [row] = await db()`select secret_enc from fin.settings where key = ${key}`;
+  const row = await first<{ secret_enc: string | null }>(sql`select secret_enc from fin_settings where key = ${key}`);
   if (!row?.secret_enc) return undefined;
   try {
     return JSON.parse(decrypt(String(row.secret_enc))) as T;
@@ -25,20 +30,20 @@ export async function getSecret<T = unknown>(key: string): Promise<T | undefined
 }
 
 export async function setSecret(key: string, value: unknown) {
-  await db()`
-    insert into fin.settings (key, secret_enc) values (${key}, ${encrypt(JSON.stringify(value))})
-    on conflict (key) do update set secret_enc = excluded.secret_enc, updated_at = now()`;
+  await exec(sql`
+    insert into fin_settings (key, secret_enc) values (${key}, ${encrypt(JSON.stringify(value))})
+    on conflict (key) do update set secret_enc = excluded.secret_enc, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`);
 }
 
 export async function deleteSetting(key: string) {
-  await db()`delete from fin.settings where key = ${key}`;
+  await exec(sql`delete from fin_settings where key = ${key}`);
 }
 
 export type Prefs = { timezone: string; baseCurrency: string };
 
 export async function prefs(): Promise<Prefs> {
-  const rows = await db()`select key, value from fin.settings where key in ('timezone', 'base_currency')`;
-  const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const rows = await all<{ key: string; value: string | null }>(sql`select key, value from fin_settings where key in ${inList(["timezone", "base_currency"])}`);
+  const m = Object.fromEntries(rows.map((r) => [r.key, r.value == null ? undefined : (JSON.parse(r.value) as unknown)]));
   return { timezone: (m.timezone as string) ?? "UTC", baseCurrency: (m.base_currency as string) ?? "USD" };
 }
 
@@ -46,4 +51,24 @@ export async function prefs(): Promise<Prefs> {
 export function localDate(timezone: string, offsetDays = 0): string {
   const d = new Date(Date.now() + offsetDays * 86400_000);
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+// ---------- public origin ----------
+
+/**
+ * The public origin of this deployment (webhook URLs, MCP URL, cron fan-out). Order: BASE_URL var > the origin the
+ * app last saw in a dashboard request (remembered by rememberOrigin) > localhost.
+ */
+export const DEFAULT_ORIGIN = "http://localhost:3000";
+export async function baseUrl(): Promise<string> {
+  const v = envVar("BASE_URL");
+  if (v) return v.replace(/\/$/, "");
+  const saved = await getSetting<string>("base_url").catch(() => undefined);
+  return saved ?? DEFAULT_ORIGIN;
+}
+
+/** Remember the origin a signed-in owner reaches the app on (cheap: writes only when it changed). */
+export async function rememberOrigin(origin: string) {
+  if (envVar("BASE_URL") || !/^https?:\/\//.test(origin)) return;
+  if ((await getSetting<string>("base_url")) !== origin) await setSetting("base_url", origin);
 }

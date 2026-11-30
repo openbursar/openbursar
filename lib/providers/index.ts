@@ -1,5 +1,5 @@
-import { env } from "../env";
-import { getSecret, localDate, prefs } from "../settings";
+
+import { baseUrl, getSecret, localDate, prefs } from "../settings";
 import { csvProvider } from "./csv";
 import { demoProvider } from "./demo";
 import { plaidProvider } from "./plaid";
@@ -32,7 +32,7 @@ export async function providerCtx<C>(p: Provider<C>, reason?: SyncReason): Promi
     throw new ProviderError(`${p.name} isn't set up yet. Add your keys on the Setup page.`, "NOT_CONFIGURED");
   }
   const { timezone } = await prefs();
-  return { config: config as C, today: localDate(timezone), baseUrl: env.baseUrl, reason };
+  return { config: config as C, today: localDate(timezone), baseUrl: await baseUrl(), reason };
 }
 
 export * from "./types";
