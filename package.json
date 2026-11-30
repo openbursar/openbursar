@@ -12,12 +12,12 @@
     "test": "node scripts/test.mjs all",
     "test:unit": "node scripts/test.mjs unit",
     "test:db": "node scripts/test.mjs db",
+    "test:node": "node scripts/test.mjs node",
     "perf:d1": "node --import tsx tests/perf/d1-cost.ts"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@opennextjs/cloudflare": "^1.20.19",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.1.0",
     "hono": "^4.13.23",

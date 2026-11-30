@@ -1,18 +1,17 @@
-// D1 access. One accessor that works in every runtime this code runs in:
-//   * inside Next request handlers / server components on Workers (OpenNext puts the context on globalThis),
-//   * in `next dev` (initOpenNextCloudflareForDev in next.config.ts),
-//   * in the Worker entry (src/worker.ts calls bindEnv(env) first thing in fetch()/scheduled()),
-//   * in tests and scripts (bindEnv({ DB, ... }) with a local D1 from wrangler's getPlatformProxy).
-import { getCloudflareContext } from "@opennextjs/cloudflare";
-import type { D1Database, D1PreparedStatement, ExecutionContext, Fetcher, KVNamespace } from "@cloudflare/workers-types";
+// Database access. Code talks to the runtime contract in lib/runtime/types.ts (a D1-compatible SQL subset + KV subset),
+// so the same code runs on Cloudflare (D1/KV bindings pass through unchanged) and on Node (lib/runtime/node-sqlite.ts).
+// Bindings arrive one way: the entry point calls bindEnv(env) first thing (src/worker.ts fetch()/scheduled(), a Node
+// server at startup, tests and scripts).
+import type { D1Database, D1PreparedStatement, ExecutionContext, Fetcher } from "@cloudflare/workers-types";
 import { SqlRejected, validateSelect } from "./sql-sandbox";
+import type { KvStore, SqlDb, SqlStmt } from "./runtime/types";
 
-export type { D1Database, D1PreparedStatement, ExecutionContext };
+export type { D1Database, D1PreparedStatement, ExecutionContext, SqlDb, SqlStmt, KvStore };
 
 /** Worker bindings and secrets. Optional entries are plain vars/secrets users may set. */
 export type Env = {
-  DB: D1Database;
-  OAUTH_KV: KVNamespace;
+  DB: SqlDb;
+  OAUTH_KV: KvStore;
   /** The one deploy-time secret: setup code (typed once at claim time) and root of the encryption key (HKDF). */
   OWNER_PASSPHRASE: string;
   /** Change to any new value to wipe the owner and passkeys (recovery). */
@@ -40,21 +39,16 @@ export function bindEnv(env: Env | Record<string, unknown>) {
 
 /** The current Env, or undefined outside any request (e.g. at module scope or in unit tests that need none). */
 export function tryGetEnv(): Env | undefined {
-  if (bound) return bound;
-  try {
-    return getCloudflareContext().env as unknown as Env;
-  } catch {
-    return undefined;
-  }
+  return bound;
 }
 
 export function getEnv(): Env {
   const e = tryGetEnv();
-  if (!e) throw new Error("No Cloudflare bindings available. Call bindEnv(env) first, or run under OpenNext / `next dev` / wrangler.");
+  if (!e) throw new Error("No bindings available. Call bindEnv(env) first (Worker fetch()/scheduled(), the Node server, or a test/script).");
   return e;
 }
 
-export const db = (): D1Database => getEnv().DB;
+export const db = (): SqlDb => getEnv().DB;
 
 // ---------- a tiny SQL builder: tagged templates with composable fragments ----------
 
@@ -102,7 +96,7 @@ export const json = (v: unknown): string | null => (v === undefined || v === nul
 /** `in <list>` of any length with ONE bound parameter (D1 allows at most 100 per statement). Use as: where id in ${inList(ids)} */
 export const inList = (xs: unknown[]) => new Sql("(select value from json_each(?))", [JSON.stringify(xs)]);
 
-export function prepare(q: Sql, d: D1Database = db()): D1PreparedStatement {
+export function prepare(q: Sql, d: SqlDb = db()): SqlStmt {
   return d.prepare(q.text).bind(...q.params);
 }
 export async function all<T = Row>(q: Sql): Promise<T[]> {
@@ -117,7 +111,7 @@ export async function exec(q: Sql): Promise<number> {
   return r.meta?.changes ?? 0;
 }
 /** Statements run as ONE implicit transaction: all commit or none. */
-export async function batch(qs: (Sql | D1PreparedStatement)[]) {
+export async function batch(qs: (Sql | SqlStmt)[]) {
   const d = db();
   return d.batch(qs.map((q) => (q instanceof Sql ? prepare(q, d) : q)));
 }
