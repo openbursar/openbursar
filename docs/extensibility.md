@@ -790,7 +790,7 @@ Later, unscheduled: Vercel + Turso; plugin-owned tables; MCP prompts in packs; C
 ### 12.9 Owner reprioritization (plugins first)
 
 The owner wants the plugin system proven next with a real plugin (home value via Zillow-style estimates). Revised
-order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1** → K1 → C1 → C2 → C3 → C4b,
+order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1 (RentCast)** → K1 → C1 → C2 → C3 → C4b,
 C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
 
 - **C4a Owner data core.** Branch `ext/c4a-data-core`. Deps: B1. Migration: `0008_data.sql` (`fin_data`, view
@@ -799,15 +799,17 @@ C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
   is null for non-numeric text; values over 4 KiB are rejected; deleting a namespace removes it; `fin_data` itself
   is not reachable through `query_sql` but `agent_data` is. **C4b** = the remainder of C4 (pack inputs, budget
   sample) after C3. F1a now depends on C4a instead of C4.
-- **Z1 Home value plugin.** Branch `ext/z1-home-value`. Deps: F1c. Migration: none. Owns:
-  `examples/plugins/home-value/` (index.js, README.md), `tests/db/plugin-home-value.test.ts`. A provider plugin:
-  connect form takes an address (or several) and an estimate source; each property becomes an account of type
-  `other`/subtype `real_estate` whose balance is the latest estimate, with daily balance history from syncs and an
-  `x_home_value_*` MCP tool for estimate history. Sources: Zillow has no open public API (the Zestimate API was
-  retired; Zillow data now requires Bridge Interactive approval), so the plugin ships a source interface with
-  (1) RentCast AVM (free tier key), (2) Zillow via Bridge API for users who have access, (3) manual value. No
-  scraping. Done when, with fetch stubbed: a property connects, syncs a value into the account and balance history,
-  appears in net worth, a missing/invalid key surfaces as a connection error, and the plugin needs no core edits.
+- **Z1 RentCast plugin.** Branch `ext/z1-rentcast`. Deps: F1c. Migration: none. Owns: `examples/plugins/rentcast/`
+  (index.js, README.md), `tests/db/plugin-rentcast.test.ts`. A provider plugin (owner decision: RentCast, the free
+  home-value AVM API at api.rentcast.io; header `X-Api-Key`). Connect form fields: API key (secret) and one or more
+  property addresses. Each property becomes an account (type `other`, subtype `real_estate`) whose balance is the
+  latest value estimate (`GET /v1/avm/value?address=...`), with balance history from syncs; optional rent estimate
+  (`/v1/avm/rent/long-term`) stored via `ctx.data`. Budget: RentCast free tier is 50 requests/month, so sync each
+  property at most once per 7 days unless forced, and show remaining-budget errors clearly. Also an
+  `x_rentcast_property` MCP tool returning the latest estimate, range (low/high) and comparables count. Done when,
+  with fetch stubbed: a property connects, syncs a value into the account and balance history, appears in net worth;
+  a second sync within 7 days makes no HTTP call; 401/429 surface as connection errors; the plugin needs no core
+  edits. Verify the exact response fields against RentCast docs before coding.
 - **K1 Custom categories.** Branch `ext/k1-categories`. Deps: B1. Migration: `0011_categories.sql`. Owner-defined
   categories (table + settings UI + rules/packs accept them); built-in 17 remain the defaults.
 
