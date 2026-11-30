@@ -6,3 +6,7 @@ node_modules
 next-env.d.ts
 *.tsbuildinfo
 .claude/worktrees/
+.dev.vars
+.open-next
+.wrangler
+worker-configuration.d.ts

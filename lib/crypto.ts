@@ -1,22 +1,35 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { tryGetEnv } from "./db";
 
 /**
- * Master secret, in order of preference:
- *   TOKEN_ENC_KEY (explicit, optional) > SUPABASE_SECRET_KEY > SUPABASE_SERVICE_ROLE_KEY (both injected by the
- *   Vercel Supabase integration). Purpose-specific keys are derived with HKDF, so nothing has to be generated
- *   or backed up by the user. Rotating the source secret means re-entering provider keys and reconnecting.
- * Keep in sync with scripts/migrate.mjs (deriveHex).
+ * One deploy-time secret: OWNER_PASSPHRASE. It is typed once as the setup code (claiming the instance) and is the
+ * root of every derived key. Purpose-specific keys come from HKDF-SHA256 with a distinct `info` string, so the
+ * setup code a user types is never the encryption key itself:
+ *   "encryption"  AES-256-GCM key for provider credentials stored in D1
+ *   "setup-code"  what a typed setup code is compared against
+ *   "session"     HMAC key for the owner session cookie
+ *   "cron"        bearer used by the cron fan-out and other server-to-self calls
+ * Rotating the passphrase invalidates sessions and makes stored provider credentials undecryptable (reconnect).
  */
+export const MIN_PASSPHRASE_LENGTH = 12;
+export type KeyPurpose = "encryption" | "setup-code" | "session" | "cron";
+
 export function masterSecret(): { secret: Buffer; source: string } {
-  const e = process.env;
-  if (e.TOKEN_ENC_KEY) return { secret: Buffer.from(e.TOKEN_ENC_KEY, "utf8"), source: "TOKEN_ENC_KEY" };
-  if (e.SUPABASE_SECRET_KEY) return { secret: Buffer.from(e.SUPABASE_SECRET_KEY, "utf8"), source: "SUPABASE_SECRET_KEY" };
-  if (e.SUPABASE_SERVICE_ROLE_KEY) return { secret: Buffer.from(e.SUPABASE_SERVICE_ROLE_KEY, "utf8"), source: "SUPABASE_SERVICE_ROLE_KEY" };
-  throw new Error("No master secret: set TOKEN_ENC_KEY or connect the Supabase integration (SUPABASE_SECRET_KEY).");
+  const v = tryGetEnv()?.OWNER_PASSPHRASE ?? process.env.OWNER_PASSPHRASE;
+  if (!v) throw new Error("No master secret: set the OWNER_PASSPHRASE secret (Cloudflare dashboard > Worker > Settings > Variables and Secrets, or `wrangler secret put OWNER_PASSPHRASE`).");
+  if (v.length < MIN_PASSPHRASE_LENGTH) throw new Error(`OWNER_PASSPHRASE is too short (use ${MIN_PASSPHRASE_LENGTH}+ characters, ideally 20+).`);
+  return { secret: Buffer.from(v, "utf8"), source: "OWNER_PASSPHRASE" };
 }
 
-export function deriveKey(purpose: string): Buffer {
+export function deriveKey(purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", masterSecret().secret, "openbursar", purpose, 32));
+}
+
+/** True if `candidate` is the owner passphrase (the setup code). Constant time over derived values. */
+export function setupCodeMatches(candidate: string): boolean {
+  const expected = deriveKey("setup-code");
+  const got = Buffer.from(hkdfSync("sha256", Buffer.from(candidate, "utf8"), "openbursar", "setup-code", 32));
+  return timingSafeEqual(expected, got);
 }
 
 /** AES-256-GCM. Output: base64(iv | tag | ciphertext). */
