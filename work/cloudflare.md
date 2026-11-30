@@ -260,3 +260,92 @@ Optional hardening: add Cloudflare Access (needs a Zero Trust org; Cloudflare as
 - [x] passkey owner login with setup-code claim and reset-owner recovery
 - [x] Plaid SDK on workerd, cron coexisting with OpenNext, CPU/subrequest measurements
 - [ ] Deploy button run on a fork, real-device passkey test, real claude.ai connector test
+
+## Auth (branch `work/cf-auth`): passkeys, OAuth for MCP clients, Worker entry, MCP endpoint
+
+Status: implemented and tested against the real Worker code in Miniflare, and against the real OpenNext build in `wrangler dev`. Not deployed (by instruction). Not tested: a real device against this code (the spike's phone test passed against the same server logic; the browser half is now `@simplewebauthn/browser`, so repeat the phone test after the first deploy), the real claude.ai connector UI.
+
+### Where things live
+| File | Job |
+|---|---|
+| `src/worker.ts` | Wrangler `main`. Wires the OpenNext build, `lib/mcp.ts` and the cron stub into `createWorker`. Re-exports OpenNext's other exports. |
+| `src/app.ts` | `createWorker({ openNext, buildServer, runScheduledSync, runWithContext })`: `OAuthProvider` (built lazily per origin) in front, default handler routes, session gate, rolling session cookie, `scheduled()`. |
+| `src/authorize.ts` | `/authorize`: needs the passkey session; parses the OAuth request, binds the consent handle, asks Next to render `/oauth/consent` (internal `x-ob-consent` header, stripped from outside requests), plain built-in fallback page if Next cannot render. POST approves or denies. |
+| `src/mcp-endpoint.ts` | Stateless Streamable HTTP MCP (`serveMcp`), CORS, throttled "last used" write. |
+| `lib/auth/core.ts` | HKDF (salt `openbursar`, info `session` / `challenge`) + HMAC signing, cookies, `safeNext`. Same key bytes as `deriveKey("session")` in `lib/crypto.ts`. |
+| `lib/auth/store.ts` | D1: owner, passkeys, setup-code throttle, RESET_OWNER, MCP usage. |
+| `lib/auth/session.ts` | Session cookie issue, verify, renew. |
+| `lib/auth/passkeys.ts` | `/auth/register/{options,verify}`, `/auth/login/{options,verify}`, `/auth/logout`. |
+| `lib/auth/grants.ts` | Settings -> AI access: list and revoke grants through the provider's `listUserGrants` / `revokeGrant`. |
+| `lib/owner.ts` | Next-side `getOwner()`, `requireOwner()`, `authEnv()`, `requestOrigin()`. |
+| `app/login`, `app/oauth/consent`, `components/auth-sections.tsx`, `components/add-passkey.tsx`, `components/passkey-client.ts`, `app/auth-actions.ts`, `components/setup.tsx` | UI. |
+| `tests/unit/auth/*`, `tests/helpers/{worker-harness,virtual-authenticator}.ts` | Tests (below). |
+
+Removed: Supabase OAuth and JWKS (`lib/auth.ts`), `lib/supabase/server.ts`, `proxy.ts`, `app/auth/callback`, `app/api/oauth/protected-resource`, `app/api/mcp`, `OWNER_EMAILS` and the Supabase env getters, the `@supabase/*` dependencies (`jose` stays: Plaid webhook verification uses it).
+
+### Request flow
+```
+request -> OAuthProvider (workers-oauth-provider)
+  /.well-known/*  /register  /token ........................ the provider
+  /.well-known/oauth-protected-resource (root form) ........ served by us (the provider only serves the path form)
+  /api/mcp ................................................. bearer required: provider token, or static MCP_TOKEN
+        -> the grant must belong to the CURRENT owner row (RESET_OWNER kills every old grant) -> serveMcp(buildServer())
+  everything else -> defaultHandler:
+      RESET_OWNER check (once per isolate)
+      /auth/*                      passkey ceremonies + logout (POST only, Origin must equal our origin)
+      /authorize                   passkey session required (else 302 /login?next=...), then consent
+      /login, /_next/static/*, /api/webhooks/*, /api/cron/*, favicon and icons   public -> OpenNext
+      anything else                passkey session required: pages 302 to /login?next=, /api/* and non-GET get 401 JSON
+                                   -> OpenNext; a session in its last day gets a fresh Set-Cookie (rolling)
+```
+Pages and server actions re-check the cookie themselves (`getOwner()`), so the gate is not the only line of defence.
+
+### Decisions
+- **One secret.** `OWNER_PASSPHRASE` (12+ chars) is the setup code and the HKDF root. Session cookie key = HKDF(info `session`), challenge cookie key = HKDF(info `challenge`), so a cookie signed for one use is not valid for the other (tested). Rotating the passphrase logs everyone out (and, per the data layer, makes stored provider credentials undecryptable).
+- **Session**: `__Host-ob_session`, HttpOnly, Secure, SameSite=Lax, Path=/, no Domain. Payload `{sub, exp, iat}`. Idle lifetime 7 days, renewed (new cookie) when under 6 days are left, i.e. at most once a day of use; hard cap 60 days from the first sign-in (`iat` is kept across renewals). Valid only while `sub` equals the `fin_owner` row.
+- **Claim**: unclaimed instance -> `/login` shows "Enter your setup code, Create passkey". The attempt is counted **before** the comparison with one atomic upsert (`insert ... on conflict ... returning n`), so parallel guesses cannot exceed 5 per 15 minutes (tested: 20 parallel wrong guesses give exactly 5 x 403 and 15 x 429; the right code is also refused while locked). A correct code clears the counter. The owner insert is `insert ... where not exists`, and the passkey insert only happens if that owner row exists, in one `db.batch`, so two racing claims give exactly one 200 and one 409 (tested). After a claim the setup code only returns 401 ("sign in first").
+- **Add or remove passkeys**: Settings -> Security. Existing credentials are sent as `excludeCredentials`. The last passkey cannot be removed (atomic `delete ... where (select count(*)) > 1`).
+- **Challenge**: signed cookie, 5 minutes, bound to the ceremony type (`reg` / `auth`); an "add passkey" challenge needs a session whose owner matches. No server-side state.
+- **Login options** use empty `allowCredentials` (discoverable credentials, the path that passed on the phone). A non-resident security key would not be offered; acceptable for now.
+- **OAuth**: scope `mcp:read`, PKCE S256 only, dynamic client registration, refresh tokens (provider defaults: 1 h access, 30 days refresh), `iss` on the redirect, one grant per client (a re-authorization revokes the older grant, provider default). The consent handle is bound to the browser by a cookie and works once. An invalid authorize request shows an error page and **never redirects to the client's `redirect_uri`**.
+- **Consent page** (`docs/ui-design.md` 5.7): client name (with "not verified"), redirect host in mono 600 ("an app on this computer" for loopback), insecure-address banner, Deny left and Allow right, nothing autofocused, plain form post, CSP `frame-ancestors 'none'` from the provider. The "Signed in as email" line is gone (there is no email any more).
+- **Static `MCP_TOKEN`** still works for scripts, through the provider's `resolveExternalToken` (min 16 chars, constant time).
+- **"Last used"**: the access token's props carry `clientId` and `grantId` (via `tokenExchangeCallback`); each MCP POST writes `mcp_last_used` and `mcp_used:<grantId>` into `fin_settings`, at most once a minute per caller per isolate, with `ctx.waitUntil`. The setup checklist and Settings read them.
+- **Revocation** removes the grant: its access token returns 401 immediately and the refresh token returns `invalid_grant` (tested). That is stronger than the Supabase behaviour the old UI text described.
+
+### Recovery (RESET_OWNER) and lost passkeys
+1. Cloudflare dashboard -> Workers & Pages -> your Worker -> Settings -> Variables and Secrets -> add or change the secret `RESET_OWNER` to **any value this database has not seen** (or `wrangler secret put RESET_OWNER`).
+2. Reload the site. The first request wipes `fin_passkeys` and `fin_owner` in one transaction (conditional on an unseen hash, so a stale isolate cannot wipe someone who claimed afterwards) and records the hash in `fin_settings.reset_applied`.
+3. `/login` shows the claim form again. Enter your setup code (`OWNER_PASSPHRASE`) and create a passkey.
+
+Effects: every session and every MCP/OAuth grant dies (they are bound to the old owner id; tested, including "the old grant stays dead for the new owner"). Bank connections, transactions and settings are kept. Setting the same value again, or removing the secret, does nothing. If you also forgot `OWNER_PASSPHRASE`, change that secret too, but provider credentials encrypted with the old value become undecryptable (reconnect the banks); that is the data layer's rule. Anyone who can edit Worker secrets already controls the deployment, so this adds no trust. The login page says this in a "Lost your passkey?" disclosure.
+
+### Domain change notes
+- The WebAuthn **rpID is the request hostname** (`new URL(req.url).hostname`) and the origin is its `https://` origin. A passkey only works on the hostname where it was created. Changing the `*.workers.dev` subdomain, renaming the Worker, or moving to a custom domain means existing passkeys do not work on the new hostname.
+- The **OAuth issuer and the MCP resource URL are the origin too** (`providerFor(origin)`), so every connector (claude.ai, Claude Code) must be re-added on the new URL, and old tokens are not valid there.
+- Moving without lockout: keep the old hostname routed to the Worker while you switch, because sign-in works on whichever hostname you open. On the new hostname either `RESET_OWNER` and claim again (simplest), or WebAuthn Related Origin Requests (`/.well-known/webauthn` on the rpID host listing the other origin) so one passkey works on both in current Chrome and Safari; not implemented.
+- Guidance for the setup guide: pick the final domain before creating the first passkey. The setup checklist says so.
+- Several hostnames reaching the same Worker (routes on your zone) each get their own rpID; they are separate sites for passkeys.
+
+### Tests (`npm run test:unit`: 36 new tests, about 15 s)
+Choice: **Miniflare directly** (workerd + D1 + KV), driving the real Worker over HTTP with a cookie-jar client, inside the repo's existing `node:test` runner. `@cloudflare/vitest-pool-workers` was rejected: it brings vitest as a second runner and runs the test code inside workerd, while what has to be proven is the HTTP contract (cookies, redirects, OAuth). `esbuild` bundles `tests/unit/auth/entry.ts` (the real `src/app.ts`, `lib/auth/*`, `lib/mcp.ts`) with the data layer (`db`, `sync`, `queries`, `settings`, `saved-queries`, `mcp-deps`) swapped for stubs and the dashboard replaced by an echo. The compatibility date in tests is 2026-08-01 (the installed workerd supports up to 2026-08-06).
+- `passkeys.test.ts` (15): gate and public login; wrong code, lockout, parallel guesses; racing claims; setup code dead after the claim; sign-in; cookie flags; regressing counter, foreign origin, cross-origin POST, missing Origin; unknown passkey; add passkey (session needed, excludeCredentials, the second passkey signs in); challenge theft; sign out; session tampering (flipped signature, changed payload, no signature, other key, wrong HKDF info, expired, other owner, past the hard cap); rolling renewal; `x-ob-*` header scrubbing; last passkey protected.
+- `oauth.test.ts` (17): 401 challenge and metadata (path and root forms, S256, registration); DCR validation; `/authorize` needs a session and returns to it; consent shows name and host; fallback page escaping; deny; approve needs Origin, the single-use handle and the binding cookie; no redirect on invalid requests; code + PKCE gives tokens (wrong verifier 400, code reuse 400 and revokes); MCP initialize, tools/list (including a saved-query tool), tools/call; garbage token 401; static MCP_TOKEN; grant list with client name, redirect host and last used; refresh token; revoked grant 401.
+- `recovery.test.ts` (4): RESET_OWNER (wipe once, sessions and grants dead, claim again, same value does nothing, a new value wipes again, concurrent first requests); missing or short `OWNER_PASSPHRASE`; `scheduled()` runs the injected sync entry.
+- Verified outside the unit suite (scratch copy of this branch plus the foundation's `open-next.config.ts` and a placeholder `wrangler.jsonc`): `opennextjs-cloudflare build` succeeds with the new pages; `wrangler deploy --dry-run` bundles `src/worker.ts` with the real OpenNext output; `wrangler dev --local` served the **real Next** `/login` (claim form) and the **real Next** consent page through `/authorize`, then claim with a virtual passkey, DCR, PKCE, token, MCP `initialize` and `tools/list` through the real Worker, and sign-out. The dashboard pages themselves were not exercised (they still use the old Postgres layer on this branch).
+- `tests/mcp/mcp.test.ts` (Postgres suite) now drives `tests/mcp/route.ts` (`serveMcp` + `buildServer`, no auth); its auth and last-used tests moved to the unit suite. It needs the data layer's test helpers after the merge.
+
+### Merge notes (read when merging with `work/cf-foundation`)
+1. `src/worker.ts`: add `bindEnv(env)` (their `lib/db.ts`) as the first thing in `runWithContext`, and replace `./scheduled` with `runScheduledSync` from `../lib/sync`, then delete `src/scheduled.ts`. (`createWorker` already calls `runWithContext` for both `fetch` and `scheduled`.)
+2. `lib/owner.ts` `authEnv()` uses `getCloudflareContext().env`; swap it to `getEnv()` from `lib/db.ts`. `lib/mcp-deps.ts` (`recentRefresh`) is a stand-in: delete it and import `recentRefresh` from `./sync` in `lib/mcp.ts`. `lib/mcp.ts` will conflict with their patch: keep theirs for the `refresh` cooldown and mine for the `INSTRUCTIONS` / `SQL_SCHEMA` text (`agent_*`, SQLite) and the `connection_id` schema (no longer a UUID).
+3. `lib/env.ts` and `lib/setup.ts`: I removed the Supabase getters, the OAuth/JWKS checks and made `ownerCount` read `fin_owner`; `missingEnv` lists `OWNER_PASSPHRASE`. Their versions replace both; keep `ownerCount()` and `dataChecks().mcp` reading `getMcpUse()` (`lib/auth/store.ts`) or `getSetting("mcp_last_used")` (same row).
+4. `tests/unit/auth/schema.sql` mirrors their auth tables; once their migrations are applied in the tests, drop it.
+5. `tests/env.mjs` still has Supabase and `OWNER_EMAILS` defaults (tests-ci territory).
+
+### Requests to foundation
+- `next.config.ts`: delete the two `.well-known/oauth-protected-resource` rewrites (their target route is gone; the Worker serves that metadata).
+- Keep `OAUTH_KV` as the KV binding name (the provider requires it) and `DB` for D1.
+- Keep exporting `readonlyQuery` from `lib/db.ts` (`lib/mcp.ts` imports it) and `syncAll` / `recentRefresh` from `lib/sync.ts`.
+- `fin_settings` rows I write: `setup_fail` (`{"n":..,"since":..}`), `reset_applied` (JSON string), `mcp_last_used` (`{"at","client"}`), `mcp_used:<grantId>` (`{"at","client"}`). Please keep `value` JSON text and do not purge them in export or import.
+- Keep `assets.run_worker_first` unset so Cloudflare serves `/_next/static/*` before the Worker.
+- `isPublicPath` in `src/app.ts` is the single list of ungated routes (`/login`, `/_next/static/`, `/api/webhooks/`, `/api/cron/`, favicon and icons). Tell me if you add a public route.
