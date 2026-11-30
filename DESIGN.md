@@ -136,8 +136,13 @@ vercel.json  .env.example  LICENSE (MIT)
 - **v0.2**: spending and investments pages, recurring charges, CSV import for history from before you connected
 - **later**: liabilities (loans and mortgage APR), budgets and alerts, manual and offline accounts, other aggregators (SimpleFIN, Enable Banking for the EU)
 
-## Decisions to confirm
+## Decisions (Nov 30, 2026)
 
-- Name and license. MIT is suggested, matching the prior art.
-- Whether to rely on Supabase's OAuth server (beta) or ship the built-in one. The suggestion is to use Supabase's and keep the built-in one behind a flag.
-- Our own deployment becomes the first real user. The existing `financialtracker` Supabase project would be re-pointed at the template's migrations, or recreated through the Vercel integration so the whole flow gets tested end to end.
+- **License:** MIT. **Auth:** Supabase Auth's OAuth 2.1 server, with `MCP_TOKEN` as a fallback.
+- **Deploy:** the Vercel Deploy button provisions Supabase. The goal is a single deploy field, `OWNER_EMAILS`.
+- **Encryption key:** derived from a secret Supabase injects, so there is no `TOKEN_ENC_KEY` to generate or back up. Rotating that Supabase key means reconnecting your accounts.
+- **Provider keys** (Plaid, later SimpleFIN) are entered in the app and stored encrypted in the database. Env vars override them.
+- **Providers:** add a provider interface now (Plaid + Demo). SimpleFIN becomes a first-class provider in v0.2.
+- **Agent writes:** v0.2 allows *annotations only* (recategorize, tag, note) under a separate OAuth scope that is off by default. Agents never touch connections or credentials, and nothing can move money. That last rule is permanent and also applies to extensions.
+- **Extensions:** tiered. v0.2 adds saved parameterized queries (which serve as MCP tools and widgets) and categorization rules. v0.3 adds code extensions.
+- **UI:** see [docs/ui-design.md](docs/ui-design.md). **Review findings and v0.1 scope:** see [docs/design-review.md](docs/design-review.md) §6.
