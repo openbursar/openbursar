@@ -1,1 +1,1 @@
-export async function recentRefresh() { return null; }
+export async function recentRefresh() { return undefined; }

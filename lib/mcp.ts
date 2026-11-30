@@ -130,8 +130,8 @@ export async function buildServer() {
     inputSchema: { connection_id: z.string().min(1).max(64).optional().describe("Sync one connection (from list_accounts); default all") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (a) => {
-    const recent = await recentRefresh(5 * 60_000);
-    if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent });
+    const recent = await recentRefresh();
+    if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent.started_at });
     // Plain sync only. Plaid's /transactions/refresh (forcing banks to re-poll) is billed per call,
     // so it is never triggered by agents.
     const results = await syncAll("refresh", { connectionId: a.connection_id });

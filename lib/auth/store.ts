@@ -1,5 +1,5 @@
 // D1 state for owner login: the owner row, passkeys, the setup-code throttle and the RESET_OWNER marker.
-// Tables (see "Requests to foundation" in work/cloudflare.md): fin_members, fin_passkeys, fin_auth_state.
+// Tables (migrations/0001_schema.sql, owned by the data layer): fin_owner, fin_passkeys, fin_settings (value = JSON text).
 import { sha256hex } from "./core";
 import type { AuthEnv, D1Like } from "./types";
 
@@ -9,7 +9,7 @@ export type PasskeyRow = {
 };
 
 export async function ownerId(db: D1Like): Promise<string | null> {
-  const r = await db.prepare("select user_id from fin_members limit 1").first<{ user_id: string }>();
+  const r = await db.prepare("select user_id from fin_owner limit 1").first<{ user_id: string }>();
   return r?.user_id ?? null;
 }
 
@@ -45,10 +45,10 @@ type NewPasskey = { credentialId: string; publicKey: string; counter: number; tr
  */
 export async function savePasskey(db: D1Like, userId: string, pk: NewPasskey, claim: boolean): Promise<boolean> {
   const stmts = [];
-  if (claim) stmts.push(db.prepare("insert into fin_members (user_id, email) select ?1, null where not exists (select 1 from fin_members)").bind(userId));
+  if (claim) stmts.push(db.prepare("insert into fin_owner (user_id) select ?1 where not exists (select 1 from fin_owner)").bind(userId));
   stmts.push(db.prepare(
     "insert into fin_passkeys (credential_id, user_id, public_key, counter, transports, device_type, backed_up, label) " +
-    "select ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 where exists (select 1 from fin_members where user_id = ?2)",
+    "select ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 where exists (select 1 from fin_owner where user_id = ?2)",
   ).bind(pk.credentialId, userId, pk.publicKey, pk.counter, JSON.stringify(pk.transports), pk.deviceType, pk.backedUp ? 1 : 0, pk.label.slice(0, 60)));
   const res = await db.batch(stmts);
   return (res[res.length - 1].meta.changes ?? 0) === 1;
@@ -64,7 +64,7 @@ export const SETUP_WINDOW_MS = 15 * 60_000;
  */
 export async function reserveSetupAttempt(db: D1Like, now = Date.now()): Promise<boolean> {
   const r = await db.prepare(
-    `insert into fin_auth_state (key, value) values ('setup_fail', json_object('n', 1, 'since', ?1))
+    `insert into fin_settings (key, value) values ('setup_fail', json_object('n', 1, 'since', ?1))
      on conflict (key) do update set value = case
        when json_extract(value, '$.since') <= ?2 then json_object('n', 1, 'since', ?1)
        else json_set(value, '$.n', json_extract(value, '$.n') + 1) end
@@ -73,7 +73,7 @@ export async function reserveSetupAttempt(db: D1Like, now = Date.now()): Promise
   return (r?.n ?? 1) <= SETUP_MAX_ATTEMPTS;
 }
 export async function clearSetupAttempts(db: D1Like) {
-  await db.prepare("delete from fin_auth_state where key = 'setup_fail'").run();
+  await db.prepare("delete from fin_settings where key = 'setup_fail'").run();
 }
 
 // ---- RESET_OWNER recovery ----
@@ -85,13 +85,13 @@ let resetChecked = "";
  */
 export async function maybeReset(env: Pick<AuthEnv, "DB" | "RESET_OWNER">): Promise<boolean> {
   if (!env.RESET_OWNER) return false;
-  const h = await sha256hex("openbursar-reset\0" + env.RESET_OWNER);
+  const h = JSON.stringify(await sha256hex("openbursar-reset\0" + env.RESET_OWNER)); // stored as JSON text
   if (resetChecked === h) return false;
-  const unseen = "coalesce((select value from fin_auth_state where key = 'reset_applied'), '') <> ?1";
+  const unseen = "coalesce((select value from fin_settings where key = 'reset_applied'), '') <> ?1";
   const res = await env.DB.batch([
     env.DB.prepare(`delete from fin_passkeys where ${unseen}`).bind(h),
-    env.DB.prepare(`delete from fin_members where ${unseen}`).bind(h),
-    env.DB.prepare(`insert into fin_auth_state (key, value) values ('reset_applied', ?1) on conflict (key) do update set value = excluded.value`).bind(h),
+    env.DB.prepare(`delete from fin_owner where ${unseen}`).bind(h),
+    env.DB.prepare(`insert into fin_settings (key, value) values ('reset_applied', ?1) on conflict (key) do update set value = excluded.value`).bind(h),
   ]);
   resetChecked = h;
   return (res[1].meta.changes ?? 0) > 0;
@@ -104,17 +104,17 @@ export const _forgetResetMemo = () => { resetChecked = ""; };
 export async function recordMcpUse(db: D1Like, clientId: string | undefined, grantId: string | undefined, label: string, now = new Date()) {
   const at = new Date(Math.floor(now.getTime() / 60000) * 60000).toISOString();
   const stmts = [
-    db.prepare("insert into fin_auth_state (key, value) values ('mcp_last_used', ?1) on conflict (key) do update set value = excluded.value")
+    db.prepare("insert into fin_settings (key, value) values ('mcp_last_used', ?1) on conflict (key) do update set value = excluded.value")
       .bind(JSON.stringify({ at, client: label })),
   ];
   if (grantId) {
-    stmts.push(db.prepare("insert into fin_auth_state (key, value) values (?1, ?2) on conflict (key) do update set value = excluded.value")
+    stmts.push(db.prepare("insert into fin_settings (key, value) values (?1, ?2) on conflict (key) do update set value = excluded.value")
       .bind(`mcp_used:${grantId}`, JSON.stringify({ at, client: clientId ?? null })));
   }
   await db.batch(stmts);
 }
 export async function getMcpUse(db: D1Like): Promise<{ last: { at: string; client?: string } | null; byGrant: Record<string, string> }> {
-  const rows = (await db.prepare("select key, value from fin_auth_state where key = 'mcp_last_used' or key like 'mcp_used:%'").all<{ key: string; value: string }>()).results;
+  const rows = (await db.prepare("select key, value from fin_settings where key = 'mcp_last_used' or key like 'mcp_used:%'").all<{ key: string; value: string }>()).results;
   let last: { at: string; client?: string } | null = null;
   const byGrant: Record<string, string> = {};
   for (const r of rows) {
