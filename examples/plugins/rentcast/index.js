@@ -31,7 +31,7 @@ const wantsRent = (ctx) => /^(1|true|yes|on)$/i.test((ctx.config.include_rent ??
 export default {
   id: "rentcast", version: "0.1.0", apiVersion: 1,
   // Plugin-level setting (env OB_PLUGIN_RENTCAST_INCLUDE_RENT also works). Off by default: it doubles requests.
-  fields: [{ key: "include_rent", label: "Include rent estimates (yes/no)", help: "Costs one more request per property per week. Off by default." }],
+  fields: [{ key: "include_rent", type: "boolean", label: "Also fetch rent estimates", help: "Costs one more request per property per week. Off by default." }],
 
   providers: [{
     id: "rentcast",

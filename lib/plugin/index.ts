@@ -35,6 +35,9 @@ export interface ConfigField {
   /** A multi-line text box (several values, one per line, e.g. property addresses). The value is one string with
    *  newlines; split it yourself. Not combinable with `secret`. */
   multiline?: boolean;
+  /** "boolean" shows a checkbox and stores "true" or "false" (read it as `ctx.config.key === "true"`). Default "text".
+   *  Not combinable with `secret` or `multiline`. */
+  type?: "text" | "boolean";
 }
 
 export type ToolArgs = Record<string, string | number | null>;

@@ -11,6 +11,7 @@ import { ownerFromRequest, requestOrigin } from "@/lib/owner";
 import { errorResponse, jsonError } from "@/lib/http";
 import { actions } from "./actions";
 import { ownerApi, publicApi } from "./api";
+import { pluginConfigApi } from "./plugin-config";
 import type { C, WebEnv } from "./ctx";
 import { render } from "./layout";
 import { AppShell } from "./shell";
@@ -55,6 +56,7 @@ export function createWeb() {
   web.use("/api/csv/*", needOwner);
   web.route("/actions", actions);
   web.route("/api", ownerApi);
+  web.route("/api", pluginConfigApi);
   web.route("/api", publicApi);
 
   // ---- pages ----

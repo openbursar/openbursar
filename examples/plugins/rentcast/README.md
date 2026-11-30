@@ -23,8 +23,7 @@ Remove: delete `plugins/rentcast/` (and disconnect the connection first if you w
   shows as "needs re-authentication" on the connection; reconnect with the right one.
 - 401 -> needs re-authentication. 429 -> an error saying the monthly RentCast quota is used; values stay as last
   estimated and the next successful sync recovers. Unknown address (404) -> an error naming the address.
-- Optional rent estimate: set the plugin setting `include_rent` to `yes` (environment variable
-  `OB_PLUGIN_RENTCAST_INCLUDE_RENT=yes`). Costs one more request per property per week. Off by default.
+- Optional rent estimate: tick **Also fetch rent estimates** under Settings > Plugins (or set `OB_PLUGIN_RENTCAST_INCLUDE_RENT=true`). Costs one more request per property per week. Off by default.
 
 ## What is stored
 

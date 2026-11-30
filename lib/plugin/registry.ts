@@ -56,7 +56,9 @@ export function checkFields(raw: unknown): ConfigField[] {
     seen.add(f.key);
     if (f.multiline !== undefined && typeof f.multiline !== "boolean") throw new Error(`fields[${i}]: multiline must be true or false.`);
     if (f.multiline === true && f.secret === true) throw new Error(`fields[${i}]: a secret field cannot be multiline.`);
-    return { key: f.key, label: f.label, ...(f.secret === true ? { secret: true } : {}), ...(f.multiline === true ? { multiline: true } : {}), ...(f.required === true ? { required: true } : {}), ...(isStr(f.help) ? { help: f.help } : {}) };
+    if (f.type !== undefined && f.type !== "text" && f.type !== "boolean") throw new Error(`fields[${i}]: type must be "text" or "boolean".`);
+    if (f.type === "boolean" && (f.secret === true || f.multiline === true)) throw new Error(`fields[${i}]: a boolean field cannot be secret or multiline.`);
+    return { key: f.key, label: f.label, ...(f.type === "boolean" ? { type: "boolean" as const } : {}), ...(f.secret === true ? { secret: true } : {}), ...(f.multiline === true ? { multiline: true } : {}), ...(f.required === true ? { required: true } : {}), ...(isStr(f.help) ? { help: f.help } : {}) };
   });
 }
 
