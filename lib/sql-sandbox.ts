@@ -20,6 +20,7 @@ export class SqlRejected extends Error {}
 export const AGENT_VIEWS = [
   "agent_accounts",
   "agent_balance_history",
+  "agent_data",
   "agent_holding_history",
   "agent_holdings",
   "agent_investment_transactions",
