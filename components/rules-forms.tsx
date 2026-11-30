@@ -1,5 +1,5 @@
 "use client";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { addRule, reapplyRules } from "@/app/actions";
 import { CATEGORIES } from "@/lib/categories";
 
@@ -9,13 +9,15 @@ const CATEGORY_OPTIONS = Object.entries(CATEGORIES)
 
 export function AddRuleForm() {
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(async (prev: { error?: string; ok?: boolean }, fd: FormData) => {
-    const r = await addRule(prev, fd);
-    if (r.ok) formRef.current?.reset();
-    return r;
-  }, {});
+  // Submitted by hand so a validation error doesn't clear what the user typed (React resets forms after actions).
+  const [pending, start] = useTransition();
+  const [state, setState] = useState<{ error?: string; ok?: boolean }>({});
   return (
-    <form ref={formRef} action={action} className="rule-form">
+    <form ref={formRef} className="rule-form" onSubmit={(e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      start(async () => { const r = await addRule(null, fd); setState(r); if (r.ok) formRef.current?.reset(); });
+    }}>
       <div className="field"><label htmlFor="rule-merchant">Merchant contains</label>
         <input id="rule-merchant" name="merchant" className="input" placeholder="e.g. costco" autoComplete="off" /></div>
       <div className="field"><label htmlFor="rule-name">Name <span className="muted">(optional)</span></label>

@@ -10,6 +10,12 @@ const types = {
   numeric: { to: 1700, from: [1700], serialize: (x: number) => String(x), parse: (x: string) => Number(x) },
 };
 
+// The sandbox returns count(*) etc. as numbers too (bigint strings would render as text in tables).
+const readerTypes = {
+  ...types,
+  bigint: { to: 20, from: [20], serialize: (x: unknown) => String(x), parse: (x: string) => (Number.isSafeInteger(Number(x)) ? Number(x) : x) },
+};
+
 function connect(urlStr: string, max: number, override?: { user: string; password: string }) {
   const u = new URL(urlStr);
   // Strip params postgres.js would forward to the server as runtime settings.
@@ -24,7 +30,7 @@ function connect(urlStr: string, max: number, override?: { user: string; passwor
     max,
     idle_timeout: 20,
     ssl: local ? false : "require",
-    types,
+    types: override ? readerTypes : types,
     transform: { undefined: null },
     onnotice: () => {},
   });

@@ -158,7 +158,7 @@ export async function buildServer() {
 
 const paramSchema = (p: QueryParam) => {
   let t: z.ZodType = p.type === "number" ? z.number() : p.type === "date" ? date : z.string().max(500);
-  const hint = p.type === "date" && p.default != null && !/^\d{4}-/.test(String(p.default)) ? ` (default: ${String(p.default).replace(/_/g, " ")})` : p.default != null ? ` (default: ${p.default})` : "";
+  const hint = p.description || p.default == null ? "" : ` (default: ${String(p.default).replace(/_/g, " ")})`;
   t = t.describe(`${p.description ?? p.name}${hint}`);
   return p.required && p.default == null ? t : t.optional();
 };
