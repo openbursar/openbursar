@@ -1,7 +1,7 @@
 // Owner session for web code (pages, action routes, API routes). src/app.ts has already gated the request, but the web
 // layer re-checks (defence in depth; the cookie is verified again against the owner row). Framework-free: takes a Request.
 import { first, getEnv, sql, tryGetEnv } from "./db";
-import { SESSION_COOKIE } from "./auth/core";
+import { SESSION_COOKIE, insecureLocal } from "./auth/core";
 import { readSession } from "./auth/session";
 import type { AuthEnv } from "./auth/types";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
@@ -19,7 +19,7 @@ export async function ownerFromRequest(req: Request): Promise<Owner | null> {
   if (process.env.NODE_ENV !== "production" && process.env.DEV_OWNER_BYPASS === "1") return { id: "dev-owner" };
   try {
     if (!tryGetEnv()) return null;
-    const s = await readSession(req.headers.get("cookie"), authEnv());
+    const s = await readSession(req.headers.get("cookie"), authEnv(), insecureLocal(req));
     return s ? { id: s.owner } : null;
   } catch {
     return null; // no database yet, or misconfigured secret: nobody is signed in
