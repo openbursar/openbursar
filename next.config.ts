@@ -1,11 +1,8 @@
 import type { NextConfig } from "next";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
-const config: NextConfig = {
-  async rewrites() {
-    return [
-      { source: "/.well-known/oauth-protected-resource/:path*", destination: "/api/oauth/protected-resource" },
-      { source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/protected-resource" },
-    ];
-  },
-};
+// Gives `next dev` access to the local D1/KV bindings from wrangler.jsonc (state in .wrangler/state).
+if (process.env.NODE_ENV === "development") initOpenNextCloudflareForDev();
+
+const config: NextConfig = {};
 export default config;

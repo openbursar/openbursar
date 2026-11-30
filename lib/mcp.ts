@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { db, readonlyQuery } from "./db";
-import { syncAll } from "./sync";
+import { readonlyQuery } from "./db";
+import { recentRefresh, syncAll } from "./sync";
 import * as q from "./queries";
 import { localDate, prefs } from "./settings";
 import { listSavedQueries, runSavedQuery, type QueryParam } from "./saved-queries";
@@ -129,9 +129,7 @@ export async function buildServer() {
     inputSchema: { connection_id: z.string().uuid().optional().describe("Sync one connection (from list_accounts); default all") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (a) => {
-    const [recent] = await db()`
-      select started_at from fin.sync_runs where kind = 'refresh' and started_at > now() - interval '5 minutes'
-      order by started_at desc limit 1`;
+    const recent = await recentRefresh();
     if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent.started_at });
     // Plain sync only. Plaid's /transactions/refresh (forcing banks to re-poll) is billed per call,
     // so it is never triggered by agents.

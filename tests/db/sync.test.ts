@@ -1,7 +1,6 @@
-import { closeDb, count, resetData, seedDemo, today } from "../helpers/db";
+import { closeDb, count, resetData, seedDemo, startDb, T, W, today } from "../helpers/db";
 import { test, describe, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { db } from "../../lib/db";
 import { decrypt } from "../../lib/crypto";
 import { demoProvider } from "../../lib/providers/demo";
 import { ProviderError } from "../../lib/providers";
@@ -9,12 +8,15 @@ import { createConnection, disconnectConnection, syncAll, syncConnection } from 
 import { baseBatch, deferred, makeFake } from "../helpers/fake-provider";
 
 const fake = makeFake();
-before(() => fake.install());
+before(async () => { await startDb(); fake.install(); });
 beforeEach(async () => { await resetData(); fake.install(); });
 after(closeDb);
 
 const demoCtx = () => ({ config: {} as Record<string, never>, today: today(), baseUrl: "" });
-const conn = async (id: string) => (await db()`select * from fin.connections where id = ${id}`)[0];
+const conn = async (id: string) => {
+  const r = (await T`select * from fin_connections where id = ${id}`)[0];
+  return { ...r, cursor: r.cursor ? JSON.parse(r.cursor) : null } as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+};
 const fakeConn = () => createConnection("fake", { externalId: "fake-1", institution: "Fake Bank", secret: "tok-123" });
 
 describe("Demo provider: connect and sync", () => {
@@ -56,22 +58,22 @@ describe("Demo provider: connect and sync", () => {
     assert.equal(c.cursor.last, today());
     assert.equal(c.cursor.epoch, expected.cursor && (expected.cursor as { epoch: string }).epoch);
 
-    const [run] = await db()`select * from fin.sync_runs`;
+    const [run] = await T`select * from fin_sync_runs`;
     assert.equal(run.kind, "connect");
-    assert.equal(run.ok, true);
+    assert.equal(run.ok, 1);
     assert.ok(run.finished_at);
     assert.equal(run.connection_id, id);
   });
 
   test("amounts follow the sign convention and transfers are flagged", async () => {
     await seedDemo();
-    const [spend] = await db()`select count(*) filter (where amount < 0)::int as out, count(*) filter (where amount > 0)::int as inn from fin.transactions`;
+    const [spend] = await T`select count(*) filter (where amount_cents < 0) as out, count(*) filter (where amount_cents > 0) as inn from fin_transactions`;
     assert.ok(spend.out > 0 && spend.inn > 0);
-    const [{ n }] = await db()`select count(*)::int as n from fin.transactions where category_provider = 'FOOD_AND_DRINK' and amount >= 0`;
+    const [{ n }] = await T`select count(*) as n from fin_transactions where category_provider = 'FOOD_AND_DRINK' and amount_cents >= 0`;
     assert.equal(n, 0, "food and drink is always money out");
-    const [{ t }] = await db()`select count(*)::int as t from fin.transactions where is_transfer`;
+    const [{ t }] = await T`select count(*) as t from fin_transactions where is_transfer`;
     assert.ok(t > 0);
-    const [{ bad }] = await db()`select count(*)::int as bad from fin.transactions where is_transfer and category_provider not in ('TRANSFER_IN','TRANSFER_OUT','LOAN_PAYMENTS')`;
+    const [{ bad }] = await T`select count(*) as bad from fin_transactions where is_transfer and category_provider not in ('TRANSFER_IN','TRANSFER_OUT','LOAN_PAYMENTS')`;
     assert.equal(bad, 0);
   });
 
@@ -82,7 +84,7 @@ describe("Demo provider: connect and sync", () => {
       hold: await count("holding_snapshots"), inv: await count("investment_transactions"), rec: await count("recurring_streams"),
       sec: await count("securities"),
     };
-    const ids = (await db()`select id from fin.accounts order by id`).map((r) => r.id);
+    const ids = (await T`select id from fin_accounts order by id`).map((r) => r.id);
 
     const second = (await syncAll("cron", { connectionId: id }))[0];
     assert.deepEqual(second.errors, []);
@@ -95,8 +97,8 @@ describe("Demo provider: connect and sync", () => {
       hold: await count("holding_snapshots"), inv: await count("investment_transactions"), rec: await count("recurring_streams"),
       sec: await count("securities"),
     }, before, "no duplicates");
-    assert.deepEqual((await db()`select id from fin.accounts order by id`).map((r) => r.id), ids, "account ids are stable");
-    const runs = await db()`select kind from fin.sync_runs order by id`;
+    assert.deepEqual((await T`select id from fin_accounts order by id`).map((r) => r.id), ids, "account ids are stable");
+    const runs = await T`select kind from fin_sync_runs order by id`;
     assert.deepEqual(runs.map((r) => r.kind), ["connect", "cron"]);
 
     // And a third, for good measure.
@@ -132,18 +134,18 @@ describe("applyBatch semantics (via a fake provider)", () => {
     const id = await fakeConn();
     fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t1", -10, { category: "FOOD_AND_DRINK" })] } });
     await syncConnection(id, "connect");
-    await db()`update fin.transactions set category_user = 'TRAVEL', category_rule = 'RULE', note = 'mine' where external_id = 't1'`;
+    await T`update fin_transactions set category_user = 'TRAVEL', category_rule = 'RULE', note = 'mine' where external_id = 't1'`;
     fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t1", -12.5, { category: "ENTERTAINMENT", pending: true })] } });
     await syncConnection(id, "cron");
-    const [t] = await db()`select * from fin.transactions where external_id = 't1'`;
-    assert.equal(t.amount, -12.5);
+    const [t] = await T`select * from fin_transactions where external_id = 't1'`;
+    assert.equal(t.amount_cents, -1250);
     assert.equal(t.category_provider, "ENTERTAINMENT");
-    assert.equal(t.pending, true);
+    assert.equal(t.pending, 1);
     assert.equal(t.category_user, "TRAVEL");
     // category_rule is owned by the rules engine (recomputed on every sync); no rules exist here.
     assert.equal(t.category_rule, null);
     assert.equal(t.note, "mine");
-    const [v] = await db()`select category from agent.transactions where id = ${t.id}`;
+    const [v] = await T`select category from agent_transactions where id = ${t.id}`;
     assert.equal(v.category, "TRAVEL", "user category wins in the agent view");
   });
 
@@ -152,10 +154,10 @@ describe("applyBatch semantics (via a fake provider)", () => {
     fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t1", -1), tx("t2", -2), tx("t2", -3)] } });
     const s = await syncConnection(id, "connect");
     assert.equal(s.transactions?.upserted, 2);
-    assert.equal((await db()`select amount from fin.transactions where external_id = 't2'`)[0].amount, -3);
+    assert.equal((await T`select amount_cents from fin_transactions where external_id = 't2'`)[0].amount_cents, -300);
     fake.onSync = () => baseBatch({ transactions: { upsert: [], removeExternalIds: ["t1", "nope"] } });
     await syncConnection(id, "webhook");
-    assert.deepEqual((await db()`select external_id from fin.transactions`).map((r) => r.external_id), ["t2"]);
+    assert.deepEqual((await T`select external_id from fin_transactions`).map((r) => r.external_id), ["t2"]);
   });
 
   test("transactions for unknown accounts are skipped, not fatal", async () => {
@@ -183,7 +185,7 @@ describe("applyBatch semantics (via a fake provider)", () => {
     fake.onSync = () => baseBatch({
       accounts: [{ externalId: "a1", name: "Renamed", type: "depository", current: 999 }],
       cursor: { n: 2 },
-      transactions: { upsert: [tx("t2", -2), tx("t3", -3, { date: "not-a-date" })] },
+      transactions: { upsert: [tx("t2", -2), tx("t3", Number.NaN)] },
     });
     const s = await syncConnection(id, "cron");
     assert.ok(s.errors.length > 0);
@@ -192,8 +194,8 @@ describe("applyBatch semantics (via a fake provider)", () => {
     assert.ok(c.error);
     assert.deepEqual(c.cursor, { n: 1 }, "cursor must not advance past data that was not stored");
     assert.equal(c.sync_lease, null);
-    assert.equal((await db()`select name from fin.accounts`)[0].name, "Fake Checking", "account update rolled back");
-    assert.deepEqual((await db()`select external_id from fin.transactions order by external_id`).map((r) => r.external_id), ["t1"]);
+    assert.equal((await T`select name from fin_accounts`)[0].name, "Fake Checking", "account update rolled back");
+    assert.deepEqual((await T`select external_id from fin_transactions order by external_id`).map((r) => r.external_id), ["t1"]);
   });
 
   test("a successful sync after a failure clears the error", async () => {
@@ -237,10 +239,10 @@ describe("applyBatch semantics (via a fake provider)", () => {
     fake.onSync = () => { throw new Error("nope"); };
     const res = await syncAll("cron");
     assert.equal(res.length, 1);
-    const [run] = await db()`select ok, summary from fin.sync_runs`;
-    assert.equal(run.ok, false);
-    assert.equal(run.summary[0].connection, id);
-    await db()`update fin.connections set provider = 'does-not-exist' where id = ${id}`;
+    const [run] = await T`select ok, summary from fin_sync_runs`;
+    assert.equal(run.ok, 0);
+    assert.equal(JSON.parse(run.summary)[0].connection, id);
+    await T`update fin_connections set provider = 'does-not-exist' where id = ${id}`;
     const res2 = await syncAll("cron");
     assert.match(res2[0].errors[0], /Unknown provider/);
   });
@@ -296,7 +298,7 @@ describe("the sync lease", () => {
 
   test("an expired lease can be taken over", async () => {
     const id = await fakeConn();
-    await db()`update fin.connections set sync_lease = gen_random_uuid(), sync_lease_until = now() - interval '1 minute' where id = ${id}`;
+    await T`update fin_connections set sync_lease = ${crypto.randomUUID()}, sync_lease_until = ${Date.now() - 60_000} where id = ${id}`;
     const s = await syncConnection(id, "cron");
     assert.equal(s.skipped, undefined);
     assert.equal(fake.calls.sync, 1);
@@ -305,7 +307,7 @@ describe("the sync lease", () => {
 
   test("a live lease held elsewhere blocks the run", async () => {
     const id = await fakeConn();
-    await db()`update fin.connections set sync_lease = gen_random_uuid(), sync_lease_until = now() + interval '1 minute' where id = ${id}`;
+    await T`update fin_connections set sync_lease = ${crypto.randomUUID()}, sync_lease_until = ${Date.now() + 60_000} where id = ${id}`;
     const s = await syncConnection(id, "cron");
     assert.match(s.skipped ?? "", /in progress/);
     assert.equal(fake.calls.sync, 0);
@@ -324,7 +326,7 @@ describe("the sync lease", () => {
 
   test("a disconnected connection is never synced", async () => {
     const id = await fakeConn();
-    await db()`update fin.connections set status = 'disconnected' where id = ${id}`;
+    await T`update fin_connections set status = 'disconnected' where id = ${id}`;
     const s = await syncConnection(id, "cron");
     assert.ok(s.skipped);
     assert.equal(fake.calls.sync, 0);
@@ -346,7 +348,7 @@ describe("the sync lease", () => {
 describe("disconnectConnection", () => {
   test("keepHistory: credentials and cursor are wiped, data stays, syncing stops", async () => {
     const { id } = await seedDemo();
-    await db()`update fin.connections set secret_enc = 'abc' where id = ${id}`;
+    await T`update fin_connections set secret_enc = 'abc' where id = ${id}`;
     const before = { acc: await count("accounts"), tx: await count("transactions"), snaps: await count("balance_snapshots"), hold: await count("holding_snapshots") };
     const r = await disconnectConnection(id, { keepHistory: true });
     assert.deepEqual(r, { removed: true, provider_error: null });
@@ -357,7 +359,7 @@ describe("disconnectConnection", () => {
     assert.equal(c.error, null);
     assert.deepEqual({ acc: await count("accounts"), tx: await count("transactions"), snaps: await count("balance_snapshots"), hold: await count("holding_snapshots") }, before);
     // History remains visible to agents; syncing does not resume.
-    assert.equal((await db()`select count(*)::int as n from agent.accounts`)[0].n, 5);
+    assert.equal((await T`select count(*) as n from agent_accounts`)[0].n, 5);
     assert.deepEqual(await syncAll("cron"), []);
   });
 
@@ -368,7 +370,7 @@ describe("disconnectConnection", () => {
     for (const t of ["connections", "accounts", "transactions", "balance_snapshots", "holding_snapshots", "investment_transactions", "recurring_streams"]) {
       assert.equal(await count(t), 0, t);
     }
-    assert.equal((await db()`select count(*)::int as n from agent.accounts`)[0].n, 0);
+    assert.equal((await T`select count(*) as n from agent_accounts`)[0].n, 0);
   });
 
   test("other connections are untouched", async () => {

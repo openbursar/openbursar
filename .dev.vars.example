@@ -1,0 +1,19 @@
+# Copy to .dev.vars for `wrangler dev` / `npm run preview`. On Cloudflare these are Worker secrets
+# (the Deploy button prompts for OWNER_PASSPHRASE).
+#
+# One secret. It is the setup code you type once to claim the instance AND the root of the encryption key
+# (HKDF with distinct info strings). Long and random (20+ chars); keep it in a password manager.
+# Changing it makes stored provider credentials undecryptable (reconnect) and invalidates sessions.
+OWNER_PASSPHRASE=
+
+# Recovery: set/change this to any new value to wipe the owner + passkeys and claim again.
+# RESET_OWNER=
+
+# Optional. Provider keys are normally entered on the in-app Setup page; env vars override them.
+# PLAID_CLIENT_ID=
+# PLAID_SECRET=
+# PLAID_ENV=sandbox
+# PLAID_REDIRECT_URI=
+# PLAID_COUNTRY_CODES=US
+# Custom domain / public origin (webhooks, MCP URL, cron fan-out). Default: the origin the app is served from.
+# BASE_URL=
