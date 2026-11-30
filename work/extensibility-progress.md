@@ -10,7 +10,9 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 | B1 Contract snapshot | merged | 0006 agent_meta; contract test |
 | A1b Node hardening | merged | BASE_URL validation, passphrase file, localhost cookies |
 | A1c Read-only worker | merged | child process w/ SIGKILL timeout (node:sqlite has no interrupt) |
-| A2 Scheduler + backup | in progress | |
 | S1 Fresh-auth gate | merged | requireFreshAuth(c); lead fixed localhost cookies |
 | C4a Owner data core | merged | 0008 fin_data/agent_data; lib/data.ts dataFor(ns) |
+| A2 Scheduler + backup | merged | staleness scheduler, `backup` subcommand |
 | F1a Plugin tools | in progress | |
+| A3 Docker image | in progress | |
+| L1 Local MCP | in progress | |
