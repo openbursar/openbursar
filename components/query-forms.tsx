@@ -1,5 +1,5 @@
 "use client";
-import { useActionState, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { saveQuery, testQuery } from "@/app/actions";
 import { ResultTable } from "./result-table";
 
@@ -10,15 +10,18 @@ const EMPTY: QueryFormValue = { slug: "", title: "", description: "", sql: "", p
 
 export function QueryForm({ value = EMPTY, onSaved }: { value?: QueryFormValue; onSaved?: () => void }) {
   const [params, setParams] = useState<P[]>(value.params);
-  const [state, action, pending] = useActionState(async (prev: { error?: string; ok?: boolean }, fd: FormData) => {
-    const r = await saveQuery(prev, fd);
-    if (r.ok) onSaved?.();
-    return r;
-  }, {});
+  // Submitted by hand (not via the form `action` prop) because React resets the form after an action,
+  // which would wipe the user's SQL when validation fails.
+  const [pending, start] = useTransition();
+  const [state, setState] = useState<{ error?: string; ok?: boolean }>({});
   const id = value.id ?? "new";
   const set = (i: number, patch: Partial<P>) => setParams((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   return (
-    <form action={action} className="query-form">
+    <form className="query-form" onSubmit={(e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      start(async () => { const r = await saveQuery(null, fd); setState(r); if (r.ok) onSaved?.(); });
+    }}>
       {value.id ? <input type="hidden" name="id" value={value.id} /> : null}
       <input type="hidden" name="pcount" value={params.length} />
       <div className="field"><label htmlFor={`q-title-${id}`}>Title</label>
