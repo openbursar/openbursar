@@ -310,6 +310,7 @@ export async function overview() {
 
   const byType: Record<string, { count: number; balance: number }> = {};
   for (const a of accounts) {
+    if (!a.in_base_currency) continue; // never sum across currencies (listed in net_worth.excluded_other_currency)
     const t = String(a.type);
     byType[t] ??= { count: 0, balance: 0 };
     byType[t].count++;

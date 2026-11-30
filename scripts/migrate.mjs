@@ -20,7 +20,9 @@ if (!url) {
 function connect(u) {
   const parsed = new URL(u);
   for (const p of ["supa", "sslmode", "pgbouncer"]) parsed.searchParams.delete(p);
-  return postgres(parsed.toString(), { ssl: process.env.PGSSL === "disable" ? false : "require", max: 1, prepare: false, onnotice: () => {} });
+  // Same rule as lib/db.ts: no TLS to a local Postgres (dev, CI service container); PGSSL=disable forces it off elsewhere.
+  const local = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsed.hostname);
+  return postgres(parsed.toString(), { ssl: local || process.env.PGSSL === "disable" ? false : "require", max: 1, prepare: false, onnotice: () => {} });
 }
 
 const sql = connect(url);
