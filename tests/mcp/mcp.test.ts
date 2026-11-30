@@ -1,19 +1,17 @@
-// Drives the real route handler in-process with Web Request/Response objects (no server needed).
+// Drives the real MCP endpoint (src/mcp-endpoint.ts + lib/mcp.ts) in-process with Web Request/Response objects.
+// Authentication (OAuth, passkey session, static MCP_TOKEN) is the Worker's job and is tested in tests/unit/auth/.
 import { closeDb, daysAgo, resetData, seedDemo, today } from "../helpers/db";
-import { test, describe, before, after, mock } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../../lib/db";
 
 const TOKEN = process.env.MCP_TOKEN!;
-type Route = typeof import("../../app/api/mcp/route");
+type Route = typeof import("./route");
 let route: Route;
 let connId = "";
 
-// `after()` only works inside a Next request scope, so stand in for next/server and keep the callbacks to run by hand.
-const afterCallbacks: (() => unknown)[] = [];
 before(async () => {
-  mock.module("next/server", { namedExports: { after: (fn: () => unknown) => { afterCallbacks.push(fn); } } });
-  route = await import("../../app/api/mcp/route");
+  route = await import("./route");
   await resetData();
   connId = (await seedDemo()).id;
 });
@@ -44,42 +42,6 @@ async function tool(name: string, args: Record<string, unknown> = {}) {
 const TOOLS = ["overview", "list_accounts", "search_transactions", "spending_summary", "get_net_worth", "get_holdings", "get_portfolio_history",
   "get_investment_activity", "find_recurring", "refresh", "query_sql"];
 
-describe("auth", () => {
-  test("no token: 401 with a WWW-Authenticate header pointing at the protected-resource metadata", async () => {
-    const res = await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null);
-    assert.equal(res.status, 401);
-    assert.equal(res.headers.get("www-authenticate"), 'Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource"');
-    assert.match(res.headers.get("content-type") ?? "", /json/);
-    assert.equal(res.headers.get("access-control-allow-origin"), "*");
-    assert.deepEqual(await res.json(), { error: "unauthorized" });
-  });
-  test("wrong static token, wrong scheme, garbage JWT: all 401", async () => {
-    for (const h of ["Bearer nope", "Bearer ", `Basic ${TOKEN}`, TOKEN, "Bearer a.b.c", `Bearer ${TOKEN}x`, `Bearer ${TOKEN.slice(0, -1)}`]) {
-      const res = await route.POST(new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { ...headers(null), authorization: h }, body: "{}" }));
-      assert.equal(res.status, 401, h);
-    }
-  });
-  test("every method is protected, and OPTIONS preflight is open", async () => {
-    for (const m of [route.GET, route.DELETE]) assert.equal((await m(new Request("http://localhost:3000/api/mcp"))).status, 401);
-    const pre = route.OPTIONS();
-    assert.equal(pre.status, 204);
-    assert.match(pre.headers.get("access-control-allow-headers") ?? "", /authorization/);
-  });
-  test("when MCP_TOKEN is unset the static token is not accepted", async () => {
-    const keep = process.env.MCP_TOKEN;
-    delete process.env.MCP_TOKEN;
-    try {
-      assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "")).status, 401);
-      assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "undefined")).status, 401);
-    } finally { process.env.MCP_TOKEN = keep; }
-  });
-  test("a valid token works and CORS headers are added", async () => {
-    const res = await post({ jsonrpc: "2.0", id: 1, method: "ping" });
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get("access-control-allow-origin"), "*");
-  });
-});
-
 describe("protocol", () => {
   test("initialize returns server info, tool capability and instructions", async () => {
     const { result } = await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } });
@@ -100,7 +62,7 @@ describe("protocol", () => {
     const refresh = result.tools.find((t: { name: string }) => t.name === "refresh");
     assert.equal(refresh.annotations.readOnlyHint, false);
     assert.equal(refresh.annotations.destructiveHint, false);
-    assert.match(result.tools.find((t: { name: string }) => t.name === "query_sql").description, /accounts\(account_id/);
+    assert.match(result.tools.find((t: { name: string }) => t.name === "query_sql").description, /agent_accounts\(account_id/);
   });
   test("unknown tool and bad arguments produce errors, not crashes", async () => {
     const unknown = await rpc("tools/call", { name: "wire_money", arguments: {} });
@@ -255,23 +217,5 @@ describe("tools", () => {
     assert.equal((await db()`select count(*)::int as n from fin.accounts`)[0].n, 5);
     const empty = await rpc("tools/call", { name: "query_sql", arguments: { sql: "" } });
     assert.ok(empty.error || empty.result?.isError);
-  });
-});
-
-describe("side effects", () => {
-  test("a POST schedules the last-used marker (once per minute bucket); GET/other requests do not", async () => {
-    await db()`delete from fin.settings where key = 'mcp_last_used'`;
-    afterCallbacks.length = 0;
-    await post({ jsonrpc: "2.0", id: 99, method: "ping" });
-    assert.equal(afterCallbacks.length, 1);
-    await afterCallbacks[0]();
-    const [row] = await db()`select value from fin.settings where key = 'mcp_last_used'`;
-    assert.equal(row.value.client, "static token");
-    assert.equal(new Date(row.value.at).getSeconds(), 0, "rounded down to the minute");
-    afterCallbacks.length = 0;
-    await route.GET(new Request("http://localhost:3000/api/mcp", { headers: { authorization: `Bearer ${TOKEN}`, accept: "text/event-stream" } }));
-    assert.equal(afterCallbacks.length, 0);
-    await post({ jsonrpc: "2.0", id: 1, method: "ping" }, null);
-    assert.equal(afterCallbacks.length, 0, "unauthenticated requests leave no trace");
   });
 });

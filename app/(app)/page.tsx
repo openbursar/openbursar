@@ -1,7 +1,6 @@
 import Link from "next/link";
 import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
-import { getOwner } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 import { initials, longDate, mask, money, moneyWhole, percent, plainDate, toneOf } from "@/lib/format";
 import { refreshAll } from "@/app/actions";
@@ -22,13 +21,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const conns = await q.connections();
   const active = conns.filter((c) => c.status !== "disconnected");
-  const owner = await getOwner();
 
   if (!active.length) {
     return (
       <>
         <PageHead title="Welcome to OpenBursar" subtitle="A few steps left before your dashboard has data." />
-        <SetupChecklist signedIn ownerEmail={owner?.email} />
+        <SetupChecklist signedIn />
       </>
     );
   }

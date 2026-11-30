@@ -1,5 +1,5 @@
 import { ProviderError } from "./providers";
-import { getOwner } from "./supabase/server";
+import { getOwner } from "./owner";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

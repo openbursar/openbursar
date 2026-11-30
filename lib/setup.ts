@@ -2,25 +2,12 @@
 import { db } from "./db";
 import { env, missingEnv } from "./env";
 import { decrypt, encrypt, masterSecret } from "./crypto";
-import { getSetting } from "./settings";
+import { ownerId, getMcpUse } from "./auth/store";
+import { authEnv } from "./owner";
 import { plaidProvider } from "./providers/plaid";
 import { PROVIDERS, providerConfig } from "./providers";
 
 export type Check = { ok: boolean; detail?: string };
-
-async function fetchJson(url: string): Promise<unknown | null> {
-  try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(4000), cache: "no-store" });
-    return r.ok ? await r.json() : null;
-  } catch {
-    return null;
-  }
-}
-
-export const supabaseRef = () => {
-  try { return new URL(env.supabaseUrl).hostname.split(".")[0]; } catch { return ""; }
-};
-export const supabaseDash = (path = "") => `https://supabase.com/dashboard/project/${supabaseRef()}${path}`;
 
 /** Infrastructure checks that can run before anyone signs in. */
 export async function infraChecks() {
@@ -50,21 +37,12 @@ export async function infraChecks() {
       "Encrypted data can't be read: the master secret (SUPABASE_SECRET_KEY or TOKEN_ENC_KEY) changed. Restore it, or re-enter provider keys and reconnect accounts." };
   }
 
-  if (!missing.includes("NEXT_PUBLIC_SUPABASE_URL")) {
-    const meta = (await fetchJson(`${env.supabaseUrl}/.well-known/oauth-authorization-server/auth/v1`)) as { registration_endpoint?: string } | null;
-    out.oauthServer = !meta ? { ok: false, detail: "Supabase's OAuth 2.1 server is off." }
-      : !meta.registration_endpoint ? { ok: false, detail: "Dynamic client registration is off (claude.ai needs it)." } : { ok: true };
-    const jwks = (await fetchJson(`${env.supabaseUrl}/auth/v1/.well-known/jwks.json`)) as { keys?: { kty?: string }[] } | null;
-    out.jwks = jwks?.keys?.some((k) => k.kty && k.kty !== "oct") ? { ok: true }
-      : { ok: false, detail: "This project signs tokens with a shared secret. Switch to asymmetric JWT signing keys (Settings → JWT Keys)." };
-  }
   return out;
 }
 
 export async function ownerCount(): Promise<number> {
   try {
-    const [r] = await db()`select count(*)::int as n from fin.members`;
-    return r.n;
+    return (await ownerId(authEnv().DB)) ? 1 : 0;
   } catch {
     return 0;
   }
@@ -76,7 +54,7 @@ export async function dataChecks() {
   const conns = await db()`
     select id, provider, institution_name, status, error, last_synced_at, sync_lease_until > now() as syncing
     from fin.connections where status <> 'disconnected' order by created_at`;
-  const mcp = await getSetting<{ at: string; client?: string }>("mcp_last_used");
+  const mcp = (await getMcpUse(authEnv().DB).catch(() => ({ last: null }))).last;
   // Providers that need keys (Plaid, SnapTrade, ...) and have them. Providers without a configSchema (SimpleFIN, CSV, Demo) need none.
   const configured: { id: string; name: string }[] = [];
   for (const p of PROVIDERS) {
