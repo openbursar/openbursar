@@ -286,7 +286,7 @@ Written early so the auth + MCP port can code against it. Source of truth is the
 Production deploys from Cloudflare Workers Builds (GitHub), not from a dev container.
 - Worker `openbursar`; D1 `openbursar` (binding `DB`, `migrations_dir: migrations`); KV `openbursar-oauth` (binding `OAUTH_KV`). Required secret: `OWNER_PASSPHRASE`.
 - Build command: `npm run build` (= `opennextjs-cloudflare build`, produces `.open-next/`).
-- Deploy command: `npm run deploy` (= `wrangler d1 migrations apply DB --remote && wrangler deploy`). `npm run deploy:local-build` builds first, for a normal machine.
+- Deploy command: `npm run deploy` (= `wrangler deploy && wrangler d1 migrations apply DB --remote`; deploy first so bindings get auto-provisioned). `npm run deploy:local-build` builds first, for a normal machine.
 - `wrangler.jsonc` declares `DB` and `OAUTH_KV` without ids. Wrangler 4.45+ auto-provisions bindings during `wrangler deploy`, but `d1 migrations apply` runs BEFORE the deploy, so on the very first build the database may not exist yet. Unverified. Safe path: pre-create D1 `openbursar` and KV `openbursar-oauth` once (API or dashboard); if migrations still cannot resolve the DB, add its `database_id` to `wrangler.jsonc`.
 
 ### Port contract: additions (end of foundation work)
