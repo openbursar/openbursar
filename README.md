@@ -1,73 +1,77 @@
 # OpenBursar
 
-**Your own finance dashboard and MCP server, deployed to your own Vercel + Supabase.**
+**Your own finance dashboard and MCP server, on your own Vercel + Supabase.**
 
-OpenBursar connects your bank, credit card and brokerage accounts through [Plaid](https://plaid.com), keeps a full history in your Supabase database, and gives you two ways in:
+OpenBursar connects your bank, credit card and brokerage accounts, keeps a full history in your own database, and gives you two ways in:
 
-- **A private dashboard**: net worth over time, transactions, spending, holdings.
-- **A remote MCP server**: let Claude (claude.ai, Claude Code, the API) or any MCP client answer questions like *"how much did we spend on restaurants this quarter vs last?"* or *"what's my allocation drift?"*
+- **A private dashboard**: net worth over time, spending, transactions, holdings.
+- **A remote MCP server**: Claude (claude.ai, Claude Code, the API) or any MCP client can answer questions like *"how much did we spend on restaurants this quarter vs last?"* or *"what's my allocation?"*
 
-Every deployment is **yours alone**. You use your own Plaid keys, your own database and your own login. No one else, including the maintainers, ever sees your data.
+Every deployment belongs to you alone. It uses your database, your provider keys and your login. Nobody else, including the maintainers, ever sees your data.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A//github.com/zhaodong2013062/financialtracker&project-name=openbursar&repository-name=openbursar&env=PLAID_CLIENT_ID,PLAID_SECRET,PLAID_ENV,OWNER_EMAILS,TOKEN_ENC_KEY,CRON_SECRET&envDescription=Plaid%20keys%20from%20dashboard.plaid.com%20%28PLAID_ENV%3A%20sandbox%20or%20production%29.%20OWNER_EMAILS%3A%20who%20may%20sign%20in.%20TOKEN_ENC_KEY%20and%20CRON_SECRET%3A%20run%20%60openssl%20rand%20-hex%2032%60%20for%20each.&envLink=https%3A//github.com/zhaodong2013062/financialtracker/blob/main/docs/setup.md&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%2C%22protocol%22%3A%22storage%22%7D%5D)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fopenbursar%2Fopenbursar&project-name=openbursar&repository-name=openbursar&env=OWNER_EMAILS&envDescription=The%20email%20address%28es%29%20allowed%20to%20sign%20in%2C%20comma-separated.%20Everything%20else%20is%20set%20up%20in%20the%20app.&envLink=https%3A//github.com/openbursar/openbursar/blob/main/docs/setup.md&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%2C%22protocol%22%3A%22storage%22%7D%5D)
+
+![Overview](docs/screenshots/overview.png)
 
 ## What you get
 
 | | |
 |---|---|
-| **History** | Daily balance and holdings snapshots build net-worth and portfolio history from day one, plus up to 24 months of transactions on first sync. |
+| **History** | Daily balance and holdings snapshots build net-worth and portfolio history, plus up to 24 months of transactions on the first sync. |
 | **Agent-ready** | 11 MCP tools: `overview`, `search_transactions`, `spending_summary`, `get_net_worth`, `get_holdings`, `get_portfolio_history`, `get_investment_activity`, `find_recurring`, `list_accounts`, `refresh`, and a sandboxed read-only `query_sql`. |
 | **OAuth that just works** | Uses Supabase Auth's OAuth 2.1 server. Add it as a custom connector in claude.ai and approve it once. |
-| **Read-only** | There is no code path that moves money. Plaid products used: Transactions and Investments. |
-| **Cheap** | Runs on the Vercel and Supabase free tiers. Plaid pricing depends on your plan; see [docs/plaid.md](docs/plaid.md). |
+| **Read-only** | No code path moves money. |
+| **Try before you connect** | One click loads a demo household with 13 months of data, so you can test the dashboard and Claude before you have any bank keys. |
+| **Pluggable providers** | Plaid ships today, plus the Demo provider. Providers only fetch and normalize data; the core does the rest. SimpleFIN is next. |
 
-## Setup (about 15 minutes)
+## Setup (about 10 minutes)
 
-1. **Get Plaid keys.** Sign up at [dashboard.plaid.com](https://dashboard.plaid.com) and copy your `client_id` and Sandbox secret. Start with Sandbox; switching to Production is covered in [docs/plaid.md](docs/plaid.md).
-2. **Click Deploy.** Vercel clones this repo, creates a Supabase database for you, and asks for:
-   - `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` (`sandbox` or `production`)
-   - `OWNER_EMAILS`: the email(s) allowed to sign in, comma-separated
-   - `TOKEN_ENC_KEY` and `CRON_SECRET`: run `openssl rand -hex 32` once for each
-3. **Finish setup in the app.** Open your deployment and sign in. A checklist walks you through the three Supabase Auth settings that can't be automated yet: Site URL, enabling the OAuth server, and dynamic client registration.
-4. **Connect accounts** on the Settings page (Plaid Link).
-5. **Connect Claude.** In claude.ai, go to Settings → Connectors → Add custom connector and paste `https://<your-app>/api/mcp`. See [docs/connect-claude.md](docs/connect-claude.md) for Claude Code and other clients.
+1. **Click Deploy.** Vercel copies this repo, creates a Supabase database through the integration, and asks for one value: `OWNER_EMAILS`, the email(s) allowed to sign in. The first build sets up the database.
+2. **Open your site.** The setup page checks everything itself and walks you through the rest:
+   - Point Supabase's sign-in emails at your site (Site URL plus one redirect URL).
+   - Sign in with your email.
+   - Choose a data source: paste your [Plaid](https://dashboard.plaid.com) keys (checked on the spot and stored encrypted), or load demo data.
+   - Connect an account.
+   - Turn on Supabase's OAuth server, then add `https://<your-app>/api/mcp` to Claude.
 
-Full walkthrough: [docs/setup.md](docs/setup.md).
+Full walkthrough: [docs/setup.md](docs/setup.md). Moving Plaid from Sandbox to real accounts: [docs/plaid.md](docs/plaid.md). Connecting Claude and other clients: [docs/connect-claude.md](docs/connect-claude.md).
 
 ## How it works
 
 ```
-Plaid ──webhooks──► Vercel (Next.js) ──► Supabase Postgres  (fin.* tables, agent.* views)
-                     ├─ /            dashboard          ▲
-                     ├─ /api/mcp     MCP server ────────┘   Supabase Auth (login + OAuth 2.1)
-                     └─ daily cron   balance/holdings snapshots
+Providers (Plaid, Demo, …) ──► sync core ──► Supabase Postgres   fin.*   tables (private)
+        ▲ webhooks / daily cron                                   agent.* views (stable contract)
+                                                                       │
+            Vercel (Next.js):  /         dashboard  ◄──────────────────┤
+                               /api/mcp  MCP server ◄──────────────────┘   Supabase Auth: login + OAuth 2.1
 ```
 
-The dashboard and the MCP tools read the **same** SQL views (`agent.*`), so people and agents always see the same numbers. Sign convention everywhere: **negative = money out**.
+The dashboard and the MCP tools read the **same** SQL views (`agent.*`), so people and agents always see the same numbers. Sign convention everywhere: **negative = money out**. See [DESIGN.md](DESIGN.md) for the architecture, the provider interface and the roadmap.
 
 ## Security
 
-- Plaid access tokens are encrypted with AES-256-GCM using `TOKEN_ENC_KEY` before they're stored.
-- Data tables live in a schema Supabase's Data API doesn't expose, with RLS on and no policies.
-- MCP access requires an OAuth consent from an owner. The optional static `MCP_TOKEN` is meant for local or CLI use.
-- `query_sql` runs as a separate login role that can only `SELECT` from the `agent.*` views, in a read-only transaction with a 5s timeout.
+- Provider credentials are encrypted with AES-256-GCM. The key is derived from a secret that only exists in your Vercel environment.
+- Data tables live in a schema that Supabase's Data API doesn't expose, with RLS on and no policies.
+- MCP access requires an owner to approve the request on a consent screen that shows the app's real redirect host. Connected apps can be revoked in Settings.
+- `query_sql` runs under its own Postgres login. It can only `SELECT` from `agent.*`, in a read-only transaction with a 5-second timeout.
 - Plaid webhooks are verified (ES256 JWT plus body hash).
 
-See [docs/security.md](docs/security.md). Please report vulnerabilities privately through GitHub Security Advisories.
+See [docs/security.md](docs/security.md). Report vulnerabilities privately through GitHub Security Advisories.
 
 ## Local development
 
 ```bash
 npm install
-cp .env.example .env.local        # point POSTGRES_URL at a local Postgres
-node scripts/migrate.mjs           # create schema
-node scripts/seed-demo.mjs         # fake accounts, 400 days of data
-MCP_TOKEN=dev npm run dev
+cp .env.example .env.local     # set POSTGRES_URL to a local Postgres; TOKEN_ENC_KEY to anything
+node scripts/migrate.mjs       # create the schema
+npx tsx --env-file=.env.local scripts/dev-demo.ts   # demo data
+# DEV_OWNER_BYPASS=1 in .env.local skips sign-in locally (never active in production builds)
+npm run dev
 ```
 
 ## Status
 
-v0.1 is in active development. US institutions only for now, via Plaid. Contributions are welcome; see [DESIGN.md](DESIGN.md) for architecture and the roadmap.
+v0.1, in active development. Contributions are welcome, especially new providers. See [DESIGN.md](DESIGN.md).
 
 ## License
 

@@ -114,7 +114,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           ) : <p className="help mt-1">Not enough history to compare yet.</p>}
           <div className="legend mt-3"><span><i className="key key-1" />This month</span>{pace.hasTypical ? <span><i className="key key-muted" />Typical</span> : null}</div>
           {pace.current.length >= 1 ? (
-            <LineChart height={168} fromZero currency={cur} label="This month" xDays
+            <LineChart height={168} fromZero currency={cur} label="This month" xDays xTicks={4}
               series={pace.current.map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value }))}
               compare={pace.hasTypical ? { name: "Typical", points: pace.typical.slice(0, daysInMonth(today)).map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value })) } : undefined} />
           ) : null}

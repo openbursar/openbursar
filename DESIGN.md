@@ -146,3 +146,21 @@ vercel.json  .env.example  LICENSE (MIT)
 - **Agent writes:** v0.2 allows *annotations only* (recategorize, tag, note) under a separate OAuth scope that is off by default. Agents never touch connections or credentials, and nothing can move money. That last rule is permanent and also applies to extensions.
 - **Extensions:** tiered. v0.2 adds saved parameterized queries (which serve as MCP tools and widgets) and categorization rules. v0.3 adds code extensions.
 - **UI:** see [docs/ui-design.md](docs/ui-design.md). **Review findings and v0.1 scope:** see [docs/design-review.md](docs/design-review.md) §6.
+
+## Status (Nov 30, 2026)
+
+**Built and tested locally against Postgres 16 with the Demo provider:**
+- Provider interface (`lib/providers/types.ts`) with Plaid and Demo; sync core applies batches transactionally; the lease and re-run logic was checked under contention
+- Schema with internal ids, three-level categories, `is_transfer`, settings, timezone and base currency; build-time migration runner (skips preview builds)
+- Every MCP tool (11), including `query_sql` under a separate `agent_reader` login (tested against role-escalation attempts)
+- Dashboard: Overview, Transactions, Spending, Investments, Settings, plus public `/setup` with self-running checks, login, OAuth consent
+- Zero-config secrets: HKDF from `SUPABASE_SECRET_KEY`; `CRON_SECRET` optional
+
+**Not yet verified on real infrastructure** (first end-to-end deploy):
+- `agent_reader` login through Supavisor (`agent_reader.<ref>` user)
+- Supabase OAuth 2.1 server with claude.ai: discovery via our protected-resource metadata, consent redirect, JWT claims (`sub`, `client_id`)
+- `listGrants` / `revokeGrant` client fields used on the Settings page
+- Plaid Sandbox: Link, webhooks (signature verification), `/sandbox/public_token/create`
+- Vercel Supabase integration env var names (`SUPABASE_SECRET_KEY` vs `SUPABASE_SERVICE_ROLE_KEY`; both handled)
+
+**Next (v0.2):** categorization rules and saved queries (extension tier 1), annotations scope for agents, SimpleFIN provider, CSV import, transaction detail drawer.
