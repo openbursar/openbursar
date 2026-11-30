@@ -16,19 +16,27 @@ export const issuer = () => `${env.supabaseUrl}/auth/v1`;
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 const getJwks = () => (jwks ??= createRemoteJWKSet(new URL(`${issuer()}/.well-known/jwks.json`)));
 
-/** True if this Supabase user (by id or email) is an owner of this deployment. */
-export async function isOwner(userId: string | undefined, email: string | undefined): Promise<boolean> {
-  if (email && env.ownerEmails.includes(email.toLowerCase())) return true;
+/**
+ * Ownership is bound to Supabase user ids in fin.members. The email allowlist is only
+ * consulted to *admit* a user on a login with a confirmed email (see admitOwner); after
+ * that the user id is the only authority, so a token's email claim is never trusted.
+ */
+export async function isOwner(userId: string | undefined): Promise<boolean> {
   if (!userId) return false;
   const rows = await db()`select 1 from fin.members where user_id = ${userId}`;
   return rows.length > 0;
 }
 
-/** Record an owner on login so tokens without an email claim still resolve. */
-export async function rememberOwner(userId: string, email: string) {
-  await db()`
-    insert into fin.members (user_id, email) values (${userId}, ${email.toLowerCase()})
-    on conflict (user_id) do update set email = excluded.email`;
+/** Admit a signed-in user as an owner if their *confirmed* email is in OWNER_EMAILS. */
+export async function admitOwner(user: { id: string; email?: string | null; email_confirmed_at?: string | null }): Promise<boolean> {
+  if (await isOwner(user.id)) return true;
+  const email = user.email?.toLowerCase();
+  if (!email || !user.email_confirmed_at || !env.ownerEmails.includes(email)) return false;
+  // One member row per email: a different user id for an already-admitted email is refused.
+  const rows = await db()`
+    insert into fin.members (user_id, email) values (${user.id}, ${email})
+    on conflict (email) do nothing returning user_id`;
+  return rows.length > 0;
 }
 
 export type Caller = { kind: "static" } | { kind: "oauth"; userId: string; clientId?: string };
@@ -45,8 +53,7 @@ export async function verifyBearer(req: Request): Promise<Caller | null> {
   try {
     const { payload } = await jwtVerify(token, getJwks(), { issuer: issuer() });
     const userId = payload.sub;
-    const email = typeof payload.email === "string" ? payload.email : undefined;
-    if (!userId || !(await isOwner(userId, email))) return null;
+    if (!userId || !(await isOwner(userId))) return null;
     return { kind: "oauth", userId, clientId: typeof payload.client_id === "string" ? payload.client_id : undefined };
   } catch {
     return null;

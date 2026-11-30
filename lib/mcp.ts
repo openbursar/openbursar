@@ -1,8 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { db, readonlyQuery } from "./db";
-import { decrypt } from "./crypto";
-import { plaid } from "./plaid";
 import { syncAll } from "./sync";
 import * as q from "./queries";
 
@@ -124,21 +122,17 @@ export function buildServer() {
   }, async (a) => json(await q.recurring(a)));
 
   server.registerTool("refresh", {
-    title: "Force data refresh",
-    description: "Pull the latest data from the banks now (transactions, balances, holdings). Use only when the user needs up-to-the-minute data; data also refreshes automatically. Limited to once every 5 minutes. New transactions can take a few minutes to arrive after this returns.",
-    inputSchema: { item_id: z.string().uuid().optional().describe("Refresh one connection; default all") },
+    title: "Sync now",
+    description: "Sync the latest data the banks have already provided (transactions, balances, holdings). Use only when the user needs up-to-the-minute data; data also syncs automatically via webhooks and daily. Limited to once every 5 minutes.",
+    inputSchema: { item_id: z.string().uuid().optional().describe("Sync one connection; default all") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (a) => {
-    const sql = db();
-    const [recent] = await sql`
+    const [recent] = await db()`
       select started_at from fin.sync_runs where kind = 'refresh' and started_at > now() - interval '5 minutes'
       order by started_at desc limit 1`;
-    if (recent) return json({ status: "cooldown", message: "A refresh ran in the last 5 minutes; data is already fresh.", last_refresh: recent.started_at });
-    const items = a.item_id
-      ? await sql`select id, access_token_enc from fin.items where id = ${a.item_id}`
-      : await sql`select id, access_token_enc from fin.items`;
-    // Ask Plaid to re-poll institutions; results arrive via webhook (and the sync below picks up anything ready).
-    await Promise.all(items.map((it) => plaid().transactionsRefresh({ access_token: decrypt(String(it.access_token_enc)) }).catch(() => null)));
+    if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent.started_at });
+    // Plain sync only. Plaid's /transactions/refresh (forcing banks to re-poll) is billed per call,
+    // so it is never triggered by agents.
     const results = await syncAll("refresh", { itemId: a.item_id, recurring: true });
     return json({ status: "ok", results });
   });

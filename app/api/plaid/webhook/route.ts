@@ -16,8 +16,10 @@ async function verify(req: Request, body: string): Promise<boolean> {
   try {
     const { alg, kid } = decodeProtectedHeader(token);
     if (alg !== "ES256" || !kid) return false;
+    if (!/^[\w-]{8,128}$/.test(kid)) return false;
     let key = keyCache.get(kid);
     if (!key) {
+      if (keyCache.size > 20) keyCache.clear(); // keys rotate rarely; keep the cache bounded
       const { data } = await plaid().webhookVerificationKeyGet({ key_id: kid });
       key = await importJWK(data.key as unknown as JWK, "ES256");
       keyCache.set(kid, key);
