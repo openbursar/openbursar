@@ -3,6 +3,7 @@
 // Why wrangler's getPlatformProxy (Miniflare + workerd) and not better-sqlite3: it is the same D1 engine and the same
 // D1 binding API the Worker uses (prepare/bind/batch semantics, json_each, UPSERT, window functions, the authorizer),
 // so a green suite means the SQL runs on workerd. better-sqlite3 would need a hand-written D1 shim and a native build.
+// OB_TEST_DB=node runs the same suites against the node:sqlite adapter (lib/runtime/node-sqlite.ts + sql-kv.ts) instead.
 // Cost: ~1 s startup per test file. The binding is wrapped to enforce D1's 100-bound-parameters-per-statement limit,
 // which local workerd does not enforce but production D1 does.
 import { applyTestEnv } from "../env.mjs";
@@ -11,6 +12,9 @@ applyTestEnv();
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
+import { openNodeSqlite, type NodeSqliteDb } from "../../lib/runtime/node-sqlite";
+import { SqlKv } from "../../lib/runtime/sql-kv";
+import { migrate } from "../../lib/runtime/migrate";
 import type { D1Database, D1PreparedStatement, KVNamespace } from "@cloudflare/workers-types";
 import { all, bindEnv, exec, raw as sqlRaw, sql, type Env } from "../../lib/db";
 import { demoProvider } from "../../lib/providers/demo";
@@ -19,7 +23,10 @@ import { localDate } from "../../lib/settings";
 
 const MAX_PARAMS = 100;
 
-function limitParams(d: D1Database): D1Database {
+export const useNode = () => process.env.OB_TEST_DB === "node";
+
+function limitParams<D extends object>(db: D): D {
+  const d = db as unknown as D1Database;
   return new Proxy(d, {
     get(target, prop) {
       if (prop === "prepare") {
@@ -42,7 +49,7 @@ function limitParams(d: D1Database): D1Database {
       const v = (target as unknown as Record<string | symbol, unknown>)[prop];
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },
-  });
+  }) as unknown as D;
 }
 
 /** Split a migration file into statements (comments stripped; none of ours has ';' inside a string). */
@@ -53,9 +60,16 @@ export const migrationFiles = () => readdirSync("migrations").filter((f) => f.en
 
 let proxy: Awaited<ReturnType<typeof getPlatformProxy>> | undefined;
 let rawDb: D1Database;
+let nodeDb: NodeSqliteDb | undefined;
 
-/** Start an in-memory local D1, apply every migration, bind it as the app's Env. Call in `before()`. */
+/** Start an in-memory local D1 (or node:sqlite with OB_TEST_DB=node), apply every migration, bind it as the app's Env. Call in `before()`. */
 export async function startDb() {
+  if (useNode()) {
+    nodeDb = openNodeSqlite(":memory:");
+    await migrate(nodeDb);
+    bindEnv({ DB: limitParams(nodeDb), OAUTH_KV: new SqlKv(nodeDb), OWNER_PASSPHRASE: process.env.OWNER_PASSPHRASE! } satisfies Env);
+    return;
+  }
   proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", persist: false });
   rawDb = (proxy.env as unknown as { DB: D1Database }).DB;
   for (const f of migrationFiles()) for (const stmt of migrationStatements(f)) await rawDb.prepare(stmt).run();
@@ -63,6 +77,8 @@ export async function startDb() {
 }
 
 export async function closeDb() {
+  nodeDb?.close();
+  nodeDb = undefined;
   await proxy?.dispose();
   proxy = undefined;
 }

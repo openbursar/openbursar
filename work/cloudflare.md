@@ -405,3 +405,14 @@ Choice: **Miniflare directly** (workerd + D1 + KV), driving the real Worker over
 - `fin_settings` rows I write: `setup_fail` (`{"n":..,"since":..}`), `reset_applied` (JSON string), `mcp_last_used` (`{"at","client"}`), `mcp_used:<grantId>` (`{"at","client"}`). Please keep `value` JSON text and do not purge them in export or import.
 - Keep `assets.run_worker_first` unset so Cloudflare serves `/_next/static/*` before the Worker.
 - `isPublicPath` in `src/app.ts` is the single list of ungated routes (`/login`, `/_next/static/`, `/api/webhooks/`, `/api/cron/`, favicon and icons). Tell me if you add a public route.
+
+## Runtime adapters (Node/Docker target, Vercel + Turso later)
+
+Code talks to a minimal D1-compatible contract (`lib/runtime/types.ts`): `SqlDb` (`prepare`, atomic `batch`, optional `exec`), `SqlStmt` (`bind`, `all`, `first(col?)`, `run`, optional `raw`) and `KvStore` (the KV subset workers-oauth-provider uses: `get` text/json, `put` with `expiration`/`expirationTtl`/`metadata`, `delete`, `list` prefix/limit/cursor). `D1Database` and `KVNamespace` satisfy it structurally, so the Worker passes its bindings to `bindEnv(env)` unchanged. `bindEnv` is now the only way bindings arrive (the OpenNext `getCloudflareContext` fallback in `lib/db.ts` is gone).
+
+- `lib/runtime/node-sqlite.ts`: `openNodeSqlite(path)` over built-in `node:sqlite` (Node >= 22.5, no native deps). Foreign keys on, WAL for files, D1 result shape (`{results, success, meta:{changes,last_row_id}}`), `batch` = BEGIN IMMEDIATE/COMMIT with ROLLBACK.
+- `lib/runtime/sql-kv.ts`: `new SqlKv(db)` is a `KvStore` over table `fin_kv` (`migrations/0005_kv.sql`; the table is unused on Cloudflare).
+- `lib/runtime/migrate.ts`: `migrate(db)` applies `migrations/*.sql` in order, one transaction per file, tracked in `d1_migrations` (same shape wrangler uses, so a database file can move between targets).
+- Tests: `tests/db/adapter.test.ts` runs one contract suite against local D1 (Miniflare) and node:sqlite. `npm test` is unchanged (D1); `npm run test:node` runs tests/db/** with `OB_TEST_DB=node` (tests/helpers/db.ts swaps in the adapter).
+
+Differences under node:sqlite: `meta.rows_read` is absent (D1 billing metric); integers beyond 2^53 throw instead of losing precision; there is no authorizer, so `readonlyQuery` relies on `lib/sql-sandbox.ts` alone (D1's authorizer additionally blocks ATTACH/PRAGMA); the 100-bound-parameter limit is not enforced by the adapter (the test helper wraps it in).
