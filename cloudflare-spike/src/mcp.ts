@@ -8,6 +8,9 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: unknown;
   OWNER_PASSWORD?: string;
+  SETUP_CODE?: string;
+  TOKEN_ENC_KEY?: string;
+  RESET_OWNER?: string;
   SANDBOX_PRAGMA?: string;
   ASSETS: Fetcher;
 };
