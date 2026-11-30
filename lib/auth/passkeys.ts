@@ -161,7 +161,7 @@ async function reauthOptions(req: Request, env: AuthEnv): Promise<Response> {
     allowCredentials: (await listPasskeys(env.DB)).map((c) => ({ id: c.credential_id, transports: c.transports ? JSON.parse(c.transports) : undefined })),
   });
   const chal = await sign(env, "challenge", { t: "reauth", c: opts.challenge, u: sess.owner, exp: exp(CHALLENGE_TTL) });
-  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL)]);
+  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL, insecureLocal(req))]);
 }
 
 async function reauthVerify(req: Request, env: AuthEnv): Promise<Response> {
@@ -169,7 +169,7 @@ async function reauthVerify(req: Request, env: AuthEnv): Promise<Response> {
   if (!sess) return err("Sign in first.", 401);
   const b = await body(req);
   const { rpID, origin } = rpFor(req);
-  const ch = await unsign<{ t: string; c: string; u: string; exp: number }>(env, "challenge", parseCookies(req.headers.get("cookie"))[CHALLENGE_COOKIE]);
+  const ch = await unsign<{ t: string; c: string; u: string; exp: number }>(env, "challenge", readCookie(req.headers.get("cookie"), CHALLENGE_COOKIE, insecureLocal(req)));
   if (!ch || ch.t !== "reauth" || ch.u !== sess.owner) return err("That request expired. Try again.", 400);
   const resp = b.response as AuthenticationResponseJSON | undefined;
   const cred = resp?.id ? await getPasskey(env.DB, String(resp.id)) : null;
@@ -185,7 +185,7 @@ async function reauthVerify(req: Request, env: AuthEnv): Promise<Response> {
   }
   if (!v.verified) return err("Could not verify the passkey.", 401);
   await touchPasskey(env.DB, cred.credential_id, v.authenticationInfo.newCounter);
-  return json({ ok: true }, 200, [await reauthCookie(env, sess.owner), clearCookie(CHALLENGE_COOKIE)]);
+  return json({ ok: true }, 200, [await reauthCookie(env, sess.owner, undefined, insecureLocal(req)), clearCookie(CHALLENGE_COOKIE, insecureLocal(req))]);
 }
 
 function logout(req: Request): Response {
