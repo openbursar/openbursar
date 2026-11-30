@@ -64,6 +64,13 @@ docker run -d --name openbursar -p 127.0.0.1:3000:3000 -v openbursar-data:/data 
 
 ## Local use (Claude Desktop / Claude Code)
 
+No tunnel needed: local Claude apps can talk to the container directly.
+
+- **stdio** (Claude Desktop, Claude Code): Claude launches `docker exec -i openbursar node dist/server.mjs mcp`.
+- **localhost HTTP** (Claude Code): `http://localhost:3000/api/mcp` with `Authorization: Bearer $MCP_TOKEN`.
+
+Copy-paste configs are in [local-mcp.md](local-mcp.md).
+
 ## Public HTTPS with a Cloudflare Tunnel (for claude.ai)
 
 You need a domain whose DNS is on Cloudflare.

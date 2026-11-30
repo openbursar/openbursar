@@ -14,5 +14,5 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 | C4a Owner data core | merged | 0008 fin_data/agent_data; lib/data.ts dataFor(ns) |
 | A2 Scheduler + backup | merged | staleness scheduler, `backup` subcommand |
 | F1a Plugin tools | in progress | |
-| A3 Docker image | in progress | |
-| L1 Local MCP | in progress | |
+| A3 Docker image | merged | CI-verified only (no daemon here) |
+| L1 Local MCP | merged | stdio `mcp` subcommand; refresh needs passphrase |

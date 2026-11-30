@@ -38,20 +38,20 @@ Against a Docker container (use your container name; the image's default `OB_DB_
   "mcpServers": {
     "openbursar": {
       "command": "docker",
-      "args": ["exec", "-i", "openbursar", "node", "server.mjs", "mcp"]
+      "args": ["exec", "-i", "openbursar", "node", "dist/server.mjs", "mcp"]
     }
   }
 }
 ```
 
-(`-i` keeps stdin open; do not pass `-t`. Adjust the path to `server.mjs` if your image keeps it elsewhere.)
+(`-i` keeps stdin open; do not pass `-t`.)
 
 ### Claude Code
 
 ```bash
 claude mcp add openbursar -- node /path/to/openbursar/dist/server.mjs mcp
 # or, with a container:
-claude mcp add openbursar -- docker exec -i openbursar node server.mjs mcp
+claude mcp add openbursar -- docker exec -i openbursar node dist/server.mjs mcp
 ```
 
 ## 2. localhost HTTP with a static token

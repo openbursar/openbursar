@@ -8,6 +8,7 @@
 #   BASE_URL=https://bursar.example.com TUNNEL_TOKEN=... docker compose --profile cloudflared up -d
 services:
   openbursar:
+    container_name: openbursar
     image: ${OB_IMAGE:-ghcr.io/openbursar/openbursar:release}
     build: .
     restart: unless-stopped
