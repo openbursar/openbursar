@@ -131,7 +131,7 @@ describe("RentCast plugin", () => {
     await connect();
     assert.deepEqual(calls.map((c) => c.url.pathname), ["/v1/avm/value"]);
     await W`delete from fin_data`; await W`delete from fin_connections`; calls = [];
-    await setPluginConfig({ id: "rentcast", fields: [{ key: "include_rent", label: "x" }] }, { include_rent: "yes" });
+    await setPluginConfig({ id: "rentcast", fields: [{ key: "include_rent", label: "x" }] }, { include_rent: "true" });
     await connect();
     assert.deepEqual(calls.map((c) => c.url.pathname), ["/v1/avm/value", "/v1/avm/rent/long-term"]);
     const r = await callTool("x_rentcast_property", {});

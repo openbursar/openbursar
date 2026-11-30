@@ -17,6 +17,7 @@ import { PlaidKeysForm } from "../../islands/setup-forms";
 import { SnaptradeConnect } from "../../islands/snaptrade-connect";
 import { MoreMenu, PageHead } from "../../ui/ui";
 import { formProviders, ProviderConnectForm, providerName } from "../../ui/provider-forms";
+import { PluginSettings } from "../../ui/plugin-settings";
 import { AiAccessSection, SecuritySection } from "../../ui/auth-sections";
 
 
@@ -177,6 +178,8 @@ export async function SettingsPage(c: C) {
           <p className="help">{hasDemo ? "Demo data is connected. Remove it from Accounts above when you're ready." : "A fictional household with 13 months of history, for trying things out."}</p>
           {!hasDemo ? <div className="mt-2"><ActionButton url="/actions/demo" label="Load demo data" /></div> : null}
         </section>
+
+        <PluginSettings />
 
         <section className="card card-flush" id="deployment">
           <div className="card-head card-head-row"><h2 className="card-title">Preferences &amp; deployment</h2></div>

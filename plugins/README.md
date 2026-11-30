@@ -95,9 +95,11 @@ fields: [
 `multiline: true` shows a text box for several values; you get one string with newlines (`value.split("\n")`). A
 secret field cannot be multiline.
 
-`secret: true` fields are stored encrypted and never shown again. Read them as `ctx.config.api_key`. The form on
-the Settings page that edits them comes with the data-driven connect UI; until then use the environment variables
-(`OB_PLUGIN_<ID>_<KEY>`). If a required value is missing, throw a clear error from `run` (for example
+`type: "boolean"` shows a checkbox and stores `"true"` or `"false"` (`ctx.config.key === "true"`).
+
+Plugins that declare `fields` get a form under **Settings > Plugins**. `secret: true` fields are stored encrypted and
+shown only as "saved" (leave blank to keep). Read values as `ctx.config.api_key`. An environment variable
+`OB_PLUGIN_<ID>_<KEY>` overrides the stored value (the form shows it as locked). If a required value is missing, throw a clear error from `run` (for example
 `throw new Error("Set OB_PLUGIN_COFFEE_API_KEY")`): the assistant relays the message.
 
 ### Providers
