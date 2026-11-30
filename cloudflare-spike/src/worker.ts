@@ -9,6 +9,7 @@ import openNext from "../.open-next/worker.js";
 import { mcpFetch, type Env } from "./mcp";
 import { demoProvider } from "../../lib/providers/demo";
 import { applyBatch, ensureConnection } from "./apply";
+import { probe } from "./probes";
 
 // Durable Object / queue exports the OpenNext worker may declare (none with the default config).
 // @ts-expect-error generated
@@ -77,6 +78,14 @@ const defaultHandler = {
       // Spike-only: run the demo sync on demand and report timings (cron does the same).
       if (!env.OWNER_PASSWORD || req.headers.get("x-owner-password") !== env.OWNER_PASSWORD) return new Response("forbidden", { status: 403 });
       return Response.json(await runDemoSync(env, url.searchParams.get("reset") === "1"));
+    }
+    if (url.pathname === "/.well-known/oauth-protected-resource") {
+      // Root form of RFC 9728 metadata (clients that probe it without following WWW-Authenticate).
+      return Response.json({ resource: url.origin + "/api/mcp", authorization_servers: [url.origin], scopes_supported: ["mcp:read"], bearer_methods_supported: ["header"] });
+    }
+    if (url.pathname.startsWith("/api/spike/probe/")) {
+      if (!env.OWNER_PASSWORD || req.headers.get("x-owner-password") !== env.OWNER_PASSWORD) return new Response("forbidden", { status: 403 });
+      return probe(url.pathname.slice("/api/spike/probe/".length), req, env);
     }
     return openNext.fetch(req, env, ctx);
   },

@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "openbursar-spike",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["17 7 * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "openbursar-spike", "database_id": "b2f9981c-1767-4688-aab7-17cae20b8a08", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "5a2f2d7c09d44b848e626488e77ae49d" }]
+}
