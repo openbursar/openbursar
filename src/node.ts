@@ -18,6 +18,7 @@ import { migrate } from "../lib/runtime/migrate";
 import { openNodeSqlite } from "../lib/runtime/node-sqlite";
 import { SqlKv } from "../lib/runtime/sql-kv";
 import { createScheduler, runBackupCommand } from "../lib/runtime/scheduler";
+import { runMcpStdio } from "./mcp-stdio";
 import { createWaitUntil } from "../lib/runtime/wait-until";
 import { runScheduledSync } from "../lib/sync";
 import { createWorker } from "./app";
@@ -129,5 +130,6 @@ async function main() {
   process.on("SIGINT", stop);
 }
 
-if (process.argv[2] === "backup") process.exit(runBackupCommand(process.argv.slice(3)));
+if (process.argv[2] === "mcp") runMcpStdio(process.env).catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+else if (process.argv[2] === "backup") process.exit(runBackupCommand(process.argv.slice(3)));
 else main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });

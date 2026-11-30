@@ -72,6 +72,10 @@ npm run migrate:local            # apply migrations to a local D1
 npm run dev                      # build the client bundle and run in the local Workers runtime (wrangler dev)
 ```
 
+## Local MCP
+
+Local agents (Claude Desktop, Claude Code) can connect without public HTTPS or OAuth, over stdio (`node dist/server.mjs mcp`) or localhost HTTP with `MCP_TOKEN`. See [docs/local-mcp.md](docs/local-mcp.md) for copy-paste configs.
+
 ## Testing
 
 ```bash

@@ -34,7 +34,9 @@ const RO = { readOnlyHint: true, openWorldHint: false } as const;
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data) }] });
 const local = async (offsetDays = 0) => localDate((await prefs()).timezone, offsetDays);
 
-export async function buildServer() {
+export type BuildServerOptions = { /** false: `refresh` explains it is unavailable (stdio mode without OWNER_PASSPHRASE). Default true. */ refresh?: boolean };
+
+export async function buildServer(opts: BuildServerOptions = {}) {
   const server = new McpServer({ name: "openbursar", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 
   server.registerTool("overview", {
@@ -130,6 +132,9 @@ export async function buildServer() {
     inputSchema: { connection_id: z.string().min(1).max(64).optional().describe("Sync one connection (from list_accounts); default all") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (a) => {
+    if (opts.refresh === false) {
+      return { isError: true, ...json({ status: "unavailable", message: "refresh is disabled in this local stdio session because OWNER_PASSPHRASE is not set (provider credentials cannot be decrypted without it). Set OWNER_PASSPHRASE (or OWNER_PASSPHRASE_FILE) in the MCP server's environment, or let the running OpenBursar server sync." }) };
+    }
     const recent = await recentRefresh();
     if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent.started_at });
     // Plain sync only. Plaid's /transactions/refresh (forcing banks to re-poll) is billed per call,
