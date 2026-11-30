@@ -3,6 +3,8 @@
 //   POST /auth/register/verify    {response, label}
 //   POST /auth/login/options
 //   POST /auth/login/verify       {response}
+//   POST /auth/reauth/options     signed-in owner: assertion options, user verification required
+//   POST /auth/reauth/verify      {response}: sets the fresh-auth marker cookie (lib/auth/reauth.ts)
 //   POST /auth/logout
 import {
   generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse,
@@ -11,6 +13,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import {
   AuthConfigError, CHALLENGE_COOKIE, CHALLENGE_TTL, MIN_PASSPHRASE, SESSION_COOKIE, b64u, clearCookie, parseCookies, safeEqual, setCookie, sign, unb64u, unsign,
 } from "./core";
+import { reauthCookie } from "./reauth";
 import { sessionCookie, sessionFromRequest } from "./session";
 import {
   clearSetupAttempts, getPasskey, listPasskeys, ownerId, reserveSetupAttempt, savePasskey, touchPasskey,
@@ -47,6 +50,8 @@ export async function handlePasskeyRoute(req: Request, env: AuthEnv): Promise<Re
       case "/auth/register/verify": return await registerVerify(req, env);
       case "/auth/login/options": return await loginOptions(req, env);
       case "/auth/login/verify": return await loginVerify(req, env);
+      case "/auth/reauth/options": return await reauthOptions(req, env);
+      case "/auth/reauth/verify": return await reauthVerify(req, env);
       case "/auth/logout": return logout(req);
     }
   } catch (e) {
@@ -145,6 +150,42 @@ async function loginVerify(req: Request, env: AuthEnv): Promise<Response> {
   if (!v.verified) return err("Could not verify the passkey.", 401);
   await touchPasskey(env.DB, cred.credential_id, v.authenticationInfo.newCounter);
   return json({ ok: true }, 200, [await sessionCookie(env, cred.user_id), clearCookie(CHALLENGE_COOKIE)]);
+}
+
+async function reauthOptions(req: Request, env: AuthEnv): Promise<Response> {
+  const sess = await sessionFromRequest(req, env);
+  if (!sess) return err("Sign in first.", 401);
+  const { rpID } = rpFor(req);
+  const opts = await generateAuthenticationOptions({
+    rpID, userVerification: "required",
+    allowCredentials: (await listPasskeys(env.DB)).map((c) => ({ id: c.credential_id, transports: c.transports ? JSON.parse(c.transports) : undefined })),
+  });
+  const chal = await sign(env, "challenge", { t: "reauth", c: opts.challenge, u: sess.owner, exp: exp(CHALLENGE_TTL) });
+  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL)]);
+}
+
+async function reauthVerify(req: Request, env: AuthEnv): Promise<Response> {
+  const sess = await sessionFromRequest(req, env);
+  if (!sess) return err("Sign in first.", 401);
+  const b = await body(req);
+  const { rpID, origin } = rpFor(req);
+  const ch = await unsign<{ t: string; c: string; u: string; exp: number }>(env, "challenge", parseCookies(req.headers.get("cookie"))[CHALLENGE_COOKIE]);
+  if (!ch || ch.t !== "reauth" || ch.u !== sess.owner) return err("That request expired. Try again.", 400);
+  const resp = b.response as AuthenticationResponseJSON | undefined;
+  const cred = resp?.id ? await getPasskey(env.DB, String(resp.id)) : null;
+  if (!cred || cred.user_id !== sess.owner) return err("This passkey is not registered here.", 401);
+  let v;
+  try {
+    v = await verifyAuthenticationResponse({
+      response: resp!, expectedChallenge: ch.c, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
+      credential: { id: cred.credential_id, publicKey: unb64u(cred.public_key), counter: cred.counter, transports: cred.transports ? JSON.parse(cred.transports) : undefined },
+    });
+  } catch (e) {
+    return err(String((e as Error).message ?? e), 401);
+  }
+  if (!v.verified) return err("Could not verify the passkey.", 401);
+  await touchPasskey(env.DB, cred.credential_id, v.authenticationInfo.newCounter);
+  return json({ ok: true }, 200, [await reauthCookie(env, sess.owner), clearCookie(CHALLENGE_COOKIE)]);
 }
 
 function logout(req: Request): Response {
