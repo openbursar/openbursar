@@ -260,3 +260,9 @@ Optional hardening: add Cloudflare Access (needs a Zero Trust org; Cloudflare as
 - [x] passkey owner login with setup-code claim and reset-owner recovery
 - [x] Plaid SDK on workerd, cron coexisting with OpenNext, CPU/subrequest measurements
 - [ ] Deploy button run on a fork, real-device passkey test, real claude.ai connector test
+
+## Deploy target (Don's account)
+- Account `5fcbce818fdff48a0437f74251402424`, workers.dev subdomain `zhaodongz2013062-5fc`
+- Production via **Workers Builds** (the session proxy breaks wrangler's asset upload): Cloudflare GitHub app installed on the `openbursar` org;
+  build token `openbursar build token` (uuid af7f466f-b95e-4876-8199-6c8270d8834e); GitHub org id 362922380, repo id 1477302497.
+- Connect via `POST /accounts/{id}/builds/workers` once `cloudflare` branch builds cleanly (worker `openbursar`, branch `cloudflare`, later `release`).
