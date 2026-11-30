@@ -1,15 +1,17 @@
 // Shared read layer over the agent.* views. Used by both the dashboard and the MCP tools,
 // so humans and agents always see the same numbers.
 import { db } from "./db";
+import { localDate, prefs } from "./settings";
 
 const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
-const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
-const todayIso = () => new Date().toISOString().slice(0, 10);
+/** Household-local dates (timezone from settings). */
+async function dates() {
+  const { timezone } = await prefs();
+  return { today: localDate(timezone), daysAgo: (n: number) => localDate(timezone, -n) };
+}
 
-/** Transfers between your own accounts and credit-card payments are not spending. */
-const NOT_TRANSFER = (sql: ReturnType<typeof db>) => sql`
-  coalesce(category, '') not in ('TRANSFER_IN', 'TRANSFER_OUT')
-  and coalesce(category_detailed, '') <> 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT'`;
+/** Transfers between your own accounts and credit-card payments are not spending (providers/rules set is_transfer). */
+const NOT_TRANSFER = (sql: ReturnType<typeof db>) => sql`not is_transfer`;
 
 export type Interval = "day" | "week" | "month";
 
@@ -19,13 +21,16 @@ export async function listAccounts(opts: { includeHidden?: boolean } = {}) {
   const sql = db();
   const accounts = await sql`
     select account_id, institution, name, mask, type, subtype, current_balance, available_balance,
-           credit_limit, currency, net_worth_contribution, hidden, item_id, connection_status, last_synced_at
+           credit_limit, currency, net_worth_contribution, hidden, in_base_currency, connection_id, provider,
+           connection_status, last_synced_at
     from agent.accounts
     where ${opts.includeHidden ? sql`true` : sql`not hidden`}
     order by institution, type, name`;
+  const { baseCurrency } = await prefs();
+  const otherCurrency = accounts.filter((a) => !a.hidden && !a.in_base_currency).map((a) => `${a.name} (${a.currency})`);
   const totals = accounts.reduce(
     (t, a) => {
-      if (a.hidden) return t;
+      if (a.hidden || !a.in_base_currency) return t;
       const v = Number(a.net_worth_contribution);
       if (v >= 0) t.assets += v; else t.liabilities += -v;
       return t;
@@ -34,16 +39,19 @@ export async function listAccounts(opts: { includeHidden?: boolean } = {}) {
   );
   return {
     accounts,
-    totals: { assets: r2(totals.assets), liabilities: r2(totals.liabilities), net_worth: r2(totals.assets - totals.liabilities) },
+    totals: {
+      currency: baseCurrency, assets: r2(totals.assets), liabilities: r2(totals.liabilities), net_worth: r2(totals.assets - totals.liabilities),
+      ...(otherCurrency.length ? { excluded_other_currency: otherCurrency } : {}),
+    },
   };
 }
 
 export async function connections() {
   return db()`
-    select i.id, i.institution_name, i.status, i.error, i.last_synced_at, i.created_at,
+    select c.id, c.provider, c.institution_name, c.status, c.error, c.last_synced_at, c.created_at,
            count(a.id)::int as accounts
-    from fin.items i left join fin.accounts a on a.item_id = i.id
-    group by i.id order by i.created_at`;
+    from fin.connections c left join fin.accounts a on a.connection_id = c.id
+    group by c.id order by c.created_at`;
 }
 
 // ---------- transactions ----------
@@ -65,8 +73,8 @@ export async function searchTransactions(f: TxFilters) {
   }[f.sort ?? "date_desc"];
   const like = (s: string) => `%${s.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
   const rows = await sql`
-    select id, date, amount, currency, merchant, description, logo_url, category, category_detailed, pending,
-           payment_channel, account_id, account, account_mask, institution
+    select id, date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending,
+           payment_channel, note, account_id, account, account_mask, institution
     from agent.transactions
     where true
       ${f.start_date ? sql`and date >= ${f.start_date}` : sql``}
@@ -95,7 +103,7 @@ export async function spendingSummary(o: {
 }) {
   const sql = db();
   const key = {
-    category: sql`coalesce(category, 'UNCATEGORIZED')`,
+    category: sql`category`,
     category_detailed: sql`coalesce(category_detailed, 'UNCATEGORIZED')`,
     merchant: sql`coalesce(merchant, 'Unknown')`,
     month: sql`to_char(date_trunc('month', date), 'YYYY-MM')`,
@@ -162,7 +170,7 @@ async function netWorthChangeSince(date: string): Promise<{ change: number | nul
       select a.name, a.net_worth_contribution as cur,
              (select fin.signed_balance(a.type, s.current) from fin.balance_snapshots s
               where s.account_id = a.account_id and s.date <= ${date} order by s.date desc limit 1) as past
-      from agent.accounts a where not a.hidden
+      from agent.accounts a where not a.hidden and a.in_base_currency
     )
     select round(sum(cur - past) filter (where past is not null), 2) as change,
            coalesce(array_agg(name) filter (where past is null), '{}') as added,
@@ -258,7 +266,7 @@ export async function recurring(o: { direction?: "outflow" | "inflow"; active_on
 
 export async function overview() {
   const sql = db();
-  const today = todayIso();
+  const { today, daysAgo: isoDaysAgo } = await dates();
   const monthStart = today.slice(0, 8) + "01";
   const lm = new Date(monthStart); lm.setUTCMonth(lm.getUTCMonth() - 1);
   const lastMonthStart = lm.toISOString().slice(0, 10);
@@ -316,7 +324,7 @@ export async function overview() {
     largest_purchases_7d: large,
     data: {
       ...bounds[0],
-      connections: conns.map((c) => ({ institution: c.institution_name, status: c.status, last_synced_at: c.last_synced_at, error: c.error })),
+      connections: conns.map((c) => ({ id: c.id, provider: c.provider, institution: c.institution_name, status: c.status, last_synced_at: c.last_synced_at, error: c.error })),
     },
   };
 }

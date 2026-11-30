@@ -1,333 +1,284 @@
-import type { AccountBase as PlaidAccount, Transaction } from "plaid/legacy";
-
-// Only the fields we read; works for both AccountBase and InvestmentAccount.
-type AccountBase = Pick<PlaidAccount, "account_id" | "name" | "official_name" | "mask" | "type" | "subtype" | "balances">;
+// Sync core: the only code that writes provider data. Providers return a normalized SyncBatch;
+// this module maps external ids to internal ones and applies the batch transactionally.
 import { db } from "./db";
-import { decrypt } from "./crypto";
-import { plaid, plaidErrorCode, plaidErrorMessage } from "./plaid";
+import { decrypt, encrypt } from "./crypto";
+import { getProvider, providerCtx, ProviderError, type Connected, type SyncBatch, type SyncReason } from "./providers";
 
-type Item = { id: string; plaid_item_id: string; access_token_enc: string; tx_cursor: string | null; institution_name: string | null };
+type Sql = ReturnType<typeof db>;
+type Conn = { id: string; provider: string; external_id: string; secret_enc: string | null; cursor: unknown; institution_name: string | null };
 
-export type ItemSummary = {
-  item: string;
+export type SyncSummary = {
+  connection: string;
+  provider?: string;
   institution: string | null;
   skipped?: string;
-  transactions?: { added: number; modified: number; removed: number };
-  balances?: number;
+  accounts?: number;
+  transactions?: { upserted: number; removed: number };
   holdings?: number;
   investment_transactions?: number;
   recurring?: number;
   errors: string[];
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
-const daysAgo = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
-const neg = (v: number | null | undefined) => (v == null ? null : -v);
+/** Keep the last row per key (live values override backfill for the same day). */
+const dedupe = <T>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
+const chunks = <T>(xs: T[], n = 500) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
-// Errors that just mean "this item doesn't have that product" - not worth surfacing.
-const BENIGN = new Set(["PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED", "NO_INVESTMENT_ACCOUNTS", "NO_INVESTMENT_AUTH_ACCOUNTS", "INVALID_PRODUCT", "PRODUCT_NOT_READY", "ADDITIONAL_CONSENT_REQUIRED"]);
-const LOGIN_ERRORS = new Set(["ITEM_LOGIN_REQUIRED", "PENDING_EXPIRATION", "ACCESS_NOT_GRANTED", "ITEM_LOCKED"]);
+// ---------- connections ----------
 
-async function upsertAccounts(itemId: string, accounts: AccountBase[]) {
-  if (!accounts.length) return;
-  const sql = db();
-  const rows = accounts.map((a) => ({
-    id: a.account_id, item_id: itemId, name: a.name, official_name: a.official_name ?? null, mask: a.mask ?? null,
-    type: a.type, subtype: a.subtype ?? null,
-    currency: a.balances.iso_currency_code ?? a.balances.unofficial_currency_code ?? null,
-    current_balance: a.balances.current ?? null, available_balance: a.balances.available ?? null,
-    credit_limit: a.balances.limit ?? null, balance_updated_at: new Date(),
-  }));
-  await sql`
-    insert into fin.accounts ${sql(rows)}
-    on conflict (id) do update set name = excluded.name, official_name = excluded.official_name, mask = excluded.mask,
-      type = excluded.type, subtype = excluded.subtype, currency = excluded.currency,
-      current_balance = excluded.current_balance, available_balance = excluded.available_balance,
-      credit_limit = excluded.credit_limit, balance_updated_at = excluded.balance_updated_at`;
+export async function createConnection(providerId: string, c: Connected): Promise<string> {
+  const [row] = await db()`
+    insert into fin.connections (provider, external_id, institution_name, secret_enc, expires_at)
+    values (${providerId}, ${c.externalId}, ${c.institution ?? null}, ${c.secret ? encrypt(c.secret) : null}, ${c.expiresAt ?? null})
+    on conflict (provider, external_id) do update set
+      secret_enc = excluded.secret_enc, institution_name = coalesce(excluded.institution_name, fin.connections.institution_name),
+      status = 'ok', error = null
+    returning id`;
+  return String(row.id);
 }
 
-async function snapshotBalances(accounts: AccountBase[]) {
-  if (!accounts.length) return 0;
-  const sql = db();
-  const d = today();
-  const rows = accounts.map((a) => ({
-    account_id: a.account_id, date: d, current: a.balances.current ?? null,
-    available: a.balances.available ?? null, credit_limit: a.balances.limit ?? null,
-  }));
-  await sql`
-    insert into fin.balance_snapshots ${sql(rows)}
-    on conflict (account_id, date) do update set current = excluded.current, available = excluded.available,
-      credit_limit = excluded.credit_limit`;
-  return rows.length;
+async function loadConn(sql: Sql, id: string): Promise<Conn | undefined> {
+  const [c] = await sql<Conn[]>`select id, provider, external_id, secret_enc, cursor, institution_name from fin.connections where id = ${id}`;
+  return c;
 }
+const ref = (c: Conn) => ({ externalId: c.external_id, secret: c.secret_enc ? decrypt(c.secret_enc) : null, cursor: c.cursor });
 
-const txRow = (t: Transaction) => ({
-  id: t.transaction_id, account_id: t.account_id, date: t.date, authorized_date: t.authorized_date ?? null,
-  amount: -t.amount, currency: t.iso_currency_code ?? t.unofficial_currency_code ?? null,
-  name: t.name, merchant_name: t.merchant_name ?? null, logo_url: t.logo_url ?? null,
-  category: t.personal_finance_category?.primary ?? null, category_detailed: t.personal_finance_category?.detailed ?? null,
-  pending: t.pending, payment_channel: t.payment_channel ?? null, website: t.website ?? null, updated_at: new Date(),
-});
-
-async function syncTransactions(item: Item, accessToken: string) {
+/** Disconnect: revoke at the provider (e.g. Plaid /item/remove stops billing), then delete or keep history. */
+export async function disconnectConnection(id: string, opts: { keepHistory?: boolean } = {}) {
   const sql = db();
-  const startCursor = item.tx_cursor ?? undefined;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    let cursor = startCursor;
-    const added: Transaction[] = [], modified: Transaction[] = [], removed: string[] = [];
-    let accounts: AccountBase[] = [];
+  const c = await loadConn(sql, id);
+  if (!c) return { removed: false, reason: "not found" };
+  const p = getProvider(c.provider);
+  let providerError: string | null = null;
+  if (p.disconnect) {
     try {
-      let hasMore = true;
-      while (hasMore) {
-        const { data } = await plaid().transactionsSync({ access_token: accessToken, cursor, count: 500 });
-        added.push(...data.added);
-        modified.push(...data.modified);
-        removed.push(...data.removed.map((r) => r.transaction_id));
-        accounts = data.accounts;
-        hasMore = data.has_more;
-        cursor = data.next_cursor;
-      }
+      await p.disconnect(await providerCtx(p), ref(c));
     } catch (e) {
-      if (plaidErrorCode(e) === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION") continue;
-      throw e;
+      providerError = (e as Error).message;
     }
-    // Accounts must exist before transactions reference them.
-    await upsertAccounts(item.id, accounts);
-    const rows = [...added, ...modified].map(txRow);
-    await sql.begin(async (tx) => {
-      for (let i = 0; i < rows.length; i += 500) {
-        await tx`
-          insert into fin.transactions ${tx(rows.slice(i, i + 500))}
-          on conflict (id) do update set account_id = excluded.account_id, date = excluded.date,
-            authorized_date = excluded.authorized_date, amount = excluded.amount, currency = excluded.currency,
-            name = excluded.name, merchant_name = excluded.merchant_name, category = excluded.category,
-            category_detailed = excluded.category_detailed, pending = excluded.pending,
-            payment_channel = excluded.payment_channel, website = excluded.website, logo_url = excluded.logo_url,
-            updated_at = excluded.updated_at`;
-      }
-      if (removed.length) await tx`delete from fin.transactions where id in ${tx(removed)}`;
-      await tx`update fin.items set tx_cursor = ${cursor ?? null} where id = ${item.id}`;
-    });
-    return { added: added.length, modified: modified.length, removed: removed.length };
   }
-  throw new Error("transactions/sync kept changing during pagination; try again later");
+  if (opts.keepHistory) {
+    await sql`update fin.connections set secret_enc = null, cursor = null, status = 'disconnected', error = null where id = ${id}`;
+  } else {
+    await sql`delete from fin.connections where id = ${id}`;
+  }
+  return { removed: true, provider_error: providerError };
 }
 
-async function syncHoldings(item: Item, accessToken: string) {
-  const sql = db();
-  const { data } = await plaid().investmentsHoldingsGet({ access_token: accessToken });
-  await upsertAccounts(item.id, data.accounts);
-  if (data.securities.length) {
-    const secs = data.securities.map((s) => ({
-      id: s.security_id, ticker: s.ticker_symbol ?? null, name: s.name ?? null, type: s.type ?? null,
-      isin: s.isin ?? null, cusip: s.cusip ?? null, close_price: s.close_price ?? null,
-      close_price_as_of: s.close_price_as_of ?? null, currency: s.iso_currency_code ?? s.unofficial_currency_code ?? null,
-      updated_at: new Date(),
-    }));
-    await sql`
-      insert into fin.securities ${sql(secs)}
-      on conflict (id) do update set ticker = excluded.ticker, name = excluded.name, type = excluded.type,
-        isin = excluded.isin, cusip = excluded.cusip, close_price = excluded.close_price,
-        close_price_as_of = excluded.close_price_as_of, currency = excluded.currency, updated_at = excluded.updated_at`;
-  }
-  const d = today();
-  const accountIds = data.accounts.filter((a) => a.type === "investment").map((a) => a.account_id);
-  const rows = data.holdings.map((h) => ({
-    account_id: h.account_id, security_id: h.security_id, date: d, quantity: h.quantity,
-    price: h.institution_price, value: h.institution_value, cost_basis: h.cost_basis ?? null,
-    currency: h.iso_currency_code ?? h.unofficial_currency_code ?? null,
-  }));
-  await sql.begin(async (tx) => {
-    // Replace today's snapshot so positions sold today disappear.
-    if (accountIds.length) await tx`delete from fin.holding_snapshots where date = ${d} and account_id in ${tx(accountIds)}`;
-    if (rows.length) await tx`insert into fin.holding_snapshots ${tx(rows)} on conflict do nothing`;
-  });
-  return rows.length;
-}
-
-async function syncInvestmentTransactions(item: Item, accessToken: string) {
-  const sql = db();
-  const [{ n }] = await sql<{ n: number }[]>`
-    select count(*)::int as n from fin.investment_transactions t join fin.accounts a on a.id = t.account_id
-    where a.item_id = ${item.id}`;
-  const start = daysAgo(n === 0 ? 730 : 30);
-  let offset = 0, total = Infinity, count = 0;
-  while (offset < total) {
-    const { data } = await plaid().investmentsTransactionsGet({
-      access_token: accessToken, start_date: start, end_date: today(), options: { count: 500, offset },
-    });
-    total = data.total_investment_transactions;
-    if (data.securities.length) {
-      const secs = data.securities.map((s) => ({
-        id: s.security_id, ticker: s.ticker_symbol ?? null, name: s.name ?? null, type: s.type ?? null,
-        isin: s.isin ?? null, cusip: s.cusip ?? null, close_price: s.close_price ?? null,
-        close_price_as_of: s.close_price_as_of ?? null, currency: s.iso_currency_code ?? null, updated_at: new Date(),
-      }));
-      await sql`insert into fin.securities ${sql(secs)} on conflict (id) do nothing`;
-    }
-    await upsertAccounts(item.id, data.accounts);
-    const rows = data.investment_transactions.map((t) => ({
-      id: t.investment_transaction_id, account_id: t.account_id, security_id: t.security_id ?? null, date: t.date,
-      name: t.name, type: t.type, subtype: t.subtype, quantity: t.quantity, price: t.price,
-      amount: neg(t.amount), fees: t.fees ?? null, currency: t.iso_currency_code ?? t.unofficial_currency_code ?? null,
-    }));
-    if (rows.length) {
-      await sql`
-        insert into fin.investment_transactions ${sql(rows)}
-        on conflict (id) do update set security_id = excluded.security_id, date = excluded.date, name = excluded.name,
-          type = excluded.type, subtype = excluded.subtype, quantity = excluded.quantity, price = excluded.price,
-          amount = excluded.amount, fees = excluded.fees, currency = excluded.currency`;
-    }
-    count += rows.length;
-    offset += data.investment_transactions.length;
-    if (!data.investment_transactions.length) break;
-  }
-  return count;
-}
-
-async function syncRecurring(item: Item, accessToken: string) {
-  const sql = db();
-  const { data } = await plaid().transactionsRecurringGet({ access_token: accessToken });
-  const map = (s: (typeof data.outflow_streams)[number], direction: "outflow" | "inflow") => {
-    const sign = direction === "outflow" ? -1 : 1; // Plaid stream amounts: outflows positive
-    const amt = (v?: number | null) => (v == null ? null : sign * Math.abs(v));
-    return {
-      id: s.stream_id, item_id: item.id, account_id: s.account_id, direction, description: s.description,
-      merchant_name: s.merchant_name ?? null, category: s.personal_finance_category?.primary ?? null,
-      frequency: s.frequency, average_amount: amt(s.average_amount?.amount), last_amount: amt(s.last_amount?.amount),
-      first_date: s.first_date ?? null, last_date: s.last_date ?? null, predicted_next_date: s.predicted_next_date ?? null,
-      is_active: s.is_active, status: s.status, updated_at: new Date(),
-    };
-  };
-  const rows = [...data.outflow_streams.map((s) => map(s, "outflow")), ...data.inflow_streams.map((s) => map(s, "inflow"))];
-  await sql.begin(async (tx) => {
-    await tx`delete from fin.recurring_streams where item_id = ${item.id}`;
-    if (rows.length) await tx`insert into fin.recurring_streams ${tx(rows)}`;
-  });
-  return rows.length;
-}
+// ---------- sync ----------
 
 /**
- * Sync one item. Each product is attempted independently so one failure doesn't block the rest.
- *
- * Concurrency: a lease (random id + expiry) keeps webhook/cron/refresh from syncing the same item at
- * once (cursor races). A caller that finds the lease taken records `sync_requested_at`; the holder
- * re-runs before releasing if a request arrived after it started, so no webhook is ever lost.
+ * Sync one connection. A lease (random id + expiry) prevents concurrent syncs of the same connection.
+ * A caller that finds the lease taken records sync_requested_at; the holder re-runs before releasing
+ * if a request arrived after it started, so webhooks are never lost.
  */
-export async function syncItem(itemId: string, opts: { holdings?: boolean; recurring?: boolean } = {}): Promise<ItemSummary> {
+export async function syncConnection(id: string, reason: SyncReason): Promise<SyncSummary> {
   const sql = db();
   const lease = crypto.randomUUID();
-  const [got] = await sql<{ id: string }[]>`
-    update fin.items set sync_lease = ${lease}, sync_lease_until = now() + interval '5 minutes'
-    where id = ${itemId} and (sync_lease_until is null or sync_lease_until < now())
+  const [got] = await sql`
+    update fin.connections set sync_lease = ${lease}, sync_lease_until = now() + interval '5 minutes'
+    where id = ${id} and status <> 'disconnected' and (sync_lease_until is null or sync_lease_until < now())
     returning id`;
   if (!got) {
-    await sql`update fin.items set sync_requested_at = now() where id = ${itemId}`;
-    return { item: itemId, institution: null, skipped: "sync in progress; queued a follow-up run", errors: [] };
+    await sql`update fin.connections set sync_requested_at = now() where id = ${id}`;
+    return { connection: id, institution: null, skipped: "sync in progress; queued a follow-up run", errors: [] };
   }
-
-  let summary: ItemSummary | undefined;
+  let summary: SyncSummary | undefined;
   try {
     for (let pass = 0; pass < 3; pass++) {
       const [{ started }] = await sql<{ started: Date }[]>`select now() as started`;
-      summary = await syncItemOnce(itemId, opts);
+      summary = await syncOnce(sql, id, reason);
       const [again] = await sql`
-        update fin.items set sync_requested_at = null, sync_lease_until = now() + interval '5 minutes'
-        where id = ${itemId} and sync_lease = ${lease} and sync_requested_at >= ${started}
-        returning id`;
+        update fin.connections set sync_requested_at = null, sync_lease_until = now() + interval '5 minutes'
+        where id = ${id} and sync_lease = ${lease} and sync_requested_at >= ${started} returning id`;
       if (!again) break;
     }
   } finally {
-    // Release only if the lease is still ours (it may have expired and been taken).
-    await sql`update fin.items set sync_lease = null, sync_lease_until = null where id = ${itemId} and sync_lease = ${lease}`;
+    await sql`update fin.connections set sync_lease = null, sync_lease_until = null where id = ${id} and sync_lease = ${lease}`;
   }
   return summary!;
 }
 
-async function syncItemOnce(itemId: string, opts: { holdings?: boolean; recurring?: boolean }): Promise<ItemSummary> {
-  const sql = db();
-  const [item] = await sql<Item[]>`
-    select id, plaid_item_id, access_token_enc, tx_cursor, institution_name from fin.items where id = ${itemId}`;
-  if (!item) return { item: itemId, institution: null, skipped: "connection not found", errors: [] };
-
-  const s: ItemSummary = { item: item.id, institution: item.institution_name, errors: [] };
-  const token = decrypt(item.access_token_enc);
-  let loginError: string | null = null;
-
-  const attempt = async <T>(label: string, fn: () => Promise<T>): Promise<T | undefined> => {
-    try {
-      return await fn();
-    } catch (e) {
-      const code = plaidErrorCode(e);
-      if (code && BENIGN.has(code)) return undefined;
-      if (code && LOGIN_ERRORS.has(code)) loginError = plaidErrorMessage(e);
-      s.errors.push(`${label}: ${plaidErrorMessage(e)}`);
-      return undefined;
-    }
-  };
-
-  s.transactions = await attempt("transactions", () => syncTransactions(item, token));
-  const accounts = await attempt("balances", async () => (await plaid().accountsGet({ access_token: token })).data.accounts);
-  if (accounts) {
-    await upsertAccounts(item.id, accounts);
-    s.balances = await snapshotBalances(accounts);
+async function syncOnce(sql: Sql, id: string, reason: SyncReason): Promise<SyncSummary> {
+  const c = await loadConn(sql, id);
+  if (!c) return { connection: id, institution: null, skipped: "not found", errors: [] };
+  const s: SyncSummary = { connection: id, provider: c.provider, institution: c.institution_name, errors: [] };
+  try {
+    const p = getProvider(c.provider);
+    const ctx = await providerCtx(p, reason);
+    const batch = await p.sync(ctx, ref(c));
+    Object.assign(s, await applyBatch(sql, c, batch, ctx.today));
+    s.errors.push(...(batch.warnings ?? []));
+    await sql`
+      update fin.connections set last_synced_at = now(),
+        status = ${batch.status === "needs_reauth" ? "needs_reauth" : "ok"}, error = ${s.errors.join("\n") || null}
+      where id = ${id}`;
+  } catch (e) {
+    const pe = e instanceof ProviderError ? e : null;
+    s.errors.push(pe?.hint ?? (e as Error).message);
+    await sql`
+      update fin.connections set status = ${pe?.needsReauth ? "needs_reauth" : "error"}, error = ${s.errors.join("\n")}
+      where id = ${id}`;
   }
-  if (opts.holdings !== false && accounts?.some((a) => a.type === "investment")) {
-    s.holdings = await attempt("holdings", () => syncHoldings(item, token));
-    s.investment_transactions = await attempt("investment_transactions", () => syncInvestmentTransactions(item, token));
-  }
-  if (opts.recurring) s.recurring = await attempt("recurring", () => syncRecurring(item, token));
-
-  await sql`
-    update fin.items set last_synced_at = now(),
-      status = ${loginError ? "login_required" : "ok"}, error = ${s.errors.join("\n") || null}
-    where id = ${item.id}`;
   return s;
 }
 
-/**
- * Disconnect: revoke the item at Plaid (stops billing), then delete local data unless keepHistory.
- * With keepHistory the item row is kept (token wiped, status 'disconnected') so history stays queryable.
- */
-export async function removeConnection(itemId: string, opts: { keepHistory?: boolean } = {}) {
-  const sql = db();
-  const [item] = await sql<{ access_token_enc: string }[]>`select access_token_enc from fin.items where id = ${itemId}`;
-  if (!item) return { removed: false, reason: "not found" };
-  let plaidError: string | null = null;
-  if (item.access_token_enc) {
-    try {
-      await plaid().itemRemove({ access_token: decrypt(item.access_token_enc) });
-    } catch (e) {
-      // Already-removed/invalid items are fine; anything else is reported but we still disconnect locally.
-      const code = plaidErrorCode(e);
-      if (code !== "ITEM_NOT_FOUND" && code !== "INVALID_ACCESS_TOKEN") plaidError = plaidErrorMessage(e);
+/** Apply a provider batch in one transaction: accounts, transactions, snapshots, holdings, cursor. */
+async function applyBatch(sql: Sql, c: Conn, b: SyncBatch, today: string) {
+  return sql.begin(async (tx) => {
+    const out: Partial<SyncSummary> = {};
+
+    // Accounts (never deleted by sync; an account that disappears keeps its history).
+    if (b.accounts.length) {
+      await tx`
+        insert into fin.accounts ${tx(b.accounts.map((a) => ({
+          connection_id: c.id, external_id: a.externalId, name: a.name, official_name: a.officialName ?? null, mask: a.mask ?? null,
+          type: a.type, subtype: a.subtype ?? null, currency: a.currency ?? null, current_balance: a.current ?? null,
+          available_balance: a.available ?? null, credit_limit: a.limit ?? null, balance_updated_at: new Date(),
+          raw: a.raw === undefined ? null : tx.json(a.raw as never),
+        })))}
+        on conflict (connection_id, external_id) do update set name = excluded.name, official_name = excluded.official_name,
+          mask = excluded.mask, type = excluded.type, subtype = excluded.subtype, currency = excluded.currency,
+          current_balance = excluded.current_balance, available_balance = excluded.available_balance,
+          credit_limit = excluded.credit_limit, balance_updated_at = excluded.balance_updated_at, raw = excluded.raw`;
     }
-  }
-  if (opts.keepHistory) {
-    await sql`update fin.items set access_token_enc = '', tx_cursor = null, status = 'disconnected', error = null where id = ${itemId}`;
-  } else {
-    await sql`delete from fin.items where id = ${itemId}`;
-  }
-  return { removed: true, plaid_error: plaidError };
+    const acctRows = await tx<{ id: string; external_id: string }[]>`select id, external_id from fin.accounts where connection_id = ${c.id}`;
+    const acct = new Map(acctRows.map((r) => [r.external_id, r.id]));
+    const aid = (ext: string) => acct.get(ext);
+    out.accounts = b.accounts.length;
+
+    // Balance snapshot for today, plus optional backfill.
+    const snaps = [
+      ...(b.balanceHistory ?? []).map((h) => ({ account_id: aid(h.accountExternalId), date: h.date, current: h.current, available: h.available ?? null, credit_limit: null })),
+      ...b.accounts.map((a) => ({ account_id: aid(a.externalId), date: today, current: a.current ?? null, available: a.available ?? null, credit_limit: a.limit ?? null })),
+    ].filter((r) => r.account_id);
+    for (const part of chunks(dedupe(snaps, (r) => `${r.account_id}|${r.date}`), 1000)) {
+      await tx`
+        insert into fin.balance_snapshots ${tx(part)}
+        on conflict (account_id, date) do update set current = excluded.current, available = excluded.available,
+          credit_limit = coalesce(excluded.credit_limit, fin.balance_snapshots.credit_limit)`;
+    }
+
+    // Transactions.
+    if (b.transactions) {
+      const rows = dedupe(b.transactions.upsert, (t) => t.externalId).filter((t) => aid(t.accountExternalId)).map((t) => ({
+        connection_id: c.id, external_id: t.externalId, account_id: aid(t.accountExternalId)!, date: t.date,
+        authorized_date: t.authorizedDate ?? null, amount: t.amount, currency: t.currency ?? null, description: t.description,
+        merchant: t.merchant ?? null, logo_url: t.logoUrl ?? null, website: t.website ?? null,
+        category_provider: t.category ?? null, category_detailed: t.categoryDetailed ?? null, is_transfer: t.isTransfer ?? false,
+        pending: t.pending ?? false, payment_channel: t.paymentChannel ?? null,
+        raw: t.raw === undefined ? null : tx.json(t.raw as never), updated_at: new Date(),
+      }));
+      for (const part of chunks(rows)) {
+        // category_user / category_rule / note are never touched by sync.
+        await tx`
+          insert into fin.transactions ${tx(part)}
+          on conflict (connection_id, external_id) do update set account_id = excluded.account_id, date = excluded.date,
+            authorized_date = excluded.authorized_date, amount = excluded.amount, currency = excluded.currency,
+            description = excluded.description, merchant = excluded.merchant, logo_url = excluded.logo_url,
+            website = excluded.website, category_provider = excluded.category_provider,
+            category_detailed = excluded.category_detailed, is_transfer = excluded.is_transfer, pending = excluded.pending,
+            payment_channel = excluded.payment_channel, raw = excluded.raw, updated_at = excluded.updated_at`;
+      }
+      const removed = b.transactions.removeExternalIds ?? [];
+      for (const part of chunks(removed)) await tx`delete from fin.transactions where connection_id = ${c.id} and external_id in ${tx(part)}`;
+      out.transactions = { upserted: rows.length, removed: removed.length };
+    }
+
+    // Securities (shared across connections of the same provider).
+    let sec = new Map<string, string>();
+    if (b.securities?.length) {
+      const uniq = [...new Map(b.securities.map((s) => [s.externalId, s])).values()];
+      await tx`
+        insert into fin.securities ${tx(uniq.map((s) => ({
+          provider: c.provider, external_id: s.externalId, ticker: s.ticker ?? null, name: s.name ?? null, type: s.type ?? null,
+          isin: s.isin ?? null, cusip: s.cusip ?? null, close_price: s.closePrice ?? null, close_price_as_of: s.closePriceAsOf ?? null,
+          currency: s.currency ?? null, updated_at: new Date(),
+        })))}
+        on conflict (provider, external_id) do update set
+          ticker = coalesce(excluded.ticker, fin.securities.ticker), name = coalesce(excluded.name, fin.securities.name),
+          type = coalesce(excluded.type, fin.securities.type), isin = coalesce(excluded.isin, fin.securities.isin),
+          cusip = coalesce(excluded.cusip, fin.securities.cusip),
+          close_price = coalesce(excluded.close_price, fin.securities.close_price),
+          close_price_as_of = coalesce(excluded.close_price_as_of, fin.securities.close_price_as_of),
+          currency = coalesce(excluded.currency, fin.securities.currency), updated_at = excluded.updated_at`;
+    }
+    const secRows = await tx<{ id: string; external_id: string }[]>`select id, external_id from fin.securities where provider = ${c.provider}`;
+    sec = new Map(secRows.map((r) => [r.external_id, r.id]));
+
+    // Holdings: replace today's snapshot for this connection's investment accounts; plus optional backfill.
+    if (b.holdings) {
+      const invAccounts = b.accounts.filter((a) => a.type === "investment").map((a) => aid(a.externalId)).filter(Boolean) as string[];
+      if (invAccounts.length) await tx`delete from fin.holding_snapshots where date = ${today} and account_id in ${tx(invAccounts)}`;
+      out.holdings = b.holdings.length;
+    }
+    const holdRows = [...(b.holdingHistory ?? []), ...(b.holdings ?? []).map((h) => ({ ...h, date: today }))]
+      .map((h) => ({
+        account_id: aid(h.accountExternalId), security_id: sec.get(h.securityExternalId), date: h.date, quantity: h.quantity,
+        price: h.price ?? null, value: h.value ?? null, cost_basis: h.costBasis ?? null, currency: h.currency ?? null,
+      }))
+      .filter((h) => h.account_id && h.security_id);
+    for (const part of chunks(dedupe(holdRows, (h) => `${h.account_id}|${h.security_id}|${h.date}`), 1000)) {
+      await tx`
+        insert into fin.holding_snapshots ${tx(part)}
+        on conflict (account_id, security_id, date) do update set quantity = excluded.quantity, price = excluded.price,
+          value = excluded.value, cost_basis = excluded.cost_basis, currency = excluded.currency`;
+    }
+
+    if (b.investmentTransactions) {
+      const rows = dedupe(b.investmentTransactions, (t) => t.externalId).filter((t) => aid(t.accountExternalId)).map((t) => ({
+        connection_id: c.id, external_id: t.externalId, account_id: aid(t.accountExternalId)!,
+        security_id: t.securityExternalId ? sec.get(t.securityExternalId) ?? null : null, date: t.date,
+        description: t.description ?? null, type: t.type ?? null, subtype: t.subtype ?? null, quantity: t.quantity ?? null,
+        price: t.price ?? null, amount: t.amount ?? null, fees: t.fees ?? null, currency: t.currency ?? null,
+      }));
+      for (const part of chunks(rows)) {
+        await tx`
+          insert into fin.investment_transactions ${tx(part)}
+          on conflict (connection_id, external_id) do update set account_id = excluded.account_id,
+            security_id = excluded.security_id, date = excluded.date, description = excluded.description, type = excluded.type,
+            subtype = excluded.subtype, quantity = excluded.quantity, price = excluded.price, amount = excluded.amount,
+            fees = excluded.fees, currency = excluded.currency`;
+      }
+      out.investment_transactions = rows.length;
+    }
+
+    if (b.recurring) {
+      await tx`delete from fin.recurring_streams where connection_id = ${c.id}`;
+      const rows = dedupe(b.recurring, (r) => r.externalId).map((r) => ({
+        connection_id: c.id, external_id: r.externalId, account_id: r.accountExternalId ? aid(r.accountExternalId) ?? null : null,
+        direction: r.direction, description: r.description ?? null, merchant: r.merchant ?? null, category: r.category ?? null,
+        frequency: r.frequency ?? null, average_amount: r.averageAmount ?? null, last_amount: r.lastAmount ?? null,
+        first_date: r.firstDate ?? null, last_date: r.lastDate ?? null, predicted_next_date: r.predictedNextDate ?? null,
+        is_active: r.isActive ?? true, status: r.status ?? null, updated_at: new Date(),
+      }));
+      if (rows.length) await tx`insert into fin.recurring_streams ${tx(rows)}`;
+      out.recurring = rows.length;
+    }
+
+    // Cursor last, in the same transaction: a failed apply never skips data.
+    await tx`update fin.connections set cursor = ${b.cursor === undefined ? null : tx.json(b.cursor as never)} where id = ${c.id}`;
+    return out;
+  });
 }
 
-/** Sync every item (or one) and log a sync_runs row. */
-export async function syncAll(kind: "cron" | "webhook" | "refresh" | "link", opts: { itemId?: string; recurring?: boolean } = {}) {
+/** Sync every active connection (or one) and log a sync_runs row. */
+export async function syncAll(reason: SyncReason, opts: { connectionId?: string } = {}) {
   const sql = db();
-  const items = opts.itemId
-    ? await sql<{ id: string }[]>`select id from fin.items where id = ${opts.itemId}`
-    : await sql<{ id: string }[]>`select id from fin.items where status <> 'disconnected' order by created_at`;
+  const conns = opts.connectionId
+    ? await sql<{ id: string }[]>`select id from fin.connections where id = ${opts.connectionId}`
+    : await sql<{ id: string }[]>`select id from fin.connections where status <> 'disconnected' order by created_at`;
   const [run] = await sql<{ id: number }[]>`
-    insert into fin.sync_runs (kind, item_id) values (${kind}, ${opts.itemId ?? null}) returning id`;
-  const results: ItemSummary[] = [];
-  for (const it of items) {
+    insert into fin.sync_runs (kind, connection_id) values (${reason}, ${opts.connectionId ?? null}) returning id`;
+  const results: SyncSummary[] = [];
+  for (const c of conns) {
     try {
-      results.push(await syncItem(it.id, { recurring: opts.recurring }));
+      results.push(await syncConnection(c.id, reason));
     } catch (e) {
-      results.push({ item: it.id, institution: null, errors: [String((e as Error).message ?? e)] });
+      results.push({ connection: c.id, institution: null, errors: [(e as Error).message] });
     }
   }
   const ok = results.every((r) => r.errors.length === 0);
-  await sql`update fin.sync_runs set finished_at = now(), ok = ${ok}, summary = ${sql.json(results)} where id = ${run.id}`;
+  await sql`update fin.sync_runs set finished_at = now(), ok = ${ok}, summary = ${sql.json(results as never)} where id = ${run.id}`;
   return results;
 }

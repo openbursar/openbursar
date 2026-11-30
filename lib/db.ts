@@ -1,6 +1,6 @@
-import { createHmac } from "node:crypto";
 import postgres from "postgres";
 import { env } from "./env";
+import { deriveKey } from "./crypto";
 
 const g = globalThis as unknown as { _sql?: postgres.Sql; _ro?: postgres.Sql };
 
@@ -41,7 +41,7 @@ function dbReader() {
     const u = new URL(env.databaseUrl);
     const user = decodeURIComponent(u.username);
     const ref = user.includes(".") ? user.slice(user.indexOf(".") + 1) : "";
-    const password = createHmac("sha256", env.tokenEncKey).update("agent_reader").digest("hex");
+    const password = deriveKey("agent_reader").toString("hex");
     g._ro = connect(env.databaseUrl, 2, { user: ref ? `agent_reader.${ref}` : "agent_reader", password });
   }
   return g._ro;

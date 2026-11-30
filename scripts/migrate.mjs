@@ -2,7 +2,7 @@
 // Runs during `npm run build` (Vercel). Skips quietly when no database URL is configured.
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { createHmac } from "node:crypto";
+import { hkdfSync } from "node:crypto";
 import postgres from "postgres";
 
 // Preview deployments usually share the production database: never migrate it from a preview build.
@@ -40,12 +40,13 @@ try {
     });
   }
   console.log("[migrate] up to date");
-  // Password for the query_sql sandbox role, derived from TOKEN_ENC_KEY (see lib/db.ts).
-  if (process.env.TOKEN_ENC_KEY) {
-    const pw = createHmac("sha256", process.env.TOKEN_ENC_KEY).update("agent_reader").digest("hex");
+  // Password for the query_sql sandbox role, derived from the master secret (same as lib/crypto.ts).
+  const master = process.env.TOKEN_ENC_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (master) {
+    const pw = Buffer.from(hkdfSync("sha256", Buffer.from(master, "utf8"), "openbursar", "agent_reader", 32)).toString("hex");
     await sql.unsafe(`alter role agent_reader password '${pw}'`);
   } else {
-    console.log("[migrate] TOKEN_ENC_KEY not set; query_sql will be unavailable until it is.");
+    console.log("[migrate] No master secret (SUPABASE_SECRET_KEY / TOKEN_ENC_KEY); query_sql unavailable until set.");
   }
 } finally {
   await sql.end();
