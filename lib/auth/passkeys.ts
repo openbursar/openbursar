@@ -9,7 +9,7 @@ import {
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import {
-  AuthConfigError, CHALLENGE_COOKIE, CHALLENGE_TTL, MIN_PASSPHRASE, SESSION_COOKIE, b64u, clearCookie, parseCookies, safeEqual, setCookie, sign, unb64u, unsign,
+  AuthConfigError, CHALLENGE_COOKIE, CHALLENGE_TTL, MIN_PASSPHRASE, SESSION_COOKIE, b64u, clearCookie, insecureLocal, readCookie, safeEqual, setCookie, sign, unb64u, unsign,
 } from "./core";
 import { sessionCookie, sessionFromRequest } from "./session";
 import {
@@ -86,13 +86,13 @@ async function registerOptions(req: Request, env: AuthEnv): Promise<Response> {
     authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
   });
   const chal = await sign(env, "challenge", { t: "reg", c: opts.challenge, u: userId, s: claim, exp: exp(CHALLENGE_TTL) });
-  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL)]);
+  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL, insecureLocal(req))]);
 }
 
 async function registerVerify(req: Request, env: AuthEnv): Promise<Response> {
   const b = await body(req);
   const { rpID, origin } = rpFor(req);
-  const ch = await unsign<{ t: string; c: string; u: string; s: boolean; exp: number }>(env, "challenge", parseCookies(req.headers.get("cookie"))[CHALLENGE_COOKIE]);
+  const ch = await unsign<{ t: string; c: string; u: string; s: boolean; exp: number }>(env, "challenge", readCookie(req.headers.get("cookie"), CHALLENGE_COOKIE, insecureLocal(req)));
   if (!ch || ch.t !== "reg") return err("That request expired. Start again.", 400);
   if (!ch.s) {
     const s = await sessionFromRequest(req, env);
@@ -112,8 +112,8 @@ async function registerVerify(req: Request, env: AuthEnv): Promise<Response> {
     transports: credential.transports ?? [], deviceType: credentialDeviceType, backedUp: credentialBackedUp, label,
   }, ch.s);
   if (!stored) return err("Someone else claimed this instance first.", 409);
-  const cookies = [clearCookie(CHALLENGE_COOKIE)];
-  if (ch.s) cookies.unshift(await sessionCookie(env, ch.u));
+  const cookies = [clearCookie(CHALLENGE_COOKIE, insecureLocal(req))];
+  if (ch.s) cookies.unshift(await sessionCookie(env, ch.u, undefined, insecureLocal(req)));
   return json({ ok: true, claimed: ch.s }, 200, cookies);
 }
 
@@ -122,13 +122,13 @@ async function loginOptions(req: Request, env: AuthEnv): Promise<Response> {
   const { rpID } = rpFor(req);
   const opts = await generateAuthenticationOptions({ rpID, userVerification: "preferred" });
   const chal = await sign(env, "challenge", { t: "auth", c: opts.challenge, exp: exp(CHALLENGE_TTL) });
-  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL)]);
+  return json(opts, 200, [setCookie(CHALLENGE_COOKIE, chal, CHALLENGE_TTL, insecureLocal(req))]);
 }
 
 async function loginVerify(req: Request, env: AuthEnv): Promise<Response> {
   const b = await body(req);
   const { rpID, origin } = rpFor(req);
-  const ch = await unsign<{ t: string; c: string; exp: number }>(env, "challenge", parseCookies(req.headers.get("cookie"))[CHALLENGE_COOKIE]);
+  const ch = await unsign<{ t: string; c: string; exp: number }>(env, "challenge", readCookie(req.headers.get("cookie"), CHALLENGE_COOKIE, insecureLocal(req)));
   if (!ch || ch.t !== "auth") return err("That request expired. Try again.", 400);
   const resp = b.response as AuthenticationResponseJSON | undefined;
   const cred = resp?.id ? await getPasskey(env.DB, String(resp.id)) : null;
@@ -144,11 +144,11 @@ async function loginVerify(req: Request, env: AuthEnv): Promise<Response> {
   }
   if (!v.verified) return err("Could not verify the passkey.", 401);
   await touchPasskey(env.DB, cred.credential_id, v.authenticationInfo.newCounter);
-  return json({ ok: true }, 200, [await sessionCookie(env, cred.user_id), clearCookie(CHALLENGE_COOKIE)]);
+  return json({ ok: true }, 200, [await sessionCookie(env, cred.user_id, undefined, insecureLocal(req)), clearCookie(CHALLENGE_COOKIE, insecureLocal(req))]);
 }
 
 function logout(req: Request): Response {
-  const cookies = [clearCookie(SESSION_COOKIE)];
+  const cookies = [clearCookie(SESSION_COOKIE, insecureLocal(req))];
   // A plain HTML form post (no JS) gets a redirect; fetch() callers get JSON.
   if ((req.headers.get("content-type") ?? "").includes("form")) {
     const h = new Headers({ location: "/login", "cache-control": "no-store" });
