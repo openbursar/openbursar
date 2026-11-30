@@ -3,9 +3,13 @@
 // D1 env binding, the MCP server and cron. Static files (/assets/*) are served by the `assets` binding before this runs.
 import { bindEnv, type Env, type ExecutionContext } from "../lib/db";
 import { buildServer } from "../lib/mcp";
+import { registerPlugins } from "../lib/plugin/registry";
+import { pluginModules } from "../plugins/.registry";
 import { runScheduledSync } from "../lib/sync";
 import { createWorker } from "./app";
 import { web } from "./web/app";
+
+registerPlugins(pluginModules);
 
 const worker = createWorker({
   web,
