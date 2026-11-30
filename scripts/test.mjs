@@ -30,5 +30,5 @@ if (suite !== "unit") {
   if (m.status !== 0) process.exit(m.status ?? 1);
 }
 
-const t = run(["--import", "tsx", "--test", "--test-reporter=spec", "--test-concurrency=1", ...process.argv.slice(3), ...globs]);
+const t = run(["--import", "tsx", "--test", "--experimental-test-module-mocks", "--test-reporter=spec", "--test-concurrency=1", ...process.argv.slice(3), ...globs]);
 process.exit(t.status ?? 1);

@@ -1,4 +1,4 @@
-import { closeDb, resetData, seedDemo, today } from "../helpers/db";
+import { closeDb, daysAgo, resetData, seedDemo, today } from "../helpers/db";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../../lib/db";
@@ -126,9 +126,10 @@ describe("overview consistency", () => {
   });
 
   test("compare_previous covers an equal-length preceding period", async () => {
-    const cur = { start_date: "2026-05-01", end_date: "2026-05-31", group_by: "month" as const };
+    // 31-day period ending 60 days ago; the previous period is the 31 days before it.
+    const cur = { start_date: daysAgo(90), end_date: daysAgo(60), group_by: "month" as const };
     const prev = await q.previousPeriod(cur);
-    const [r] = await db()`select coalesce(round(sum(-amount) filter (where amount < 0 and not is_transfer), 2), 0) as s from fin.transactions where date between '2026-03-31' and '2026-04-30'`;
+    const [r] = await db()`select coalesce(round(sum(-amount) filter (where amount < 0 and not is_transfer), 2), 0) as s from fin.transactions where date between ${daysAgo(121)} and ${daysAgo(91)}`;
     near(Number(prev.totals.spent ?? 0), Number(r.s));
   });
 
@@ -149,9 +150,11 @@ describe("overview consistency", () => {
     assert.deepEqual(amts, [...amts].sort((a, b) => a - b));
     const wild = await q.searchTransactions({ text: "100%_" });
     assert.equal(wild.transactions.length, 0, "LIKE wildcards in user text are escaped");
-    const ranged = await q.searchTransactions({ start_date: "2026-05-01", end_date: "2026-05-31", limit: 500 });
-    assert.ok(ranged.transactions.every((t) => String(t.date) >= "2026-05-01" && String(t.date) <= "2026-05-31"));
-    const t = await q.transactionTotals({ start_date: "2026-05-01", end_date: "2026-05-31" });
+    const [from, to] = [daysAgo(60), daysAgo(30)];
+    const ranged = await q.searchTransactions({ start_date: from, end_date: to, limit: 500 });
+    assert.ok(ranged.transactions.length > 0);
+    assert.ok(ranged.transactions.every((t) => String(t.date) >= from && String(t.date) <= to));
+    const t = await q.transactionTotals({ start_date: from, end_date: to });
     assert.equal(t.count, ranged.transactions.length);
   });
 
