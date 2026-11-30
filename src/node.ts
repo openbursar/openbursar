@@ -117,7 +117,7 @@ async function main() {
     server.close();
     server.closeIdleConnections();
     await bg.drain();
-    DB.raw.close();
+    DB.close();
     process.exit(0);
   };
   process.on("SIGTERM", stop);
