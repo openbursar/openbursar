@@ -69,6 +69,17 @@ npx tsx --env-file=.env.local scripts/dev-demo.ts   # demo data
 npm run dev
 ```
 
+## Testing
+
+```bash
+npm run test:unit    # formatting, charts, crypto, Plaid mapping: no database, ~2 s
+POSTGRES_URL=postgres://postgres@localhost:5432/openbursar_test npm test   # everything
+```
+
+`npm test` applies the migrations, then runs unit, database and MCP tests (Node's built-in `node:test` via `tsx`, no extra dependencies, about 15 s). The database tests **truncate the `fin` tables**, so `POSTGRES_URL` must point at a throwaway database whose name contains `test`. The migration tests also create and drop their own `ob_test_*` databases, so the login needs `CREATEDB`. All other settings (`TOKEN_ENC_KEY`, `MCP_TOKEN`, ...) default to test values (see `tests/env.mjs`); no sign-in bypass is needed. Run a single file with `POSTGRES_URL=... node --import tsx --experimental-test-module-mocks --test tests/db/sync.test.ts`.
+
+CI (`.github/workflows/ci.yml`) runs typecheck, migrations, `npm test` and `next build` on every push and pull request, against a stock `postgres:16` service, once as-is (no Supabase `anon`/`authenticated` roles) and once with those roles created.
+
 ## Status
 
 v0.1, in active development. Contributions are welcome, especially new providers. See [DESIGN.md](DESIGN.md).

@@ -88,6 +88,8 @@ export async function syncConnection(id: string, reason: SyncReason): Promise<Sy
     for (let pass = 0; pass < 3; pass++) {
       const [{ started }] = await sql<{ started: Date }[]>`select now() as started`;
       summary = await syncOnce(sql, id, reason);
+      // Out of passes: leave any newer request recorded rather than clearing it without running it.
+      if (pass === 2) break;
       const [again] = await sql`
         update fin.connections set sync_requested_at = null, sync_lease_until = now() + interval '5 minutes'
         where id = ${id} and sync_lease = ${lease} and sync_requested_at >= ${started} returning id`;
