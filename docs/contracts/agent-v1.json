@@ -1,0 +1,458 @@
+{
+  "contract": "agent",
+  "version": 1,
+  "views": {
+    "agent_accounts": [
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "institution",
+        "type": "TEXT"
+      },
+      {
+        "name": "name",
+        "type": "TEXT"
+      },
+      {
+        "name": "mask",
+        "type": "TEXT"
+      },
+      {
+        "name": "type",
+        "type": "TEXT"
+      },
+      {
+        "name": "subtype",
+        "type": "TEXT"
+      },
+      {
+        "name": "current_balance",
+        "type": ""
+      },
+      {
+        "name": "available_balance",
+        "type": ""
+      },
+      {
+        "name": "credit_limit",
+        "type": ""
+      },
+      {
+        "name": "currency",
+        "type": "TEXT"
+      },
+      {
+        "name": "net_worth_contribution",
+        "type": ""
+      },
+      {
+        "name": "hidden",
+        "type": "INTEGER"
+      },
+      {
+        "name": "in_base_currency",
+        "type": ""
+      },
+      {
+        "name": "connection_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "provider",
+        "type": "TEXT"
+      },
+      {
+        "name": "connection_status",
+        "type": "TEXT"
+      },
+      {
+        "name": "last_synced_at",
+        "type": "TEXT"
+      }
+    ],
+    "agent_balance_history": [
+      {
+        "name": "date",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      },
+      {
+        "name": "type",
+        "type": "TEXT"
+      },
+      {
+        "name": "currency",
+        "type": "TEXT"
+      },
+      {
+        "name": "current",
+        "type": ""
+      },
+      {
+        "name": "available",
+        "type": ""
+      },
+      {
+        "name": "net_worth_contribution",
+        "type": ""
+      }
+    ],
+    "agent_holding_history": [
+      {
+        "name": "date",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      },
+      {
+        "name": "ticker",
+        "type": "TEXT"
+      },
+      {
+        "name": "security",
+        "type": "TEXT"
+      },
+      {
+        "name": "security_type",
+        "type": "TEXT"
+      },
+      {
+        "name": "quantity",
+        "type": "REAL"
+      },
+      {
+        "name": "price",
+        "type": "REAL"
+      },
+      {
+        "name": "value",
+        "type": ""
+      },
+      {
+        "name": "cost_basis",
+        "type": ""
+      }
+    ],
+    "agent_holdings": [
+      {
+        "name": "as_of",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      },
+      {
+        "name": "institution",
+        "type": "TEXT"
+      },
+      {
+        "name": "ticker",
+        "type": "TEXT"
+      },
+      {
+        "name": "security",
+        "type": "TEXT"
+      },
+      {
+        "name": "security_type",
+        "type": "TEXT"
+      },
+      {
+        "name": "quantity",
+        "type": "REAL"
+      },
+      {
+        "name": "price",
+        "type": "REAL"
+      },
+      {
+        "name": "value",
+        "type": ""
+      },
+      {
+        "name": "cost_basis",
+        "type": ""
+      },
+      {
+        "name": "unrealized_gain",
+        "type": ""
+      },
+      {
+        "name": "currency",
+        "type": "TEXT"
+      }
+    ],
+    "agent_investment_transactions": [
+      {
+        "name": "id",
+        "type": "TEXT"
+      },
+      {
+        "name": "date",
+        "type": "TEXT"
+      },
+      {
+        "name": "type",
+        "type": "TEXT"
+      },
+      {
+        "name": "subtype",
+        "type": "TEXT"
+      },
+      {
+        "name": "description",
+        "type": "TEXT"
+      },
+      {
+        "name": "ticker",
+        "type": "TEXT"
+      },
+      {
+        "name": "security",
+        "type": "TEXT"
+      },
+      {
+        "name": "quantity",
+        "type": "REAL"
+      },
+      {
+        "name": "price",
+        "type": "REAL"
+      },
+      {
+        "name": "amount",
+        "type": ""
+      },
+      {
+        "name": "fees",
+        "type": ""
+      },
+      {
+        "name": "currency",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      }
+    ],
+    "agent_meta": [
+      {
+        "name": "schema_version",
+        "type": ""
+      },
+      {
+        "name": "app_version",
+        "type": ""
+      },
+      {
+        "name": "base_currency",
+        "type": ""
+      },
+      {
+        "name": "timezone",
+        "type": ""
+      }
+    ],
+    "agent_net_worth_daily": [
+      {
+        "name": "date",
+        "type": ""
+      },
+      {
+        "name": "assets",
+        "type": ""
+      },
+      {
+        "name": "liabilities",
+        "type": ""
+      },
+      {
+        "name": "net_worth",
+        "type": ""
+      }
+    ],
+    "agent_portfolio_value_daily": [
+      {
+        "name": "date",
+        "type": ""
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      },
+      {
+        "name": "value",
+        "type": ""
+      },
+      {
+        "name": "cost_basis",
+        "type": ""
+      }
+    ],
+    "agent_recurring": [
+      {
+        "name": "id",
+        "type": "TEXT"
+      },
+      {
+        "name": "direction",
+        "type": "TEXT"
+      },
+      {
+        "name": "merchant",
+        "type": ""
+      },
+      {
+        "name": "description",
+        "type": "TEXT"
+      },
+      {
+        "name": "category",
+        "type": "TEXT"
+      },
+      {
+        "name": "frequency",
+        "type": "TEXT"
+      },
+      {
+        "name": "average_amount",
+        "type": ""
+      },
+      {
+        "name": "last_amount",
+        "type": ""
+      },
+      {
+        "name": "first_date",
+        "type": "TEXT"
+      },
+      {
+        "name": "last_date",
+        "type": "TEXT"
+      },
+      {
+        "name": "predicted_next_date",
+        "type": "TEXT"
+      },
+      {
+        "name": "is_active",
+        "type": "INTEGER"
+      },
+      {
+        "name": "status",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      }
+    ],
+    "agent_transactions": [
+      {
+        "name": "id",
+        "type": "TEXT"
+      },
+      {
+        "name": "date",
+        "type": "TEXT"
+      },
+      {
+        "name": "authorized_date",
+        "type": "TEXT"
+      },
+      {
+        "name": "amount",
+        "type": ""
+      },
+      {
+        "name": "currency",
+        "type": "TEXT"
+      },
+      {
+        "name": "merchant",
+        "type": ""
+      },
+      {
+        "name": "description",
+        "type": "TEXT"
+      },
+      {
+        "name": "logo_url",
+        "type": "TEXT"
+      },
+      {
+        "name": "category",
+        "type": ""
+      },
+      {
+        "name": "category_detailed",
+        "type": "TEXT"
+      },
+      {
+        "name": "is_transfer",
+        "type": ""
+      },
+      {
+        "name": "pending",
+        "type": "INTEGER"
+      },
+      {
+        "name": "payment_channel",
+        "type": "TEXT"
+      },
+      {
+        "name": "note",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_id",
+        "type": "TEXT"
+      },
+      {
+        "name": "account",
+        "type": "TEXT"
+      },
+      {
+        "name": "account_mask",
+        "type": "TEXT"
+      },
+      {
+        "name": "institution",
+        "type": "TEXT"
+      }
+    ]
+  }
+}

@@ -23,6 +23,7 @@ export const AGENT_VIEWS = [
   "agent_holding_history",
   "agent_holdings",
   "agent_investment_transactions",
+  "agent_meta",
   "agent_net_worth_daily",
   "agent_portfolio_value_daily",
   "agent_recurring",
