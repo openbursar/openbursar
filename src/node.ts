@@ -5,14 +5,15 @@
 //
 // BASE_URL is authoritative: every request's origin is rewritten to it, so the passkey rpID, the OAuth issuer and the
 // same-origin check ignore the Host header (and the per-origin OAuthProvider cache in src/app.ts cannot grow from
-// attacker-chosen hosts). A1b adds validation and hardening of the configuration; A2 adds the scheduler and backup.
+// attacker-chosen hosts). Configuration is parsed and validated by lib/runtime/node-config.ts; A2 adds the scheduler and backup.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { createReadStream, mkdirSync, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { bindEnv, type Env, type ExecutionContext } from "../lib/db";
 import { buildServer } from "../lib/mcp";
+import { ensureDataDir, loadNodeConfig } from "../lib/runtime/node-config";
 import { migrate } from "../lib/runtime/migrate";
 import { openNodeSqlite } from "../lib/runtime/node-sqlite";
 import { SqlKv } from "../lib/runtime/sql-kv";
@@ -69,24 +70,17 @@ async function send(res: ServerResponse, r: Response, head: boolean) {
 }
 
 async function main() {
-  const port = Number(process.env.PORT ?? 3000);
-  const dbPath = process.env.OB_DB_PATH ?? "/data/openbursar.db";
-  const baseUrl = process.env.BASE_URL ?? `http://localhost:${port}`;
-  const passphrase = process.env.OWNER_PASSPHRASE;
-  if (!passphrase) { console.error("OWNER_PASSPHRASE is required."); process.exit(1); }
-  const origin = new URL(baseUrl).origin;
+  const cfg = loadNodeConfig(process.env);
+  const { port, dbPath, baseUrl, passphrase } = cfg;
+  const origin = baseUrl;
   const publicDir = resolve(root, "public");
 
-  mkdirSync(dirname(dbPath), { recursive: true });
+  ensureDataDir(dbPath);
   const DB = openNodeSqlite(dbPath);
   const applied = await migrate(DB, resolve(root, "migrations"));
   if (applied.length) console.log(`migrations applied: ${applied.join(", ")}`);
 
-  const env = {
-    DB, OAUTH_KV: new SqlKv(DB), OWNER_PASSPHRASE: passphrase, BASE_URL: baseUrl,
-    ...Object.fromEntries(["RESET_OWNER", "MCP_TOKEN", "PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ENV", "PLAID_REDIRECT_URI", "PLAID_COUNTRY_CODES", "PLAID_LANGUAGE"]
-      .filter((k) => process.env[k]).map((k) => [k, process.env[k]!])),
-  } as unknown as Env;
+  const env = { DB, OAUTH_KV: new SqlKv(DB), OWNER_PASSPHRASE: passphrase, BASE_URL: baseUrl, ...cfg.passthrough } as unknown as Env;
   bindEnv(env);
 
   const worker = createWorker({
@@ -113,7 +107,7 @@ async function main() {
       res.end("Internal error");
     }
   });
-  await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen(port, process.env.HOST ?? "0.0.0.0", ok); });
+  await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen(port, cfg.host, ok); });
   console.log(`openbursar listening on :${(server.address() as { port: number }).port} (${baseUrl})`);
 
   let stopping = false;

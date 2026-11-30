@@ -96,9 +96,22 @@ export function parseCookies(header: string | null | undefined): Record<string, 
   }
   return out;
 }
-export const setCookie = (name: string, value: string, maxAge: number) =>
-  `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
-export const clearCookie = (name: string) => setCookie(name, "", 0);
+/**
+ * True for a plain-http localhost request (the Node entry rewrites every request to BASE_URL, so this is decided by
+ * BASE_URL, never by the Host header). Only then are cookies issued without `__Host-` and `Secure`: browsers reject
+ * `Secure` cookies on plain http in some cases (Safari), and `__Host-` requires `Secure`.
+ */
+export const insecureLocal = (req: Request): boolean => {
+  const u = new URL(req.url);
+  return u.protocol === "http:" && u.hostname === "localhost";
+};
+/** The cookie name as sent on this request: `__Host-x` normally, `x` on insecure localhost. */
+export const cookieName = (name: string, insecure = false) => (insecure ? name.replace(/^__Host-/, "") : name);
+export const readCookie = (header: string | null | undefined, name: string, insecure = false): string | undefined =>
+  parseCookies(header)[cookieName(name, insecure)];
+export const setCookie = (name: string, value: string, maxAge: number, insecure = false) =>
+  `${cookieName(name, insecure)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly;${insecure ? "" : " Secure;"} SameSite=Lax`;
+export const clearCookie = (name: string, insecure = false) => setCookie(name, "", 0, insecure);
 
 /** Only same-site relative paths ("/x", not "//host" or "/\\host"), otherwise "/". */
 export function safeNext(next: string | null | undefined): string {
