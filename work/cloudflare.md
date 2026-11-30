@@ -2,6 +2,7 @@
 
 **Decision (Nov 30):** move from Vercel + Supabase to Cloudflare-only (one account: Workers + D1 + Cron + OAuth provider).
 The Vercel + Supabase deploy stays live (openbursar-app.vercel.app) until the Cloudflare version replaces it.
+Owner login (Nov 30): **passkeys built into the app** (first-run claim with a one-time setup code; recovery via redeploy/secret rotation). Cloudflare Access = optional hardening. No Google/GitHub OAuth apps.
 Provider default: **Plaid** (one provider for banks + investments); SimpleFIN / SnapTrade kept as optional no-approval providers.
 
 ## Phase 1 — spike (subagent, branch `work/cf-spike`)
