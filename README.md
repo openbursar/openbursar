@@ -43,8 +43,8 @@ Full walkthrough: [docs/setup.md](docs/setup.md). Plaid details: [docs/plaid.md]
 Providers (Plaid, SimpleFIN, SnapTrade, CSV, demo) ──► sync core ──► D1 (SQLite)  fin_* tables (private)
         ▲ webhooks / daily Cron Trigger                                          agent_* views (stable contract)
                                                                                       │
-   One Cloudflare Worker (Next.js via OpenNext):  /         dashboard  ◄──────────────┤
-                                                  /api/mcp  MCP server ◄──────────────┘
+   One Cloudflare Worker (Hono + hono/jsx):      /         dashboard  ◄──────────────┤
+                                                   /api/mcp  MCP server ◄─────────────┘
    KV: OAuth clients, grants and tokens        Passkeys: owner login        OAuth 2.1: MCP clients
 ```
 
@@ -69,7 +69,7 @@ Your copy tracks this repo's `release` branch. To update, use **Sync fork** on G
 npm install
 cp .dev.vars.example .dev.vars   # set OWNER_PASSPHRASE to any 12+ character string
 npm run migrate:local            # apply migrations to a local D1
-npm run preview                  # build with OpenNext and run in the local Workers runtime
+npm run dev                      # build the client bundle and run in the local Workers runtime (wrangler dev)
 ```
 
 ## Testing
@@ -80,7 +80,7 @@ npm test             # unit + D1 database + MCP/query_sql tests
 npm run typecheck
 ```
 
-Tests run in Node's built-in `node:test` against an in-memory local D1 (wrangler's `getPlatformProxy`), so they need no database service and no network. CI (`.github/workflows/ci.yml`) runs typecheck, tests, the OpenNext build and a bundle-size check on every push and pull request.
+Tests run in Node's built-in `node:test` against an in-memory local D1 (wrangler's `getPlatformProxy`), so they need no database service and no network. CI (`.github/workflows/ci.yml`) runs typecheck, tests, the client build and a bundle-size check on every push and pull request.
 
 ## Status
 

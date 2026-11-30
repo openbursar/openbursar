@@ -1,6 +1,6 @@
 import { useRef, useState } from "hono/jsx";
 import { island } from "./island";
-import { postJson } from "./net";
+import { postJson, refresh } from "./net";
 import { CATEGORIES } from "@/lib/categories";
 
 const CATEGORY_OPTIONS = Object.entries(CATEGORIES)
@@ -17,7 +17,7 @@ export const AddRuleForm = island("AddRuleForm", function AddRuleForm() {
       e.preventDefault();
       const fd = Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement)) as Record<string, string>;
       setPending(true);
-      try { await postJson("/actions/rules", fd); setState({ ok: true }); formRef.current?.reset(); }
+      try { await postJson("/actions/rules", fd); setState({ ok: true }); formRef.current?.reset(); setTimeout(refresh, 800); }
       catch (err) { setState({ error: (err as Error).message }); }
       setPending(false);
     }}>
