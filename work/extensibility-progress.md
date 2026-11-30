@@ -8,8 +8,9 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 |---|---|---|
 | A1a Node entry | merged | src/node.ts, dist/server.mjs; OAuth works on Node via cloudflare:workers stub |
 | B1 Contract snapshot | merged | 0006 agent_meta; contract test |
-| A1b Node hardening | in progress | |
-| A1c Read-only worker | in progress | |
+| A1b Node hardening | merged | BASE_URL validation, passphrase file, localhost cookies |
+| A1c Read-only worker | merged | child process w/ SIGKILL timeout (node:sqlite has no interrupt) |
 | A2 Scheduler + backup | in progress | |
-| S1 Fresh-auth gate | in progress | |
-| C4a Owner data core | in progress | migration 0008 |
+| S1 Fresh-auth gate | merged | requireFreshAuth(c); lead fixed localhost cookies |
+| C4a Owner data core | merged | 0008 fin_data/agent_data; lib/data.ts dataFor(ns) |
+| F1a Plugin tools | in progress | |
