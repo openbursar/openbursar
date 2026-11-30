@@ -1,13 +1,13 @@
-import { closeDb, daysAgo, resetData, seedDemo, today } from "../helpers/db";
+import { closeDb, daysAgo, resetData, seedDemo, startDb, T, today } from "../helpers/db";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { db } from "../../lib/db";
 import * as q from "../../lib/queries";
 
 let connId = "";
 const near = (a: number, b: number, msg?: string) => assert.ok(Math.abs(a - b) < 0.011, `${msg ?? ""} ${a} vs ${b}`);
 
 before(async () => {
+  await startDb();
   await resetData();
   connId = (await seedDemo()).id;
 });
@@ -39,7 +39,7 @@ describe("overview consistency", () => {
   test("hidden accounts are excluded everywhere, consistently", async () => {
     const before = await q.listAccounts();
     const sav = before.accounts.find((a) => a.name === "High-Yield Savings")!;
-    await db()`update fin.accounts set hidden = true where id = ${sav.account_id}`;
+    await T`update fin_accounts set hidden = 1 where id = ${sav.account_id}`;
     try {
       const after = await q.listAccounts();
       assert.ok(!after.accounts.some((a) => a.account_id === sav.account_id), "not listed");
@@ -57,14 +57,14 @@ describe("overview consistency", () => {
       const change = o.net_worth.change_30d;
       assert.ok(change === null || Number.isFinite(change));
     } finally {
-      await db()`update fin.accounts set hidden = false where id = ${sav.account_id}`;
+      await T`update fin_accounts set hidden = 0 where id = ${sav.account_id}`;
     }
   });
 
   test("hidden investment accounts drop out of holdings and portfolio history", async () => {
     const all = await q.holdings();
     const brk = (await q.listAccounts()).accounts.find((a) => a.name === "Individual Brokerage")!;
-    await db()`update fin.accounts set hidden = true where id = ${brk.account_id}`;
+    await T`update fin_accounts set hidden = 1 where id = ${brk.account_id}`;
     try {
       const h = await q.holdings();
       assert.ok(h.total_value! < all.total_value!);
@@ -72,16 +72,16 @@ describe("overview consistency", () => {
       const p = await q.portfolioHistory({ interval: "day" });
       near(Number(p.series.at(-1)!.value), h.total_value!, "portfolio history agrees with holdings");
     } finally {
-      await db()`update fin.accounts set hidden = false where id = ${brk.account_id}`;
+      await T`update fin_accounts set hidden = 0 where id = ${brk.account_id}`;
     }
   });
 
   test("accounts in another currency are excluded from totals, history, change figures and by-type, and are named", async () => {
     const before = await q.overview();
-    const [eur] = await db()`
-      insert into fin.accounts (connection_id, external_id, name, type, currency, current_balance)
-      values (${connId}, 'eur1', 'Euro Savings', 'depository', 'EUR', 123456) returning id`;
-    await db()`insert into fin.balance_snapshots (account_id, date, current) values (${eur.id}, ${today()}, 123456)`;
+    const [eur] = await T`
+      insert into fin_accounts (connection_id, external_id, name, type, currency, current_balance_cents)
+      values (${connId}, 'eur1', 'Euro Savings', 'depository', 'EUR', 12345600) returning id`;
+    await T`insert into fin_balance_snapshots (account_id, date, current_cents) values (${eur.id}, ${today()}, 12345600)`;
     try {
       const o = await q.overview();
       assert.equal(o.net_worth.net_worth, before.net_worth.net_worth);
@@ -96,26 +96,26 @@ describe("overview consistency", () => {
       // A new account (no snapshot 30 days ago) is reported as added, not as a gain.
       assert.ok(Array.isArray(o.net_worth.accounts_added_last_30d));
     } finally {
-      await db()`delete from fin.accounts where id = ${eur.id}`;
+      await T`delete from fin_accounts where id = ${eur.id}`;
     }
   });
 
   test("changing the base currency flips which accounts count", async () => {
-    await db()`insert into fin.settings (key, value) values ('base_currency', '"EUR"')`;
+    await T`insert into fin_settings (key, value) values ('base_currency', '"EUR"')`;
     try {
       const { totals } = await q.listAccounts();
       assert.equal(totals.currency, "EUR");
       assert.equal(totals.net_worth, 0, "every demo account is USD, so none count");
       assert.equal(totals.excluded_other_currency?.length, 5);
     } finally {
-      await db()`delete from fin.settings where key = 'base_currency'`;
+      await T`delete from fin_settings where key = 'base_currency'`;
     }
   });
 
   test("spending: month-to-date matches an independent sum; transfers are excluded unless asked", async () => {
     const o = await q.overview();
     const monthStart = today().slice(0, 8) + "01";
-    const [r] = await db()`select coalesce(round(sum(-amount), 2), 0) as s from fin.transactions where date >= ${monthStart} and date <= ${today()} and amount < 0 and not is_transfer`;
+    const [r] = await T`select coalesce(round(sum(-amount_cents) / 100.0, 2), 0) as s from fin_transactions where date >= ${monthStart} and date <= ${today()} and amount_cents < 0 and not is_transfer`;
     near(o.spending.month_to_date, Number(r.s));
     const withT = await q.spendingSummary({ start_date: monthStart, end_date: today(), group_by: "month", exclude_transfers: false });
     assert.ok(withT.totals.spent! >= o.spending.month_to_date);
@@ -129,7 +129,7 @@ describe("overview consistency", () => {
     // 31-day period ending 60 days ago; the previous period is the 31 days before it.
     const cur = { start_date: daysAgo(90), end_date: daysAgo(60), group_by: "month" as const };
     const prev = await q.previousPeriod(cur);
-    const [r] = await db()`select coalesce(round(sum(-amount) filter (where amount < 0 and not is_transfer), 2), 0) as s from fin.transactions where date between ${daysAgo(121)} and ${daysAgo(91)}`;
+    const [r] = await T`select coalesce(round(sum(-amount_cents) filter (where amount_cents < 0 and not is_transfer) / 100.0, 2), 0) as s from fin_transactions where date between ${daysAgo(121)} and ${daysAgo(91)}`;
     near(Number(prev.totals.spent ?? 0), Number(r.s));
   });
 
@@ -158,7 +158,7 @@ describe("overview consistency", () => {
     assert.equal(t.count, ranged.transactions.length);
   });
 
-  test("dates come back as calendar-date strings and numerics as numbers", async () => {
+  test("dates come back as calendar-date strings and amounts as decimal dollars (numbers)", async () => {
     const { transactions } = await q.searchTransactions({ limit: 1 });
     assert.match(String(transactions[0].date), /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(typeof transactions[0].amount, "number");
@@ -188,17 +188,17 @@ describe("overview consistency", () => {
 
 // Known gap, documented as a todo so CI stays green: spending queries ignore currency and hidden state.
 describe("known gaps", () => {
-  test("spending totals exclude other-currency and hidden-account transactions", { todo: "agent.transactions has no currency/hidden filter; design decision needed" }, async () => {
-    const [acct] = await db()`select id from fin.accounts where external_id = 'chk' and connection_id = ${connId}`;
-    await db()`insert into fin.transactions (connection_id, external_id, account_id, date, amount, currency, description, category_provider)
-               values (${connId}, 'eur-tx', ${acct.id}, ${today()}, -9999, 'EUR', 'EUR PURCHASE', 'TRAVEL')`;
+  test("spending totals exclude other-currency and hidden-account transactions", { todo: "agent_transactions has no currency/hidden filter; design decision needed" }, async () => {
+    const [acct] = await T`select id from fin_accounts where external_id = 'chk' and connection_id = ${connId}`;
+    await T`insert into fin_transactions (connection_id, external_id, account_id, date, amount_cents, currency, description, category_provider)
+               values (${connId}, 'eur-tx', ${acct.id}, ${today()}, -999900, 'EUR', 'EUR PURCHASE', 'TRAVEL')`;
     try {
       const o = await q.overview();
       const s = await q.spendingSummary({ start_date: today(), end_date: today(), group_by: "month" });
       assert.ok(!(Number(s.totals.spent ?? 0) >= 9999), "a EUR purchase must not count as USD spending");
       assert.ok(o.spending.month_to_date < 9999);
     } finally {
-      await db()`delete from fin.transactions where external_id = 'eur-tx'`;
+      await T`delete from fin_transactions where external_id = 'eur-tx'`;
     }
   });
 });
