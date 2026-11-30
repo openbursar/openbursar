@@ -4,7 +4,7 @@ import { env, missingEnv } from "./env";
 import { decrypt, encrypt, masterSecret } from "./crypto";
 import { getSetting } from "./settings";
 import { plaidProvider } from "./providers/plaid";
-import { providerConfig } from "./providers";
+import { PROVIDERS, providerConfig } from "./providers";
 
 export type Check = { ok: boolean; detail?: string };
 
@@ -77,5 +77,10 @@ export async function dataChecks() {
     select id, provider, institution_name, status, error, last_synced_at, sync_lease_until > now() as syncing
     from fin.connections where status <> 'disconnected' order by created_at`;
   const mcp = await getSetting<{ at: string; client?: string }>("mcp_last_used");
-  return { plaid: { configured: !!plaid.config, source: plaid.source, env: plaid.config?.env }, conns, mcp };
+  // Providers that need keys (Plaid, SnapTrade, ...) and have them. Providers without a configSchema (SimpleFIN, CSV, Demo) need none.
+  const configured: { id: string; name: string }[] = [];
+  for (const p of PROVIDERS) {
+    if (p.configSchema && (await providerConfig(p)).config) configured.push({ id: p.id, name: p.name });
+  }
+  return { plaid: { configured: !!plaid.config, source: plaid.source, env: plaid.config?.env }, configured, conns, mcp };
 }

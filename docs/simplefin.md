@@ -1,6 +1,6 @@
 # SimpleFIN
 
-SimpleFIN is a small open protocol for sharing read-only bank data. The [SimpleFIN Bridge](https://beta-bridge.simplefin.org) is the service that logs in to your banks and speaks that protocol. OpenBursar uses it as a data source that needs no developer account and no approval, which makes it the quickest way to get real transactions flowing.
+SimpleFIN is a small open protocol for sharing read-only bank data. The [SimpleFIN Bridge](https://beta-bridge.simplefin.org) is the service that logs in to your banks and speaks that protocol. OpenBursar uses it as a data source that needs no developer account and no approval, which makes it the quickest way to get real transactions flowing. (For investments, pair it with SnapTrade.)
 
 ## Cost
 
@@ -25,7 +25,7 @@ A token works once. OpenBursar swaps it for an access URL, stores that URL encry
 
 ## Limitations
 
-- No investment holdings or securities. Brokerage accounts show a balance and any cash transactions only.
+- Investment holdings only for some brokerages. When the Bridge includes a `holdings` array for an account (symbol, shares, market value, cost basis), OpenBursar imports it as positions and shows the account on the Investments page. This part of SimpleFIN is undocumented and varies by brokerage; accounts without it show a balance and cash transactions only. For brokerages that report none, [SnapTrade](snaptrade.md) is a free alternative.
 - Account numbers (the last four digits) aren't provided.
 - No webhooks, so data refreshes on the daily sync or when you press Sync now.
 - A bank that needs you to sign in again (new password, MFA) is fixed on the Bridge, not in OpenBursar. OpenBursar shows "Sign-in required" and the Bridge's message.

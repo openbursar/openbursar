@@ -192,6 +192,10 @@ async function live() {
   console.table(rows);
   assert.ok(rows.length >= 2 && rows.some((x) => x.tx > 0), "live demo should return accounts with transactions");
   assert.equal(r.errors.length, 0, "live: " + JSON.stringify(r.errors));
+  // The demo's "Demo Savings" account carries one AAPL position (holdings are undocumented; see work/simplefin-holdings.md).
+  const hold = await sql`select ticker, quantity, value, cost_basis from agent.holdings`;
+  console.table(hold);
+  assert.ok(r.holdings && hold.some((h) => h.ticker === "AAPL" && Number(h.quantity) === 550), "live demo should return an AAPL holding");
   await sql`delete from fin.connections where id = ${id}`;
   console.log("ok  live demo sync");
 }
