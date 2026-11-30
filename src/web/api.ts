@@ -6,7 +6,7 @@ import { ZodError } from "zod";
 import { decrypt, safeEqual } from "@/lib/crypto";
 import { exec, first, sql } from "@/lib/db";
 import { jsonError, UUID_RE } from "@/lib/http";
-import { getProvider, providerCtx } from "@/lib/providers";
+import { getProvider, providerCtx, ProviderError } from "@/lib/providers";
 import { createConnection, cronToken, disconnectConnection, syncAll } from "@/lib/sync";
 import { CsvError, MAX_BYTES } from "@/lib/csv/parse";
 import { readUpload } from "@/lib/csv/file";
@@ -49,6 +49,24 @@ ownerApi.post("/connect/:provider/complete", async (c) => {
   const id = await createConnection(p.id, connected);
   background(c, () => syncAll("connect", { connectionId: id }));
   return c.json({ ok: true, connection_id: id, institution: connected.institution ?? null });
+});
+
+/** Where a `redirect` provider sends the browser back after the user approved at the provider. The query string is the
+ *  payload of complete(). Always answers with a redirect to Settings (the outcome is in the query string). */
+ownerApi.get("/connect/:provider/callback", async (c) => {
+  const back = (q: string) => c.redirect(`/settings?${q}#sources`, 303);
+  try {
+    const p = getProvider(c.req.param("provider"));
+    if (p.connect.kind !== "redirect") return back("connect_error=" + encodeURIComponent(`${p.name} doesn't use a redirect connect.`));
+    const connected = await p.complete(await providerCtx(p), c.req.query());
+    const id = await createConnection(p.id, connected);
+    background(c, () => syncAll("connect", { connectionId: id }));
+    return back("connected=1");
+  } catch (e) {
+    const msg = e instanceof ProviderError ? (e.hint ?? e.message) : "Couldn't finish connecting. Try again.";
+    if (!(e instanceof ProviderError)) console.error("connect callback failed:", e);
+    return back("connect_error=" + encodeURIComponent(msg.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 300)));
+  }
 });
 
 /** Sync one connection now. */

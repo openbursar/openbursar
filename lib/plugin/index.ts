@@ -32,6 +32,9 @@ export interface ConfigField {
   secret?: boolean;               // stored encrypted, never shown again
   required?: boolean;
   help?: string;
+  /** A multi-line text box (several values, one per line, e.g. property addresses). The value is one string with
+   *  newlines; split it yourself. Not combinable with `secret`. */
+  multiline?: boolean;
 }
 
 export type ToolArgs = Record<string, string | number | null>;

@@ -6,7 +6,7 @@ import { authEnv } from "@/lib/owner";
 import { relativeTime } from "@/lib/format";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller } from "../islands/client";
 import { PlaidKeysForm } from "../islands/setup-forms";
-import { SimplefinConnect } from "../islands/simplefin-connect";
+import { ProviderConnectForm, providerName } from "./provider-forms";
 import { IconCheck, IconWarn } from "./icons";
 
 type State = "done" | "current" | "todo" | "fail" | "optional";
@@ -48,8 +48,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
     const hasConn = data.conns.length > 0;
     const syncing = data.conns.some((c) => c.syncing);
     const sourceNames = (() => {
-      const label: Record<string, string> = { plaid: "Plaid", simplefin: "SimpleFIN", snaptrade: "SnapTrade", csv: "CSV import", demo: "Demo data" };
-      const names = [...new Set(data.conns.map((c) => label[c.provider as string] ?? String(c.provider)))];
+      const names = [...new Set(data.conns.map((c) => providerName(String(c.provider))))];
       for (const p of data.configured) if (!names.includes(p.name)) names.push(p.name);
       if (data.plaid.configured && data.conns.length === 0) return names.map((n) => (n === "Plaid" ? `Plaid ${data.plaid.env}` : n));
       return names;
@@ -84,7 +83,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
           <PlaidLinkButton kind="brokerage" label="Connect a brokerage" className="btn btn-secondary" />
         </div> : <>
           <p>Paste a setup token from the <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> to link your banks and cards.</p>
-          <SimplefinConnect />
+          <ProviderConnectForm provider="simplefin" />
           {data.configured.length ? <p className="help mt-2">To add investments, connect SnapTrade in <a className="card-link" href="/settings#sources">Settings → Data sources</a>.</p> : null}
         </>}
         {data.plaid.env === "sandbox" ? <p className="help">In Sandbox, log into any test bank with <code>user_good</code> / <code>pass_good</code>, or <ActionButton url="/actions/sandbox-bank" className="btn-link" label="add a test bank instantly" />.</p> : null}

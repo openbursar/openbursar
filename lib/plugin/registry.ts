@@ -34,7 +34,7 @@ export const pluginToolName = (pluginId: string, name: string) => `x_${pluginId}
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
-function checkFields(raw: unknown): ConfigField[] {
+export function checkFields(raw: unknown): ConfigField[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > MAX_FIELDS) throw new Error(`fields must be a list of at most ${MAX_FIELDS} entries.`);
   const seen = new Set<string>();
@@ -43,7 +43,9 @@ function checkFields(raw: unknown): ConfigField[] {
     if (!isStr(f.label)) throw new Error(`fields[${i}]: label is required.`);
     if (seen.has(f.key)) throw new Error(`fields: key "${f.key}" is used twice.`);
     seen.add(f.key);
-    return { key: f.key, label: f.label, ...(f.secret === true ? { secret: true } : {}), ...(f.required === true ? { required: true } : {}), ...(isStr(f.help) ? { help: f.help } : {}) };
+    if (f.multiline !== undefined && typeof f.multiline !== "boolean") throw new Error(`fields[${i}]: multiline must be true or false.`);
+    if (f.multiline === true && f.secret === true) throw new Error(`fields[${i}]: a secret field cannot be multiline.`);
+    return { key: f.key, label: f.label, ...(f.secret === true ? { secret: true } : {}), ...(f.multiline === true ? { multiline: true } : {}), ...(f.required === true ? { required: true } : {}), ...(isStr(f.help) ? { help: f.help } : {}) };
   });
 }
 

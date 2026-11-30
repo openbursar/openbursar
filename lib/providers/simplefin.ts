@@ -264,6 +264,8 @@ export const simplefinProvider: Provider<Record<string, never>> = {
   description: "Bank, card and brokerage balances and transactions (plus holdings for some brokerages) through the SimpleFIN Bridge ($15/year). No app approval needed.",
   capabilities: { transactions: true, holdings: true, webhooks: false, historyDays: 90 },
   connect: { kind: "token" },
+  fields: [{ key: "setup_token", label: "Setup token", required: true, multiline: true,
+    help: "Paste the whole token. It's used once to get access, then stored encrypted." }],
 
   async complete(_ctx, payload) {
     const token = typeof payload.setup_token === "string" ? payload.setup_token : "";

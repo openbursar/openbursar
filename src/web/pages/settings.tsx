@@ -14,9 +14,9 @@ import { AddRuleForm, ReapplyButton } from "../../islands/rules-forms";
 import { QueryForm, QueryTest } from "../../islands/query-forms";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller, ThemeSwitch } from "../../islands/client";
 import { PlaidKeysForm } from "../../islands/setup-forms";
-import { SimplefinConnect } from "../../islands/simplefin-connect";
 import { SnaptradeConnect } from "../../islands/snaptrade-connect";
 import { MoreMenu, PageHead } from "../../ui/ui";
+import { formProviders, ProviderConnectForm, providerName } from "../../ui/provider-forms";
 import { AiAccessSection, SecuritySection } from "../../ui/auth-sections";
 
 
@@ -34,6 +34,7 @@ export async function SettingsPage(c: C) {
   ]);
   const syncing = data.conns.some((c) => c.syncing);
   const active = conns.filter((c) => c.status !== "disconnected");
+  const connectError = (c.req.query("connect_error") ?? "").slice(0, 300) || null;
   const hasDemo = active.some((c) => c.provider === "demo");
 
   return (
@@ -60,7 +61,7 @@ export async function SettingsPage(c: C) {
                   <span className="mono-tile">{initials(name)}</span>
                   <span className="acct-main">
                     <span className="acct-name">{name}{c.provider === "demo" ? <span className="badge badge-neutral">Demo</span> : null}</span>
-                    <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {({ plaid: "Plaid", simplefin: "SimpleFIN", snaptrade: "SnapTrade", csv: "CSV import" } as Record<string, string>)[c.provider as string] ?? "Demo data"}</span>
+                    <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {providerName(String(c.provider))}</span>
                   </span>
                   <span className="sync"><span className={dot} />{label}{c.status === "ok" && !isSyncing ? ` ${relativeTime(c.last_synced_at as string)}` : ""}</span>
                   {c.status === "needs_reauth" && c.provider === "plaid" ? <PlaidLinkButton connectionId={String(c.id)} label="Reconnect" className="btn btn-secondary btn-sm" /> : null}
@@ -154,12 +155,18 @@ export async function SettingsPage(c: C) {
 
         <section className="card" id="sources">
           <div className="card-head"><h2 className="card-title">Data sources</h2></div>
+          {connectError ? <p className="err mb-2" role="alert">{connectError}</p> : null}
           <h3 className="label">SimpleFIN</h3>
           <p className="help mb-2">Recommended for banks and cards, no approval needed: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days. A few brokerages also report holdings.</p>
-          <SimplefinConnect />
+          <ProviderConnectForm provider="simplefin" />
           <h3 className="label mt-6">SnapTrade (investments)</h3>
           <p className="help mb-2">Brokerage holdings and activity, free for personal use: create an account at <a className="card-link" href="https://snaptrade.com/personal" target="_blank" rel="noreferrer">snaptrade.com/personal</a>, link your brokerages there, then paste your Personal API key (Client ID and Consumer key).</p>
           <SnaptradeConnect />
+          {formProviders().filter((p) => p.id !== "simplefin").map((p) => <div key={p.id}>
+            <h3 className="label mt-6">{p.name}</h3>
+            <p className="help mb-2">{p.description}</p>
+            <ProviderConnectForm provider={p} />
+          </div>)}
           <h3 className="label mt-6">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
           <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : "The all-in-one alternative, with 24 months of history and categories. Needs a Plaid developer account and Production approval for real banks."} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">going to Production</a>.</p>
           <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
