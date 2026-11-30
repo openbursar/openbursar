@@ -1,0 +1,182 @@
+// The built Node server (dist/server.mjs, bundled by scripts/build-server.mjs) over real HTTP on a temp database and
+// port: health, owner claim + passkey login, OAuth (metadata, registration, authorize, token, refresh; all stored in
+// SqlKv/fin_kv), MCP with the access token, and the unauthenticated 401 challenge. No Miniflare: this is plain Node.
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { VirtualAuthenticator } from "../helpers/virtual-authenticator";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const PASSPHRASE = "flows-test-passphrase-0123456789";
+const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+const MCP_HEADERS = { accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" };
+
+let dir: string, dbFile: string, port: number, origin: string, rpId: string, child: ChildProcess, log = "";
+const auth = () => authenticator;
+let authenticator: VirtualAuthenticator;
+
+const freePort = () => new Promise<number>((res, rej) => {
+  const s = createServer();
+  s.once("error", rej);
+  s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)); });
+});
+
+type Res = { status: number; headers: Headers; text: string; json: any };
+/** A tiny browser: cookie jar, manual redirects, Origin header on POSTs. */
+class Client {
+  jar = new Map<string, string>();
+  async req(p: string, init: { method?: string; json?: unknown; form?: Record<string, string>; headers?: Record<string, string>; origin?: string | null; bearer?: string } = {}): Promise<Res> {
+    const method = init.method ?? (init.json !== undefined || init.form ? "POST" : "GET");
+    const headers: Record<string, string> = { ...init.headers };
+    if (this.jar.size) headers.cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    if (method !== "GET" && init.origin !== null) headers.origin ??= init.origin ?? origin;
+    if (init.bearer) headers.authorization = `Bearer ${init.bearer}`;
+    let body: string | undefined;
+    if (init.json !== undefined) { body = JSON.stringify(init.json); headers["content-type"] = "application/json"; }
+    if (init.form) { body = new URLSearchParams(init.form).toString(); headers["content-type"] = "application/x-www-form-urlencoded"; }
+    const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers, body, redirect: "manual" });
+    for (const c of r.headers.getSetCookie()) {
+      const [kv, ...attrs] = c.split(";");
+      const i = kv.indexOf("=");
+      const k = kv.slice(0, i), v = kv.slice(i + 1);
+      if (v === "" || /max-age=0/i.test(attrs.join(";"))) this.jar.delete(k); else this.jar.set(k, v);
+    }
+    const text = await r.text();
+    let json: any; try { json = JSON.parse(text); } catch { /* not json */ }
+    return { status: r.status, headers: r.headers, text, json };
+  }
+}
+
+const pkce = () => { const v = randomBytes(32).toString("base64url"); return { verifier: v, challenge: createHash("sha256").update(v).digest("base64url") }; };
+const rpc = (token: string | undefined, method: string, params: unknown = {}, id = 1) =>
+  new Client().req("/api/mcp", { json: { jsonrpc: "2.0", id, method, params }, headers: MCP_HEADERS, bearer: token, origin: null });
+
+before(async () => {
+  const b = spawnSync(process.execPath, ["scripts/build-server.mjs"], { cwd: root, encoding: "utf8" });
+  assert.equal(b.status, 0, b.stderr + b.stdout);
+  dir = mkdtempSync(path.join(tmpdir(), "ob-server-"));
+  dbFile = path.join(dir, "data", "openbursar.db");
+  port = await freePort();
+  origin = `http://localhost:${port}`;
+  rpId = "localhost";
+  authenticator = new VirtualAuthenticator(origin, rpId);
+  child = spawn(process.execPath, [path.join(root, "dist/server.mjs")], {
+    cwd: dir, stdio: ["ignore", "pipe", "pipe"],
+    env: { PATH: process.env.PATH, OWNER_PASSPHRASE: PASSPHRASE, BASE_URL: origin, PORT: String(port), OB_DB_PATH: dbFile, HOST: "127.0.0.1", OB_SYNC: "off" },
+  });
+  child.stdout!.on("data", (d) => { log += d; });
+  child.stderr!.on("data", (d) => { log += d; });
+  const deadline = Date.now() + 20_000;
+  while (!/listening on/.test(log)) {
+    if (child.exitCode !== null) throw new Error("server exited early:\n" + log);
+    if (Date.now() > deadline) throw new Error("server did not start:\n" + log);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+});
+after(async () => {
+  if (child && child.exitCode === null) { child.kill("SIGTERM"); await new Promise((r) => child.once("exit", r)); }
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("node server flows (dist/server.mjs over HTTP)", () => {
+  const state: { owner?: Client; clientId?: string; access?: string; refresh?: string } = {};
+
+  it("(1) /healthz answers 200 {ok:true} without a session", async () => {
+    const r = await new Client().req("/healthz");
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: true });
+  });
+
+  it("(2) claim with the passphrase, register a passkey, sign in with it", async () => {
+    const c = new Client();
+    assert.equal((await c.req("/login")).status, 200);
+    const o = await c.req("/auth/register/options", { json: { setupCode: PASSPHRASE } });
+    assert.equal(o.status, 200, o.text);
+    const v = await c.req("/auth/register/verify", { json: { label: "Laptop", response: auth().create(o.json) } });
+    assert.equal(v.status, 200, v.text);
+    // a fresh browser signs in with the passkey
+    const s = new Client();
+    const lo = await s.req("/auth/login/options", { json: {} });
+    assert.equal(lo.status, 200, lo.text);
+    const lv = await s.req("/auth/login/verify", { json: { response: auth().get(lo.json) } });
+    assert.equal(lv.status, 200, lv.text);
+    const page = await s.req("/");
+    assert.equal(page.status, 200, "the dashboard renders for a signed-in owner");
+    assert.equal((await new Client().req("/")).status, 302, "and redirects an anonymous browser to /login");
+    state.owner = s;
+  });
+
+  it("(3) OAuth: metadata, dynamic registration, authorize + token exchange, refresh; stored through SqlKv", async () => {
+    const meta = await new Client().req("/.well-known/oauth-authorization-server");
+    assert.equal(meta.status, 200);
+    assert.equal(meta.json.issuer, origin);
+    assert.equal(meta.json.registration_endpoint, origin + "/register");
+    const rm = await new Client().req("/.well-known/oauth-protected-resource/api/mcp");
+    assert.equal(rm.status, 200);
+    assert.equal(rm.json.resource, origin + "/api/mcp");
+
+    const reg = await new Client().req("/register", { json: { client_name: "Flows test", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" } });
+    assert.equal(reg.status, 201, reg.text);
+    const clientId = reg.json.client_id as string;
+    state.clientId = clientId;
+
+    const { verifier, challenge } = pkce();
+    const q = "/authorize?" + new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "st-1", scope: "mcp:read", resource: origin + "/api/mcp" });
+    const g = await state.owner!.req(q);
+    assert.equal(g.status, 200, g.text);
+    const handle = /name="handle" value="([^"]+)"/.exec(g.text)?.[1];
+    assert.ok(handle, "consent page carries a handle");
+    const p = await state.owner!.req("/authorize", { form: { handle: handle!, decision: "allow" } });
+    assert.equal(p.status, 302, p.text);
+    const loc = new URL(p.headers.get("location")!);
+    assert.equal(loc.origin + loc.pathname, REDIRECT);
+    assert.equal(loc.searchParams.get("state"), "st-1");
+    const code = loc.searchParams.get("code")!;
+    assert.ok(code);
+
+    const t = await new Client().req("/token", { form: { grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: origin + "/api/mcp" }, origin: null });
+    assert.equal(t.status, 200, t.text);
+    assert.ok(t.json.access_token && t.json.refresh_token);
+    state.access = t.json.access_token; state.refresh = t.json.refresh_token;
+
+    const r = await new Client().req("/token", { form: { grant_type: "refresh_token", refresh_token: state.refresh!, client_id: clientId }, origin: null });
+    assert.equal(r.status, 200, r.text);
+    assert.ok(r.json.access_token);
+    assert.notEqual(r.json.access_token, state.access);
+    state.access = r.json.access_token; state.refresh = r.json.refresh_token ?? state.refresh;
+
+    // everything the provider keeps is in fin_kv (SqlKv), in the database file
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const keys = (db.prepare("select key from fin_kv").all() as { key: string }[]).map((k) => k.key);
+      for (const prefix of ["client:", "grant:", "token:"]) assert.ok(keys.some((k) => k.startsWith(prefix)), `fin_kv has a ${prefix}* key (have: ${keys.join(", ")})`);
+      assert.ok(keys.some((k) => k === `client:${clientId}`));
+    } finally { db.close(); }
+  });
+
+  it("(4) MCP tools/list and the overview tool answer 200 with the access token", async () => {
+    const list = await rpc(state.access, "tools/list");
+    assert.equal(list.status, 200, list.text);
+    const names = (list.json.result.tools as { name: string }[]).map((t) => t.name);
+    assert.ok(names.includes("overview"), names.join(","));
+    const ov = await rpc(state.access, "tools/call", { name: "overview", arguments: {} }, 2);
+    assert.equal(ov.status, 200, ov.text);
+    assert.ok(!ov.json.error && !ov.json.result.isError, ov.text);
+    assert.ok(ov.json.result.content[0].text.length > 0);
+  });
+
+  it("(5) /api/mcp without a token is 401 with a WWW-Authenticate challenge", async () => {
+    const r = await rpc(undefined, "tools/list");
+    assert.equal(r.status, 401);
+    const www = r.headers.get("www-authenticate")!;
+    assert.match(www, /^Bearer /);
+    assert.equal(/resource_metadata="([^"]+)"/.exec(www)![1], origin + "/.well-known/oauth-protected-resource/api/mcp");
+    assert.equal((await rpc("not-a-token", "tools/list")).status, 401);
+  });
+});
