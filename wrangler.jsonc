@@ -1,8 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "openbursar",
-  // src/worker.ts is the Worker entry (owned by the auth/MCP port). Until that lands it is a placeholder that
-  // forwards to the OpenNext worker and exports the cron handler.
+  // src/worker.ts: OAuthProvider (MCP clients) + passkey session gate in front of the OpenNext dashboard; cron sync.
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -10,7 +9,8 @@
   "observability": { "enabled": true },
   // Daily sync. A cron cannot be relied on for "sync now" (the first fire can lag a few minutes).
   "triggers": { "crons": ["17 11 * * *"] },
-  // Bindings declared without ids are auto-provisioned by the Deploy to Cloudflare button / wrangler >= 4.45.
+  // Bindings declared without ids are auto-provisioned on first `wrangler deploy` (wrangler >= 4.45), which is why
+  // `npm run deploy` deploys first and applies D1 migrations after (the app's /setup reports pending migrations).
   "d1_databases": [{ "binding": "DB", "database_name": "openbursar", "migrations_dir": "migrations" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }]
 }
