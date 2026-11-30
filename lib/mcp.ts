@@ -32,7 +32,7 @@ const defaultStart = (days: number) => new Date(Date.now() - days * 86400_000).t
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function buildServer() {
-  const server = new McpServer({ name: "open-ledger", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "openbursar", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 
   server.registerTool("overview", {
     title: "Financial overview",

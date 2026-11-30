@@ -10,7 +10,7 @@ export function GET() {
       resource: `${env.baseUrl}/api/mcp`,
       authorization_servers: [issuer()],
       bearer_methods_supported: ["header"],
-      resource_name: "Open Ledger",
+      resource_name: "OpenBursar",
     },
     { headers: CORS },
   );

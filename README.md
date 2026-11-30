@@ -1,15 +1,15 @@
-# Open Ledger
+# OpenBursar
 
 **Your own finance dashboard and MCP server, deployed to your own Vercel + Supabase.**
 
-Open Ledger connects your bank, credit card and brokerage accounts through [Plaid](https://plaid.com), keeps a full history in your Supabase database, and gives you two ways in:
+OpenBursar connects your bank, credit card and brokerage accounts through [Plaid](https://plaid.com), keeps a full history in your Supabase database, and gives you two ways in:
 
 - **A private dashboard**: net worth over time, transactions, spending, holdings.
 - **A remote MCP server**: let Claude (claude.ai, Claude Code, the API) or any MCP client answer questions like *"how much did we spend on restaurants this quarter vs last?"* or *"what's my allocation drift?"*
 
 Every deployment is **yours alone**. You use your own Plaid keys, your own database and your own login. No one else, including the maintainers, ever sees your data.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A//github.com/zhaodong2013062/financialtracker&project-name=open-ledger&repository-name=open-ledger&env=PLAID_CLIENT_ID,PLAID_SECRET,PLAID_ENV,OWNER_EMAILS,TOKEN_ENC_KEY,CRON_SECRET&envDescription=Plaid%20keys%20from%20dashboard.plaid.com%20%28PLAID_ENV%3A%20sandbox%20or%20production%29.%20OWNER_EMAILS%3A%20who%20may%20sign%20in.%20TOKEN_ENC_KEY%20and%20CRON_SECRET%3A%20run%20%60openssl%20rand%20-hex%2032%60%20for%20each.&envLink=https%3A//github.com/zhaodong2013062/financialtracker/blob/main/docs/setup.md&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%2C%22protocol%22%3A%22storage%22%7D%5D)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A//github.com/zhaodong2013062/financialtracker&project-name=openbursar&repository-name=openbursar&env=PLAID_CLIENT_ID,PLAID_SECRET,PLAID_ENV,OWNER_EMAILS,TOKEN_ENC_KEY,CRON_SECRET&envDescription=Plaid%20keys%20from%20dashboard.plaid.com%20%28PLAID_ENV%3A%20sandbox%20or%20production%29.%20OWNER_EMAILS%3A%20who%20may%20sign%20in.%20TOKEN_ENC_KEY%20and%20CRON_SECRET%3A%20run%20%60openssl%20rand%20-hex%2032%60%20for%20each.&envLink=https%3A//github.com/zhaodong2013062/financialtracker/blob/main/docs/setup.md&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%2C%22protocol%22%3A%22storage%22%7D%5D)
 
 ## What you get
 

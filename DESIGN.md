@@ -1,6 +1,6 @@
-# Open Ledger — self-hosted finance dashboard + MCP server (design)
+# OpenBursar — self-hosted finance dashboard + MCP server (design)
 
-*Working name.* An open-source template anyone can deploy to **their own** Vercel + Supabase + Plaid accounts. Each person ends up with:
+An open-source template anyone can deploy to **their own** Vercel + Supabase + Plaid accounts. Each person ends up with:
 
 1. a private **dashboard website**: net worth, transactions, spending, holdings, and connected accounts
 2. a **remote MCP server** that Claude (claude.ai connectors, Claude Code, the API) and other agents can use, with OAuth

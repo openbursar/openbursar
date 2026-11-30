@@ -7,4 +7,4 @@
 
 ## Cost
 
-Plaid bills per connected item and month for Transactions, and separately for Investments. Check your plan's pricing. Open Ledger uses `/transactions/sync`, webhooks, one cached `/accounts/get` and `/investments/holdings/get` per day, and `/transactions/refresh` only when you or an agent call `refresh` (at most once every 5 minutes). It never calls `/accounts/balance/get`, which is billed per call.
+Plaid bills per connected item and month for Transactions, and separately for Investments. Check your plan's pricing. OpenBursar uses `/transactions/sync`, webhooks, one cached `/accounts/get` and `/investments/holdings/get` per day, and `/transactions/refresh` only when you or an agent call `refresh` (at most once every 5 minutes). It never calls `/accounts/balance/get`, which is billed per call.
