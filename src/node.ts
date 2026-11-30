@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { bindEnv, type Env, type ExecutionContext } from "../lib/db";
 import { buildServer } from "../lib/mcp";
+import { registerPlugins } from "../lib/plugin/registry";
+import { pluginModules } from "../plugins/.registry";
 import { ensureDataDir, loadNodeConfig } from "../lib/runtime/node-config";
 import { migrate } from "../lib/runtime/migrate";
 import { openNodeSqlite } from "../lib/runtime/node-sqlite";
@@ -72,6 +74,7 @@ async function send(res: ServerResponse, r: Response, head: boolean) {
 }
 
 async function main() {
+  registerPlugins(pluginModules);
   const cfg = loadNodeConfig(process.env);
   const { port, dbPath, baseUrl, passphrase } = cfg;
   const origin = baseUrl;

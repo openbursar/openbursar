@@ -4,10 +4,12 @@
 import { build } from "esbuild";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { generatePlugins, reportPluginSizes } from "./gen-plugins.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export async function buildServer({ outfile = path.join(root, "dist/server.mjs"), logLevel = "warning" } = {}) {
+  generatePlugins();
   const result = await build({
     entryPoints: [path.join(root, "src/node.ts")],
     outfile, bundle: true, format: "esm", platform: "node", target: "node22", metafile: true, logLevel,
@@ -24,4 +26,5 @@ export async function buildServer({ outfile = path.join(root, "dist/server.mjs")
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { outfile, bytes } = await buildServer();
   console.log(`${path.relative(root, outfile)}  ${bytes ? (bytes / 1024).toFixed(1) + " KiB" : ""}`);
+  await reportPluginSizes();
 }

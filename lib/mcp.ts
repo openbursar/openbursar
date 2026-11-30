@@ -5,6 +5,7 @@ import { recentRefresh, syncAll } from "./sync";
 import * as q from "./queries";
 import { localDate, prefs } from "./settings";
 import { listSavedQueries, runSavedQuery, type QueryParam } from "./saved-queries";
+import { getPluginRegistry, runPluginTool } from "./plugin/registry";
 
 const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card and brokerage data (via Plaid).
 - Start with \`overview\` for a snapshot; then drill down with the other tools.
@@ -157,6 +158,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
   });
 
   await registerSavedQueries(server);
+  registerPluginTools(server);
   return server;
 }
 
@@ -199,6 +201,30 @@ async function registerSavedQueries(server: McpServer) {
       });
     } catch (e) {
       console.error(`saved query ${q.slug} not registered:`, (e as Error).message);
+    }
+  }
+}
+
+/** Code-plugin tools (plugins/<id>/, lib/plugin/): x_<plugin id>_<name>. They may call third-party APIs, hence openWorldHint. */
+function registerPluginTools(server: McpServer) {
+  for (const p of getPluginRegistry().plugins) {
+    for (const t of p.tools) {
+      try {
+        server.registerTool(t.name, {
+          title: t.title,
+          description: `${t.description} (Plugin ${p.id} ${p.version}.)`,
+          inputSchema: Object.fromEntries(t.params.map((d) => [d.name, paramSchema(d)])),
+          annotations: { readOnlyHint: true, openWorldHint: true },
+        }, async (args: Record<string, unknown>) => {
+          try {
+            return { content: [{ type: "text" as const, text: await runPluginTool(t, args) }] };
+          } catch (e) {
+            return { isError: true, content: [{ type: "text" as const, text: `Plugin tool error: ${(e as Error).message}` }] };
+          }
+        });
+      } catch (e) {
+        console.error(`plugin tool ${t.name} not registered:`, (e as Error).message);
+      }
     }
   }
 }
