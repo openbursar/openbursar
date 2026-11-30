@@ -23,6 +23,7 @@ select s.date, s.account_id, a.name as account, a.type, s.current, s.available,
 from fin.balance_snapshots s join fin.accounts a on a.id = s.account_id;
 
 -- Carry each account's last known balance forward so a missed snapshot doesn't dip the total.
+-- Hidden accounts are excluded everywhere totals are computed.
 create or replace view agent.net_worth_daily as
 with days as (select distinct date from fin.balance_snapshots),
 filled as (
@@ -30,6 +31,7 @@ filled as (
     select s.current from fin.balance_snapshots s
     where s.account_id = a.id and s.date <= d.date order by s.date desc limit 1) as current
   from days d cross join fin.accounts a
+  where not a.hidden
 )
 select date,
        sum(case when type not in ('credit','loan') then coalesce(current,0) else 0 end) as assets,
@@ -53,10 +55,21 @@ select h.date, h.account_id, a.name as account, s.ticker, s.name as security, s.
        h.quantity, h.price, h.value, h.cost_basis
 from fin.holding_snapshots h join fin.securities s on s.id = h.security_id join fin.accounts a on a.id = h.account_id;
 
+-- Per account per day, using the account's latest snapshot on or before that day (carry-forward).
 create or replace view agent.portfolio_value_daily as
-select h.date, h.account_id, a.name as account, sum(h.value) as value, sum(h.cost_basis) as cost_basis
-from fin.holding_snapshots h join fin.accounts a on a.id = h.account_id
-group by h.date, h.account_id, a.name;
+with days as (select distinct date from fin.holding_snapshots),
+accts as (select distinct account_id from fin.holding_snapshots),
+pick as (
+  select d.date, x.account_id,
+         (select max(h.date) from fin.holding_snapshots h where h.account_id = x.account_id and h.date <= d.date) as snap_date
+  from days d cross join accts x
+)
+select p.date, p.account_id, a.name as account, sum(h.value) as value, sum(h.cost_basis) as cost_basis
+from pick p
+join fin.holding_snapshots h on h.account_id = p.account_id and h.date = p.snap_date
+join fin.accounts a on a.id = p.account_id
+where not a.hidden
+group by p.date, p.account_id, a.name;
 
 create or replace view agent.investment_transactions as
 select t.id, t.date, t.type, t.subtype, t.name as description, s.ticker, s.name as security,

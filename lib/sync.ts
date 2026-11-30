@@ -102,7 +102,8 @@ async function syncTransactions(item: Item, accessToken: string) {
             authorized_date = excluded.authorized_date, amount = excluded.amount, currency = excluded.currency,
             name = excluded.name, merchant_name = excluded.merchant_name, category = excluded.category,
             category_detailed = excluded.category_detailed, pending = excluded.pending,
-            payment_channel = excluded.payment_channel, website = excluded.website, updated_at = excluded.updated_at`;
+            payment_channel = excluded.payment_channel, website = excluded.website, logo_url = excluded.logo_url,
+            updated_at = excluded.updated_at`;
       }
       if (removed.length) await tx`delete from fin.transactions where id in ${tx(removed)}`;
       await tx`update fin.items set tx_cursor = ${cursor ?? null} where id = ${item.id}`;
@@ -206,15 +207,48 @@ async function syncRecurring(item: Item, accessToken: string) {
   return rows.length;
 }
 
-/** Sync one item. Each product is attempted independently so one failure doesn't block the rest. */
+/**
+ * Sync one item. Each product is attempted independently so one failure doesn't block the rest.
+ *
+ * Concurrency: a lease (random id + expiry) keeps webhook/cron/refresh from syncing the same item at
+ * once (cursor races). A caller that finds the lease taken records `sync_requested_at`; the holder
+ * re-runs before releasing if a request arrived after it started, so no webhook is ever lost.
+ */
 export async function syncItem(itemId: string, opts: { holdings?: boolean; recurring?: boolean } = {}): Promise<ItemSummary> {
   const sql = db();
-  // Lease so webhook/cron/refresh don't sync the same item concurrently (cursor races).
+  const lease = crypto.randomUUID();
+  const [got] = await sql<{ id: string }[]>`
+    update fin.items set sync_lease = ${lease}, sync_lease_until = now() + interval '5 minutes'
+    where id = ${itemId} and (sync_lease_until is null or sync_lease_until < now())
+    returning id`;
+  if (!got) {
+    await sql`update fin.items set sync_requested_at = now() where id = ${itemId}`;
+    return { item: itemId, institution: null, skipped: "sync in progress; queued a follow-up run", errors: [] };
+  }
+
+  let summary: ItemSummary | undefined;
+  try {
+    for (let pass = 0; pass < 3; pass++) {
+      const [{ started }] = await sql<{ started: Date }[]>`select now() as started`;
+      summary = await syncItemOnce(itemId, opts);
+      const [again] = await sql`
+        update fin.items set sync_requested_at = null, sync_lease_until = now() + interval '5 minutes'
+        where id = ${itemId} and sync_lease = ${lease} and sync_requested_at >= ${started}
+        returning id`;
+      if (!again) break;
+    }
+  } finally {
+    // Release only if the lease is still ours (it may have expired and been taken).
+    await sql`update fin.items set sync_lease = null, sync_lease_until = null where id = ${itemId} and sync_lease = ${lease}`;
+  }
+  return summary!;
+}
+
+async function syncItemOnce(itemId: string, opts: { holdings?: boolean; recurring?: boolean }): Promise<ItemSummary> {
+  const sql = db();
   const [item] = await sql<Item[]>`
-    update fin.items set sync_lock_until = now() + interval '5 minutes'
-    where id = ${itemId} and (sync_lock_until is null or sync_lock_until < now())
-    returning id, plaid_item_id, access_token_enc, tx_cursor, institution_name`;
-  if (!item) return { item: itemId, institution: null, skipped: "sync already in progress", errors: [] };
+    select id, plaid_item_id, access_token_enc, tx_cursor, institution_name from fin.items where id = ${itemId}`;
+  if (!item) return { item: itemId, institution: null, skipped: "connection not found", errors: [] };
 
   const s: ItemSummary = { item: item.id, institution: item.institution_name, errors: [] };
   const token = decrypt(item.access_token_enc);
@@ -232,27 +266,49 @@ export async function syncItem(itemId: string, opts: { holdings?: boolean; recur
     }
   };
 
-  try {
-    s.transactions = await attempt("transactions", () => syncTransactions(item, token));
-    const accounts = await attempt("balances", async () => (await plaid().accountsGet({ access_token: token })).data.accounts);
-    if (accounts) {
-      await upsertAccounts(item.id, accounts);
-      s.balances = await snapshotBalances(accounts);
-    }
-    if (opts.holdings !== false && accounts?.some((a) => a.type === "investment")) {
-      s.holdings = await attempt("holdings", () => syncHoldings(item, token));
-      s.investment_transactions = await attempt("investment_transactions", () => syncInvestmentTransactions(item, token));
-    }
-    if (opts.recurring) s.recurring = await attempt("recurring", () => syncRecurring(item, token));
-
-    await sql`
-      update fin.items set last_synced_at = now(),
-        status = ${loginError ? "login_required" : "ok"}, error = ${s.errors.join("\n") || null}
-      where id = ${item.id}`;
-  } finally {
-    await sql`update fin.items set sync_lock_until = null where id = ${item.id}`;
+  s.transactions = await attempt("transactions", () => syncTransactions(item, token));
+  const accounts = await attempt("balances", async () => (await plaid().accountsGet({ access_token: token })).data.accounts);
+  if (accounts) {
+    await upsertAccounts(item.id, accounts);
+    s.balances = await snapshotBalances(accounts);
   }
+  if (opts.holdings !== false && accounts?.some((a) => a.type === "investment")) {
+    s.holdings = await attempt("holdings", () => syncHoldings(item, token));
+    s.investment_transactions = await attempt("investment_transactions", () => syncInvestmentTransactions(item, token));
+  }
+  if (opts.recurring) s.recurring = await attempt("recurring", () => syncRecurring(item, token));
+
+  await sql`
+    update fin.items set last_synced_at = now(),
+      status = ${loginError ? "login_required" : "ok"}, error = ${s.errors.join("\n") || null}
+    where id = ${item.id}`;
   return s;
+}
+
+/**
+ * Disconnect: revoke the item at Plaid (stops billing), then delete local data unless keepHistory.
+ * With keepHistory the item row is kept (token wiped, status 'disconnected') so history stays queryable.
+ */
+export async function removeConnection(itemId: string, opts: { keepHistory?: boolean } = {}) {
+  const sql = db();
+  const [item] = await sql<{ access_token_enc: string }[]>`select access_token_enc from fin.items where id = ${itemId}`;
+  if (!item) return { removed: false, reason: "not found" };
+  let plaidError: string | null = null;
+  if (item.access_token_enc) {
+    try {
+      await plaid().itemRemove({ access_token: decrypt(item.access_token_enc) });
+    } catch (e) {
+      // Already-removed/invalid items are fine; anything else is reported but we still disconnect locally.
+      const code = plaidErrorCode(e);
+      if (code !== "ITEM_NOT_FOUND" && code !== "INVALID_ACCESS_TOKEN") plaidError = plaidErrorMessage(e);
+    }
+  }
+  if (opts.keepHistory) {
+    await sql`update fin.items set access_token_enc = '', tx_cursor = null, status = 'disconnected', error = null where id = ${itemId}`;
+  } else {
+    await sql`delete from fin.items where id = ${itemId}`;
+  }
+  return { removed: true, plaid_error: plaidError };
 }
 
 /** Sync every item (or one) and log a sync_runs row. */
@@ -260,7 +316,7 @@ export async function syncAll(kind: "cron" | "webhook" | "refresh" | "link", opt
   const sql = db();
   const items = opts.itemId
     ? await sql<{ id: string }[]>`select id from fin.items where id = ${opts.itemId}`
-    : await sql<{ id: string }[]>`select id from fin.items order by created_at`;
+    : await sql<{ id: string }[]>`select id from fin.items where status <> 'disconnected' order by created_at`;
   const [run] = await sql<{ id: number }[]>`
     insert into fin.sync_runs (kind, item_id) values (${kind}, ${opts.itemId ?? null}) returning id`;
   const results: ItemSummary[] = [];

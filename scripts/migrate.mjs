@@ -5,6 +5,12 @@ import path from "node:path";
 import { createHmac } from "node:crypto";
 import postgres from "postgres";
 
+// Preview deployments usually share the production database: never migrate it from a preview build.
+if (process.env.VERCEL_ENV === "preview" && process.env.MIGRATE_ON_PREVIEW !== "1") {
+  console.log("[migrate] Preview build; skipping migrations (set MIGRATE_ON_PREVIEW=1 if previews have their own DB).");
+  process.exit(0);
+}
+
 const url = process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL;
 if (!url) {
   console.log("[migrate] No POSTGRES_URL set; skipping migrations.");

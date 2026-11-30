@@ -152,9 +152,23 @@ export async function netWorthSeries(o: { start_date?: string; end_date?: string
   return { interval, series };
 }
 
-async function netWorthOnOrBefore(date: string): Promise<number | null> {
-  const [row] = await db()`select net_worth from agent.net_worth_daily where date <= ${date} order by date desc limit 1`;
-  return row ? r2(row.net_worth) : null;
+/**
+ * Net-worth change since `date`, counting only accounts that already had a snapshot then,
+ * so linking a new account doesn't look like a gain. Newly added accounts are listed separately.
+ */
+async function netWorthChangeSince(date: string): Promise<{ change: number | null; accounts_added: string[] }> {
+  const [row] = await db()`
+    with base as (
+      select a.name, a.net_worth_contribution as cur,
+             (select fin.signed_balance(a.type, s.current) from fin.balance_snapshots s
+              where s.account_id = a.account_id and s.date <= ${date} order by s.date desc limit 1) as past
+      from agent.accounts a where not a.hidden
+    )
+    select round(sum(cur - past) filter (where past is not null), 2) as change,
+           coalesce(array_agg(name) filter (where past is null), '{}') as added,
+           count(*) filter (where past is not null)::int as known
+    from base`;
+  return { change: row && row.known > 0 ? r2(row.change) : null, accounts_added: (row?.added as string[]) ?? [] };
 }
 
 // ---------- investments ----------
@@ -254,8 +268,8 @@ export async function overview() {
   const [{ accounts, totals }, conns, nw30, nw365, mtd, lmtd, avg3, topCats, upcoming, large, bounds] = await Promise.all([
     listAccounts(),
     connections(),
-    netWorthOnOrBefore(isoDaysAgo(30)),
-    netWorthOnOrBefore(isoDaysAgo(365)),
+    netWorthChangeSince(isoDaysAgo(30)),
+    netWorthChangeSince(isoDaysAgo(365)),
     spendingSummary({ start_date: monthStart, end_date: today, group_by: "month" }),
     spendingSummary({ start_date: lastMonthStart, end_date: sameDayLastMonth, group_by: "month" }),
     sql`select round(avg(spent), 2) as avg_spent from (
@@ -281,10 +295,16 @@ export async function overview() {
     byType[t].count++;
     byType[t].balance = r2(byType[t].balance + Number(a.current_balance ?? 0))!;
   }
-  const nw = totals.net_worth ?? 0;
   return {
     as_of: today,
-    net_worth: { ...totals, change_30d: nw30 == null ? null : r2(nw - nw30), change_365d: nw365 == null ? null : r2(nw - nw365) },
+    net_worth: {
+      ...totals,
+      change_30d: nw30.change,
+      change_365d: nw365.change,
+      // Accounts without history at the comparison date are excluded from the change figures.
+      accounts_added_last_30d: nw30.accounts_added,
+      accounts_added_last_365d: nw365.accounts_added,
+    },
     accounts_by_type: byType,
     spending: {
       month_to_date: mtd.totals.spent ?? 0,

@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { env } from "../env";
-import { isOwner, rememberOwner } from "../auth";
+import { admitOwner } from "../auth";
 
 export async function supabaseServer() {
   const store = await cookies();
@@ -28,8 +28,7 @@ export async function getOwner(): Promise<Owner | null> {
   const { data } = await sb.auth.getUser();
   const u = data.user;
   if (!u?.email) return null;
-  if (!(await isOwner(u.id, u.email))) return null;
-  await rememberOwner(u.id, u.email);
+  if (!(await admitOwner(u))) return null;
   return { id: u.id, email: u.email };
 }
 

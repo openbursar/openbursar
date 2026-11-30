@@ -20,6 +20,7 @@ export async function POST(req: Request) {
   const sql = db();
 
   if (body.item_id) {
+    if (!/^[0-9a-f-]{36}$/i.test(body.item_id)) return Response.json({ error: "invalid item_id" }, { status: 400 });
     await sql`update fin.items set status = 'ok', error = null where id = ${body.item_id}`;
     after(() => syncAll("link", { itemId: body.item_id, recurring: true }));
     return Response.json({ ok: true, item_id: body.item_id });

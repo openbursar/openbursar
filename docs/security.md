@@ -12,6 +12,10 @@
 | Webhooks | Plaid's ES256 JWT is verified, including the body SHA-256 and a 5-minute max age. |
 | Cron | `CRON_SECRET` bearer. |
 
+**Revocation delay.** MCP access tokens are JWTs verified locally against Supabase's JWKS. Revoking a connected app stops its refresh token right away, but an access token it already holds keeps working until it expires (Supabase's access-token lifetime, 1 hour by default). Shorten that lifetime in Supabase if you need faster cut-off.
+
+**Ownership.** An owner is a Supabase user id recorded in `fin.members`. An email in `OWNER_EMAILS` is only used to *admit* a user, and only on a login with a confirmed email. Token email claims are never trusted on their own.
+
 **No money movement.** Only Plaid Transactions and Investments are requested. No payment, transfer or trading APIs are used.
 
 **Prompt injection.** Transaction descriptions are attacker-influenced text (e.g. a merchant name). The MCP tools are read-only, and `refresh` can only trigger a sync, so the worst case is an agent being misled about your data, not data leaving through this server. Be careful about combining this connector with tools that can send data elsewhere.

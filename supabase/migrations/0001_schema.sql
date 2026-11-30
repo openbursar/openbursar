@@ -18,7 +18,9 @@ create table fin.items (
   tx_cursor text,
   status text not null default 'ok',          -- ok | login_required | error
   error text,
-  sync_lock_until timestamptz,
+  sync_lease uuid,                              -- holder of the current sync lease
+  sync_lease_until timestamptz,
+  sync_requested_at timestamptz,                -- a sync was asked for while another was running
   last_synced_at timestamptz,
   created_at timestamptz not null default now()
 );
@@ -118,4 +120,11 @@ do $$ declare t record; begin
     execute format('alter table fin.%I enable row level security', t.tablename);
   end loop;
 end $$;
-revoke all on schema fin, agent from anon, authenticated;
+-- Supabase's API roles get nothing (guarded so this also runs on plain Postgres).
+do $$ declare r text; begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select from pg_roles where rolname = r) then
+      execute format('revoke all on schema fin, agent from %I', r);
+    end if;
+  end loop;
+end $$;
