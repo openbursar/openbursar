@@ -10,6 +10,7 @@ import { initials, mask, money, plainDate, relativeTime } from "@/lib/format";
 import { addDemo, removeConnection, revokeClient, savePrefs, setTheme, signOut, syncConnectionNow, toggleAccountHidden } from "@/app/actions";
 import { ActionButton, CopyField, MoreMenu, PlaidLinkButton, SyncPoller, ThemeSwitch } from "@/components/client";
 import { PlaidKeysForm } from "@/components/setup-forms";
+import { SimplefinConnect } from "@/components/simplefin-connect";
 import { PageHead } from "@/components/ui";
 
 export const metadata = { title: "Settings" };
@@ -62,7 +63,7 @@ export default async function SettingsPage() {
                   <span className="mono-tile">{initials(name)}</span>
                   <span className="acct-main">
                     <span className="acct-name">{name}{c.provider === "demo" ? <span className="badge badge-neutral">Demo</span> : null}</span>
-                    <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {c.provider === "plaid" ? "Plaid" : "Demo data"}</span>
+                    <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {c.provider === "plaid" ? "Plaid" : c.provider === "simplefin" ? "SimpleFIN" : "Demo data"}</span>
                   </span>
                   <span className="sync"><span className={dot} />{label}{c.status === "ok" && !isSyncing ? ` ${relativeTime(c.last_synced_at as Date)}` : ""}</span>
                   {c.status === "needs_reauth" && c.provider === "plaid" ? <PlaidLinkButton connectionId={String(c.id)} label="Reconnect" className="btn btn-secondary btn-sm" /> : null}
@@ -117,6 +118,9 @@ export default async function SettingsPage() {
           <h3 className="label">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
           <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : "Add your Plaid keys to connect real banks."} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">going to Production</a>.</p>
           <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
+          <h3 className="label mt-6">SimpleFIN</h3>
+          <p className="help mb-2">A no-approval alternative to Plaid: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days, and it can&rsquo;t track holdings.</p>
+          <SimplefinConnect />
           <h3 className="label mt-6">Demo data</h3>
           <p className="help">{hasDemo ? "Demo data is connected. Remove it from Accounts above when you're ready." : "A fictional household with 13 months of history, for trying things out."}</p>
           {!hasDemo ? <div className="mt-2"><ActionButton action={addDemo}>Load demo data</ActionButton></div> : null}
