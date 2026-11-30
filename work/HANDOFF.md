@@ -13,8 +13,7 @@ Start here. Then read `docs/extensibility.md` (the plan), `work/cloudflare.md` (
   (06cf8dbb-7030-44e2-9e34-18969be60229), KV for OAuth, daily cron 11:17 UTC. Secret: `OWNER_PASSPHRASE` (owner has it).
   Owner has claimed it with a passkey, connected banks via Plaid Production (Trial plan: 10 lifetime Items), and connected
   claude.ai to `/api/mcp`.
-- **Leftover spike resources** on the same Cloudflare account (safe to delete): worker `openbursar-spike`, D1
-  `openbursar-spike`, KV `openbursar-spike-oauth`. The spike DB once blew the account-wide D1 free read limit.
+- Spike resources (`openbursar-spike` worker, D1, KV) were deleted on 2026-11-30.
 
 ## Stack (cloudflare branch)
 Hono + `hono/jsx` server rendering with small `hono/jsx/dom` islands (no Next.js; Worker bundle ~466 KiB gzip of 3 MiB
