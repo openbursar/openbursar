@@ -79,6 +79,14 @@ export function validateSelect(input: string): string {
   const words = toks.map((t) => (t.t === "word" ? t.v.toLowerCase() : null));
   if (words[0] !== "select" && words[0] !== "with" && words[0] !== "values") throw new SqlRejected("Only SELECT (or WITH ... SELECT) is allowed.");
 
+  // Balanced parentheses, so the row-limit wrapper "select * from (<q>) limit N" cannot be closed early.
+  let bal = 0;
+  for (const t of toks) {
+    if (t.t === "punct" && t.v === "(") bal++;
+    if (t.t === "punct" && t.v === ")" && --bal < 0) throw new SqlRejected("Unbalanced parentheses.");
+  }
+  if (bal !== 0) throw new SqlRejected("Unbalanced parentheses.");
+
   // Walk WITH lists: find the first top-level statement verb after the CTEs.
   if (words[0] === "with") {
     let depth = 0, verb: string | null = null;
