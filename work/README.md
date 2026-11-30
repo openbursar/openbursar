@@ -11,7 +11,7 @@ Each workstream file has: goal, status, branch, checklist, decisions, open quest
 | 4 | Tests + CI | [tests-ci.md](tests-ci.md) | subagent | `work/tests-ci` | **merged** |
 | 7 | SnapTrade provider (investments, free personal tier) | [snaptrade.md](snaptrade.md) | subagent | `work/snaptrade` | done, ready for review |
 | 8 | SimpleFIN holdings + setup reorder (SimpleFIN+SnapTrade default) | [simplefin-holdings.md](simplefin-holdings.md) | subagent | `work/simplefin-holdings` | **merged** |
-| 9 | **Cloudflare port** (spike first) | [cloudflare.md](cloudflare.md) | subagent + main | `work/cf-spike` | spike in progress |
+| 9 | **Cloudflare port** (spike first) | [cloudflare.md](cloudflare.md) | subagent + main | `work/cf-spike` → `cloudflare` | spike **merged**; port in progress: `work/cf-foundation`, `work/cf-auth` |
 | 5 | Agent annotations scope | [annotations.md](annotations.md) | main session | — | ready to start |
 | 6 | First real deploy + verification | [deploy-verification.md](deploy-verification.md) | Don + main session | — | Supabase project `openbursar` created; waiting on repo transfer, `release` branch OK, Supabase↔Vercel link |
 
