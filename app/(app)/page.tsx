@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { initials, longDate, mask, money, moneyWhole, percent, plainDate, toneOf } from "@/lib/format";
 import { refreshAll } from "@/app/actions";
 import { SetupChecklist } from "@/components/setup";
+import { DashboardQueries } from "@/components/dashboard-queries";
 import { LineChart } from "@/components/line-chart";
 import { PlaidLinkButton, RefreshButton, SyncPoller } from "@/components/client";
 import { Banner, Card, CardLink, CategoryChip, Delta, PageHead, StatTile } from "@/components/ui";
@@ -181,6 +182,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           </Card>
         </div>
       </div>
+      <DashboardQueries currency={cur} />
     </>
   );
 }
