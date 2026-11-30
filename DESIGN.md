@@ -37,9 +37,9 @@ A single-user, read-only service that syncs your accounts from Plaid into Supaba
 
 You are the only user, so auth only needs to answer one question: is this caller your agent? Every path ends in one `verifyToken()` check.
 
-**Phase 1: static bearer token (start here).** Generate a long random `MCP_TOKEN` and have the agent send `Authorization: Bearer <token>`. This works with Claude Code (`claude mcp add --transport http ... --header`), the Agent SDK, and the Messages API MCP connector (`authorization_token`). It takes about 10 lines of code.
+**Static bearer token** (kept for Claude Code / API use and local testing). Generate a long random `MCP_TOKEN` and have the agent send `Authorization: Bearer <token>`. This works with Claude Code (`claude mcp add --transport http ... --header`), the Agent SDK, and the Messages API MCP connector (`authorization_token`). It takes about 10 lines of code.
 
-**Phase 2: minimal OAuth 2.1, only if the client requires it.** claude.ai custom connectors and some hosted agents only connect through OAuth with Dynamic Client Registration. In that case, add a tiny single-user authorization server to the same app:
+**Minimal OAuth 2.1 (required, v1).** The agent connects through a claude.ai custom connector, which uses OAuth with Dynamic Client Registration. The app includes a tiny single-user authorization server:
 
 - `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` metadata (`mcp-handler` provides helpers for both)
 - `POST /oauth/register`: DCR that accepts any client but only allows redirect URIs on an allowlist (e.g. `https://claude.ai/api/mcp/auth_callback`)
@@ -82,11 +82,12 @@ Each tool is read-only, takes small typed inputs (zod), and returns compact JSON
 | `get_portfolio_history` | Portfolio value series by account or total, built from holding snapshots |
 | `get_investment_activity` | Buys, sells, dividends and fees over a range |
 | `find_recurring` | Detected subscriptions and bills (Plaid `/transactions/recurring/get`, cached daily) |
+| `refresh` | Force a sync now: transactions for all items (or one), plus fresh balances and holdings. Rate-limited (one run per 5 min) and returns what changed |
 | `query_sql` | Escape hatch: one `SELECT` against the `v_*` views, run as a read-only Postgres role with a 5s `statement_timeout` and a 500-row cap |
 
 The server also sends a short `instructions` string at MCP initialize. It covers the sign convention, the date of the earliest snapshot, and when to prefer `query_sql`.
 
-An optional `refresh` tool could start a sync on demand. Leave it out at first: webhooks already keep data fresh, and leaving it out keeps the agent from ever causing Plaid API calls.
+`refresh` is the only tool that calls Plaid. It calls `/transactions/refresh` and then syncs; a 5-minute cooldown keeps an eager agent from running up Plaid usage.
 
 ## Project layout
 
@@ -113,10 +114,9 @@ vercel.json                  cron schedule
 2. Plaid Link flow and token exchange; test it in Sandbox
 3. Sync: transactions cursor sync, then the daily snapshot cron, then the webhook
 4. MCP endpoint with bearer auth and the tools; test with MCP Inspector, then Claude Code
-5. Phase 2 OAuth, only if your agent's client needs it
+5. OAuth server, then add the connector in claude.ai
 6. Switch Plaid to Production. This requires Plaid's production approval, and some institutions, such as Chase and Schwab, need extra OAuth registration on Plaid's side.
 
 ## Open questions
 
-- Which client hosts your agent? It decides whether phase 2 OAuth is needed. claude.ai connectors need OAuth; Claude Code and the API can use the bearer token.
 - Do you want history before your start date? Plaid returns up to 24 months of transactions on the first sync, but holdings history only starts when you do. Older holdings history would need brokerage CSV imports.
