@@ -106,6 +106,28 @@
         "type": ""
       }
     ],
+    "agent_data": [
+      {
+        "name": "namespace",
+        "type": "TEXT"
+      },
+      {
+        "name": "key",
+        "type": "TEXT"
+      },
+      {
+        "name": "value",
+        "type": "TEXT"
+      },
+      {
+        "name": "number",
+        "type": ""
+      },
+      {
+        "name": "updated_at",
+        "type": "TEXT"
+      }
+    ],
     "agent_holding_history": [
       {
         "name": "date",
