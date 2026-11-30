@@ -38,7 +38,7 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN to your Cloudflare Tunnel token}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}  # required with --profile cloudflared; cloudflared exits if empty
     depends_on:
       openbursar:
         condition: service_healthy
