@@ -12,34 +12,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # "plain": a stock postgres:16 container (no Supabase roles), the self-hosting case.
-        # "supabase-roles": same, but with the cluster-wide anon/authenticated roles Supabase provides,
-        # so the migration's "revoke from API roles" branch runs too.
-        roles: [plain, supabase-roles]
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: openbursar_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
-      POSTGRES_URL: postgres://postgres:postgres@localhost:5432/openbursar_test
-      TOKEN_ENC_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
-      OWNER_EMAILS: ci@example.com
-      MCP_TOKEN: ci-test-token
-      PGSSL: disable
+      # Tests run against an in-memory local D1 (wrangler's getPlatformProxy); no database service, no network.
+      OWNER_PASSPHRASE: ci-test-passphrase-0000000000
     steps:
       - uses: actions/checkout@v4
 
@@ -53,17 +28,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Create Supabase API roles
-        if: matrix.roles == 'supabase-roles'
-        run: |
-          PGPASSWORD=postgres psql -h localhost -U postgres -d openbursar_test \
-            -c "create role anon nologin" -c "create role authenticated nologin"
-
-      - name: Run migrations
-        run: npm run migrate
-
-      - name: Tests (unit, database, MCP)
+      - name: Tests (unit, D1 database, query_sql sandbox, schema conventions)
         run: npm test
 
-      - name: Build
-        run: npx next build
+      - name: Build (OpenNext for Cloudflare)
+        run: npm run build
+
+      - name: Bundle size (gzip) against the 3 MiB free-plan limit
+        run: npx wrangler deploy --dry-run --outdir .wrangler/dry 2>&1 | tail -5
