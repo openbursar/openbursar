@@ -1,12 +1,13 @@
 import { env } from "../env";
 import { getSecret, localDate, prefs } from "../settings";
+import { csvProvider } from "./csv";
 import { demoProvider } from "./demo";
 import { plaidProvider } from "./plaid";
 import { simplefinProvider } from "./simplefin";
 import { ProviderError, type Ctx, type Provider, type SyncReason } from "./types";
 
 // Register providers here. Extensions will be able to add to this list (see DESIGN.md).
-export const PROVIDERS: Provider<any>[] = [plaidProvider, simplefinProvider, demoProvider]; // eslint-disable-line @typescript-eslint/no-explicit-any
+export const PROVIDERS: Provider<any>[] = [plaidProvider, simplefinProvider, csvProvider, demoProvider]; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export function getProvider(id: string): Provider<unknown> {
   const p = PROVIDERS.find((x) => x.id === id);
