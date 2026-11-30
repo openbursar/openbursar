@@ -1,14 +1,14 @@
-// Saved queries (extension tier 1): named, parameterized, read-only SQL over agent.* that serves as an
-// MCP tool (q_<slug>) and a dashboard card. Execution goes only through the agent_reader sandbox in
-// lib/db.ts; parameters are bound as $1..$n, never interpolated.
-import { db, readonlyQuery, type BindParam, type Row } from "./db";
+// Saved queries (extension tier 1): named, parameterized, read-only SQL over agent_* that serves as an
+// MCP tool (q_<slug>) and a dashboard card. Execution goes only through the validator in lib/sql-sandbox.ts
+// (via readonlyQuery in lib/db.ts); parameters are written $1..$n and bound as real parameters, never interpolated.
+import { all, exec, first, json, readonlyQuery, sql, type BindParam, type Row } from "./db";
 import { localDate, prefs } from "./settings";
 
 export type ParamType = "text" | "number" | "date";
 export type QueryParam = { name: string; type: ParamType; required: boolean; default: string | number | null; description?: string };
 export type SavedQuery = {
   id: string; slug: string; title: string; description: string; sql: string; params: QueryParam[];
-  expose_as_tool: boolean; show_on_dashboard: boolean; created_at: Date;
+  expose_as_tool: boolean; show_on_dashboard: boolean; created_at: string;
 };
 export type QueryInput = Pick<SavedQuery, "slug" | "title" | "description" | "sql" | "params" | "expose_as_tool" | "show_on_dashboard">;
 
@@ -19,12 +19,37 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 const validDate = (s: string) => ISO.test(s) && !Number.isNaN(Date.parse(s + "T00:00:00Z")) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
 
+type SavedQueryRow = Omit<SavedQuery, "params" | "expose_as_tool" | "show_on_dashboard"> & { params: string; expose_as_tool: number; show_on_dashboard: number };
+const fromRow = (r: SavedQueryRow): SavedQuery => ({
+  ...r, params: JSON.parse(r.params) as QueryParam[], expose_as_tool: !!r.expose_as_tool, show_on_dashboard: !!r.show_on_dashboard,
+});
+
 export async function listSavedQueries(): Promise<SavedQuery[]> {
-  return (await db()`select * from fin.saved_queries order by created_at, slug`) as unknown as SavedQuery[];
+  return (await all<SavedQueryRow>(sql`select * from fin_saved_queries order by created_at, slug`)).map(fromRow);
 }
 export async function getSavedQuery(id: string): Promise<SavedQuery | undefined> {
-  const [r] = await db()`select * from fin.saved_queries where id = ${id}`;
-  return r as unknown as SavedQuery | undefined;
+  const r = await first<SavedQueryRow>(sql`select * from fin_saved_queries where id = ${id}`);
+  return r ? fromRow(r) : undefined;
+}
+
+/** Insert or update (by id) a validated query definition. Throws a readable message on a duplicate slug. */
+export async function saveQuery(id: string | null, q: QueryInput): Promise<string> {
+  const rid = id ?? crypto.randomUUID();
+  try {
+    await exec(sql`
+      insert into fin_saved_queries (id, slug, title, description, sql, params, expose_as_tool, show_on_dashboard)
+      values (${rid}, ${q.slug}, ${q.title}, ${q.description}, ${q.sql}, ${json(q.params)}, ${q.expose_as_tool}, ${q.show_on_dashboard})
+      on conflict (id) do update set slug = excluded.slug, title = excluded.title, description = excluded.description,
+        sql = excluded.sql, params = excluded.params, expose_as_tool = excluded.expose_as_tool, show_on_dashboard = excluded.show_on_dashboard`);
+  } catch (e) {
+    if (/UNIQUE/i.test((e as Error).message)) throw new Error(`A query with the slug "${q.slug}" already exists.`);
+    throw e;
+  }
+  return rid;
+}
+
+export async function deleteSavedQuery(id: string) {
+  await exec(sql`delete from fin_saved_queries where id = ${id}`);
 }
 
 /** Date defaults: an ISO date or a relative token resolved in the household timezone. */

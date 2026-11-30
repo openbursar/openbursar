@@ -280,3 +280,11 @@ Written early so the auth + MCP port can code against it. Source of truth is the
 - `runScheduledSync(env, ctx)`: call from `scheduled()`. Fans out one connection per invocation (self-fetch `POST /api/cron/connection?id=` with `Authorization: Bearer <deriveKey("cron") hex>`; falls back to inline when the origin is unknown). **The Worker entry's session gate must let `/api/cron/*` and `/api/webhooks/*` through** (both authenticate themselves).
 - Background work uses `runInBackground(promise)` (`lib/background.ts`): `ctx.waitUntil` under Workers.
 - Do not edit `lib/queries.ts` signatures; MCP tool bodies call them. `lib/mcp.ts` only needed a 5-line patch for the `refresh` cooldown and imports (see commit log).
+
+## Deploy (Workers Builds)
+
+Production deploys from Cloudflare Workers Builds (GitHub), not from a dev container.
+- Worker `openbursar`; D1 `openbursar` (binding `DB`, `migrations_dir: migrations`); KV `openbursar-oauth` (binding `OAUTH_KV`). Required secret: `OWNER_PASSPHRASE`.
+- Build command: `npm run build` (= `opennextjs-cloudflare build`, produces `.open-next/`).
+- Deploy command: `npm run deploy` (= `wrangler d1 migrations apply DB --remote && wrangler deploy`). `npm run deploy:local-build` builds first, for a normal machine.
+- `wrangler.jsonc` declares `DB` and `OAUTH_KV` without ids. Wrangler 4.45+ auto-provisions bindings during `wrangler deploy`, but `d1 migrations apply` runs BEFORE the deploy, so on the very first build the database may not exist yet. Unverified. Safe path: pre-create D1 `openbursar` and KV `openbursar-oauth` once (API or dashboard); if migrations still cannot resolve the DB, add its `database_id` to `wrangler.jsonc`.
