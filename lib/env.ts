@@ -11,3 +11,9 @@ export function envVar(name: string): string | undefined {
 export function missingEnv(): string[] {
   return ["OWNER_PASSPHRASE"].filter((k) => !envVar(k));
 }
+
+/** Compatibility accessors used by older call sites. */
+export const env = {
+  get baseUrl() { return (envVar("BASE_URL") ?? "").replace(/\/$/, ""); },
+  get mcpToken() { return envVar("MCP_TOKEN"); },
+};

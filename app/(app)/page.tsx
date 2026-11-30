@@ -22,7 +22,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const conns = await q.connections();
   const active = conns.filter((c) => c.status !== "disconnected");
-  const owner = await getOwner();
 
   if (!active.length) {
     return (

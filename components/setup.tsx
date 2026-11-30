@@ -1,7 +1,8 @@
 // First-run checklist (ui-design §5.8): one expanded step, one primary action, checks computed on the server.
 import Link from "next/link";
-import { baseUrl } from "@/lib/settings";
-import { dataChecks, infraChecks, ownerCount } from "@/lib/setup";
+import { dataChecks, infraChecks } from "@/lib/setup";
+import { listPasskeys } from "@/lib/auth/store";
+import { authEnv, requestOrigin } from "@/lib/owner";
 import { relativeTime } from "@/lib/format";
 import { addDemo, addSandboxBank } from "@/app/actions";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller } from "./client";
@@ -14,16 +15,16 @@ type Step = { key: string; title: string; required: boolean; done: boolean; fail
 
 export async function SetupChecklist({ signedIn }: { signedIn: boolean }) {
   const infra = await infraChecks();
-  const owners = await ownerCount();
+  const passkeys = signedIn ? await listPasskeys(authEnv().DB).catch(() => []) : [];
   const data = signedIn ? await dataChecks() : null;
-  const site = await baseUrl();
+  const site = await requestOrigin();
   const steps: Step[] = [];
 
   steps.push({
     key: "env", title: "Secret (OWNER_PASSPHRASE)", required: true, done: infra.env.ok, failed: !infra.env.ok,
     detail: <>
       <div className="errbox">{infra.env.detail}</div>
-      <p>OWNER_PASSPHRASE is the one deploy-time secret: you type it once to claim this instance, and it derives the key that encrypts your provider credentials.</p>
+      <p>Add the missing values in Cloudflare: Workers &amp; Pages → your Worker → Settings → Variables and Secrets. <code>OWNER_PASSPHRASE</code> is the secret you chose at deploy time; it is also your setup code. Then redeploy.</p>
     </>,
   });
   steps.push({
@@ -36,10 +37,12 @@ export async function SetupChecklist({ signedIn }: { signedIn: boolean }) {
     detail: <div className="errbox">{infra.encryption.detail}</div>,
   });
   steps.push({
-    key: "signin", title: "Claim this instance (passkey)", required: true, done: signedIn || owners > 0,
+    key: "signin", title: "Sign in as the owner", required: true, done: signedIn,
+    aside: signedIn ? `${passkeys.length} ${passkeys.length === 1 ? "passkey" : "passkeys"}` : undefined,
     detail: <>
-      <p>Open the login page, enter your OWNER_PASSPHRASE as the setup code and create a passkey on this device. Choose your final address first: passkeys are tied to it.</p>
-      <div className="row"><Link className="btn btn-primary" href="/login?next=/setup">Claim with a passkey</Link></div>
+      <p>Enter your setup code and create a passkey. Face ID, Touch ID, Windows Hello or your password manager then signs you in.</p>
+      <div className="row"><Link className="btn btn-primary" href="/login?next=/setup">Set up your passkey</Link></div>
+      <p className="help">Passkeys are tied to this address (<b>{new URL(site).host}</b>). Decide on your final domain first, because changing it later means creating new passkeys and reconnecting AI apps.</p>
     </>,
   });
 
@@ -93,7 +96,7 @@ export async function SetupChecklist({ signedIn }: { signedIn: boolean }) {
       key: "ai", title: "Connect Claude (or another AI)", required: false, done: !!data.mcp,
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
-        <p>Add this URL as a custom connector in claude.ai (Settings → Connectors) or Claude Code, then approve with your passkey:</p>
+        <p>Add this URL as a custom connector in claude.ai (Settings → Connectors → Add custom connector) or in Claude Code. You&rsquo;ll be asked to approve with your passkey.</p>
         <CopyField value={`${site}/api/mcp`} />
         <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <Link className="card-link" href="/settings#ai">More options</Link></p>
       </>,
