@@ -2,6 +2,9 @@
 
 Site: https://openbursar.zhaodongz2013062-5fc.workers.dev — deploys automatically from branch `cloudflare` via Workers Builds.
 
+> **Blocker until 00:00 UTC (or until you upgrade):** the site shows "The database isn't ready". The account hit D1's free-tier limit of 5M rows read per day (account-wide). The `openbursar-spike` benchmark database used 32M reads at 10:00 UTC; your real database used 51. Fix: upgrade to **Workers Paid ($5/mo)**, which lifts the cap right away (25B reads/month included), or wait for the midnight-UTC reset. Nothing is lost: the Worker deployed fine, and migrations were already applied.
+> Lesson for the product: a few heavy queries can blow through the free tier, so audit the agent views' row-read cost before launch.
+
 ## What's live
 - Passkey owner login (claim page at `/login`), Setup checklist, dashboard, MCP at `/api/mcp` with OAuth (DCR + PKCE).
 - D1 schema migrated; daily sync cron at 11:17 UTC.
