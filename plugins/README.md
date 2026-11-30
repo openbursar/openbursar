@@ -2,8 +2,8 @@
 
 A plugin is a folder you copy into `plugins/` in your copy of OpenBursar. Today a plugin can add **MCP tools**:
 read-only tools your AI assistant can call, that run your code (compute something, call a third-party API) and
-return JSON. Provider plugins (new bank or data connections) and event handlers use the same folder and the same
-`Plugin` object; the fields for them are accepted today and wired up in later releases.
+return JSON. Provider plugins (new bank or data connections) use the same folder and the same `Plugin` object (see
+"Providers" below); event handlers are accepted today and wired up in a later release.
 
 > **Install a plugin only if you would run its code with your bank login.** A plugin runs inside the app, with
 > access to the database and to the keys that encrypt your bank credentials, and it can call any URL. The `ctx`
@@ -34,7 +34,7 @@ export default {
   apiVersion: 1,         // must equal the app's PLUGIN_API (1)
   fields: [...],         // optional: settings and keys (see Config)
   tools: [...],          // optional: MCP tools (see Tools)
-  // providers: [...]    // reserved: provider plugins (a later release)
+  providers: [...],      // optional: data connections (see Providers)
   // on: { ... }         // reserved: event handlers (a later release)
 };
 ```
@@ -99,6 +99,36 @@ secret field cannot be multiline.
 the Settings page that edits them comes with the data-driven connect UI; until then use the environment variables
 (`OB_PLUGIN_<ID>_<KEY>`). If a required value is missing, throw a clear error from `run` (for example
 `throw new Error("Set OB_PLUGIN_COFFEE_API_KEY")`): the assistant relays the message.
+
+### Providers
+
+A plugin can add a data connection (a bank, a valuation API, ...). It appears under Settings > Data sources with a
+connect form generated from `fields`, syncs with every other connection (cron, "Sync now", MCP `refresh`) and
+shows its errors on the connection.
+
+```js
+providers: [{
+  id: "fakebank",            // must not equal a built-in (plaid, simplefin, csv, demo, snaptrade) or another plugin's provider
+  name: "Fake Bank", description: "Shown under the name on Settings.",
+  capabilities: { transactions: true, holdings: false, webhooks: false },
+  connect: { kind: "token" },                    // "token" (needs fields) or "redirect" (needs begin())
+  fields: [{ key: "access_token", label: "Access token", secret: true, required: true }],
+  async complete(ctx, values) { /* values = the form, trimmed; return { externalId, institution, secret } */ },
+  async sync(ctx, conn) { /* conn.secret = what complete() returned as `secret`; return a SyncBatch */ },
+  async disconnect(ctx, conn) {},                // optional
+}]
+```
+
+- Every method gets `ctx` = the plugin `ctx` below (data, query, log; `ctx.config` = the plugin-level `fields`) plus
+  `ctx.today`, `ctx.baseUrl` and, in sync, `ctx.reason` (`connect`, `cron`, `refresh`, ...).
+- Persist what sync needs in `complete()`'s `secret` string (core encrypts it; JSON is fine). The `fields` values of
+  the form are not stored otherwise.
+- `sync` returns `{ accounts: [{ externalId, name, type, subtype, currency, current, ... }], transactions?, cursor }`
+  (the `SyncBatch` in `lib/providers/types.ts`). The balance of each returned account is written to the history
+  for `ctx.today`. Accounts you leave out are kept, not deleted.
+- Throw an `Error` to report a problem; the message is shown. Add `needsReauth: true` (and optionally `code`, `hint`)
+  to the thrown error to mark the connection as needing re-authentication.
+- See `examples/plugins/fakebank/index.js` (a complete one) and `examples/plugins/rentcast/`.
 
 ## Examples
 

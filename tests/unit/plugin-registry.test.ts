@@ -81,8 +81,10 @@ describe("plugin load checks", () => {
     const r = loadPlugins([mod("p", ok({ fields: [{ key: "api_key", label: "API key", secret: true, required: true, help: "h" }] }))]);
     assert.deepEqual(r.plugins[0].fields, [{ key: "api_key", label: "API key", secret: true, required: true, help: "h" }]);
   });
-  test("providers and on are accepted and kept for later milestones", () => {
-    const r = loadPlugins([mod("p", ok({ providers: [{ id: "x" }], on: { "sync.completed": async () => {} } }))]);
+  test("providers are validated and kept; on is accepted for a later milestone", () => {
+    const prov = { id: "x", name: "X", description: "d", capabilities: { transactions: false, holdings: false, webhooks: false }, connect: { kind: "token" }, fields: [{ key: "k", label: "K" }], complete: async () => ({ externalId: "x" }), sync: async () => ({ accounts: [], cursor: null }) };
+    assert.match(errorsOf(mod("p", ok({ providers: [{ id: "x" }] })))[0], /providers\[0\]/);
+    const r = loadPlugins([mod("p", ok({ providers: [prov], on: { "sync.completed": async () => {} } }))]);
     assert.equal(r.plugins.length, 1);
     assert.equal((r.plugins[0].plugin.providers ?? []).length, 1);
     assert.match(errorsOf(mod("p", ok({ providers: "nope" })))[0], /providers must be a list/);

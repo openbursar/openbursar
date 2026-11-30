@@ -70,7 +70,7 @@ export interface Plugin {
   apiVersion: 1;
   fields?: ConfigField[];
   tools?: PluginTool[];
-  /** Registered by the provider milestone (F1c); accepted and kept by the loader today. */
+  /** Provider plugins: appear in PROVIDERS (setup, Settings, sync). `connect.kind` is "token" (with `fields`) or "redirect". complete/sync/begin/disconnect/webhook receive `Ctx` merged with `PluginCtx` (ctx.data, ctx.config = plugin fields, ctx.query, ctx.log). Ids must not equal a built-in provider id. */
   providers?: Provider[];
   /** Event handlers (F3); accepted and kept by the loader today. */
   on?: Record<string, (event: unknown, ctx: PluginCtx) => Promise<void>>;
