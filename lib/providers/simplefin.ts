@@ -15,7 +15,7 @@
 //    in windows of at most 44 days. Without `start-date` the server returns only yesterday onward.
 //  - Pending transactions are excluded unless `pending=1`; their `posted` may be 0.
 import { sha256hex } from "../crypto";
-import { ProviderError, type AccountIn, type Provider, type SyncBatch, type TxIn } from "./types";
+import { ProviderError, type AccountIn, type HoldingIn, type Provider, type SecurityIn, type SyncBatch, type TxIn } from "./types";
 
 type Cursor = { lastStart?: number; pending?: { id: string; date: string }[] } | null;
 
@@ -29,9 +29,14 @@ type SfTx = {
   id: string; posted: number; amount: string | number; description: string;
   transacted_at?: number; pending?: boolean; payee?: string; memo?: string; extra?: Record<string, unknown>;
 };
-type SfAccount = {
+/** Undocumented in the protocol spec; field names seen on the public demo and in third-party code (work/simplefin-holdings.md). */
+export type SfHolding = {
+  id?: string; created?: number; currency?: string; description?: string; symbol?: string;
+  shares?: string | number; market_value?: string | number; cost_basis?: string | number; purchase_price?: string | number;
+};
+export type SfAccount = {
   id: string; name: string; currency?: string; balance: string | number; "available-balance"?: string | number | null;
-  "balance-date"?: number; transactions?: SfTx[]; holdings?: unknown[]; org?: { name?: string; domain?: string }; conn_id?: string;
+  "balance-date"?: number; transactions?: SfTx[]; holdings?: SfHolding[]; org?: { name?: string; domain?: string }; conn_id?: string;
 };
 type SfSet = {
   errors?: unknown[]; errlist?: { code?: string; msg?: string; conn_id?: string; account_id?: string }[];
@@ -165,6 +170,47 @@ function accountIn(a: SfAccount): AccountIn {
   };
 }
 
+/** Stable security id: SYMBOL:CUR, or (no symbol) a hash of the description. Never the per-lot holding id. */
+function securityKey(h: SfHolding, accountCurrency: string | null): { key: string; ticker: string | null; currency: string | null } | null {
+  const ticker = clean(h.symbol).toUpperCase() || null;
+  const currency = cur(h.currency) ?? accountCurrency;
+  const desc = clean(h.description);
+  if (ticker) return { key: `${ticker}:${currency ?? ""}`, ticker, currency };
+  if (!desc) return null;
+  return { key: `desc:${sha256hex(`${desc.toLowerCase()}|${currency ?? ""}`).slice(0, 24)}`, ticker: null, currency };
+}
+
+/**
+ * Map the `holdings` array some brokerages return. Returns undefined when no account has any (behavior unchanged).
+ * Several lots of one security in one account are summed. cost_basis and market_value are totals for the position.
+ */
+export function mapHoldings(accounts: SfAccount[]): { securities: SecurityIn[]; holdings: HoldingIn[] } | undefined {
+  if (!accounts.some((a) => a.holdings?.length)) return undefined;
+  const securities = new Map<string, SecurityIn>();
+  const positions = new Map<string, HoldingIn>();
+  for (const a of accounts) {
+    const acctCur = cur(a.currency);
+    for (const h of a.holdings ?? []) {
+      const k = securityKey(h, acctCur);
+      if (!k) continue;
+      const shares = num(h.shares), value = num(h.market_value), basis = num(h.cost_basis);
+      if (shares === null && value === null) continue;
+      const name = clean(h.description) || k.ticker;
+      const prev = securities.get(k.key);
+      securities.set(k.key, { externalId: k.key, ticker: k.ticker, name: prev?.name ?? name, type: null, currency: k.currency });
+      const pk = `${a.id}|${k.key}`;
+      const p = positions.get(pk);
+      const add = (x: number | null | undefined, y: number | null) => (x == null && y === null ? null : (x ?? 0) + (y ?? 0));
+      const q = add(p?.quantity, shares), v = add(p?.value, value);
+      positions.set(pk, {
+        accountExternalId: String(a.id), securityExternalId: k.key, quantity: q, value: v,
+        price: q && v !== null ? v / q : null, costBasis: add(p?.costBasis, basis), currency: k.currency,
+      });
+    }
+  }
+  return { securities: [...securities.values()], holdings: [...positions.values()] };
+}
+
 function txIn(accountId: string, currency: string | null, t: SfTx, today: string): TxIn | null {
   const amount = num(t.amount);
   if (amount === null) return null;
@@ -215,8 +261,8 @@ function windows(start: number, now: number): { from: number; to?: number }[] {
 export const simplefinProvider: Provider<Record<string, never>> = {
   id: "simplefin",
   name: "SimpleFIN",
-  description: "Bank, card and brokerage balances and transactions through the SimpleFIN Bridge ($15/year). No app approval needed.",
-  capabilities: { transactions: true, holdings: false, webhooks: false, historyDays: 90 },
+  description: "Bank, card and brokerage balances and transactions (plus holdings for some brokerages) through the SimpleFIN Bridge ($15/year). No app approval needed.",
+  capabilities: { transactions: true, holdings: true, webhooks: false, historyDays: 90 },
   connect: { kind: "token" },
 
   async complete(_ctx, payload) {
@@ -305,9 +351,11 @@ export const simplefinProvider: Provider<Record<string, never>> = {
     const stillPending = upsert.filter((t) => t.pending).map((t) => ({ id: t.externalId, date: t.date }));
     const carried = warnings.length || reauth ? (cursor?.pending ?? []).filter((p) => !seen.has(p.id)) : [];
 
+    const inv = mapHoldings([...accounts.values()]);
     const batch: SyncBatch = {
       accounts: accountIns,
       transactions: { upsert, removeExternalIds },
+      ...(inv ?? {}),
       cursor: { lastStart: now, pending: [...stillPending, ...carried] } satisfies Cursor,
       status: reauth ? "needs_reauth" : "ok",
       warnings,
