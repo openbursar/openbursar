@@ -6,9 +6,9 @@ Your MCP endpoint is `https://<your-app>/api/mcp`. It uses the Streamable HTTP t
 
 1. Go to **Settings → Connectors → Add custom connector**.
 2. Name it, e.g. "My finances", and paste the URL.
-3. Click **Connect**. You'll be sent to your OpenBursar consent page. Sign in if needed, then click **Allow**.
+3. Click **Connect**. You'll be sent to your OpenBursar consent page (check that it says it will return to **claude.ai**). Sign in if needed, then click **Allow**.
 
-You can revoke access any time under **Settings → Connected apps** in OpenBursar.
+You can revoke access any time under **Settings → AI access** in OpenBursar.
 
 ## Claude Code
 

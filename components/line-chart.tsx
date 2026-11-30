@@ -5,8 +5,8 @@ import ChartHover from "./chart-hover";
 
 export type Pt = { date: string; value: number };
 
-export function LineChart({ series, compare, label, height = 220, fromZero = false, currency = "USD", xDays = false }: {
-  series: Pt[]; compare?: { name: string; points: Pt[] }; label: string; height?: number; fromZero?: boolean; currency?: string; xDays?: boolean;
+export function LineChart({ series, compare, label, height = 220, fromZero = false, currency = "USD", xDays = false, xTicks = 6 }: {
+  series: Pt[]; compare?: { name: string; points: Pt[] }; label: string; height?: number; fromZero?: boolean; currency?: string; xDays?: boolean; xTicks?: number;
 }) {
   const all = [...series.map((p) => p.value), ...(compare?.points.map((p) => p.value) ?? [])];
   const { ticks, lo, hi } = niceTicks(Math.min(...all), Math.max(...all), { fromZero });
@@ -15,7 +15,7 @@ export function LineChart({ series, compare, label, height = 220, fromZero = fal
   const y = (v: number) => 100 - toPct(v, lo, hi);
   const path = (pts: Pt[]) => "M" + pts.map((p, i) => `${x(i).toFixed(2)} ${y(p.value).toFixed(2)}`).join("L");
   const last = series[series.length - 1];
-  const xIdx = sampleIndexes(n, 6);
+  const xIdx = sampleIndexes(n, xTicks);
   const dates = (series.length >= (compare?.points.length ?? 0) ? series : compare!.points).map((p) => p.date);
   const keys = [label, ...(compare ? [compare.name] : [])];
   const data = dates.map((d, i) => [

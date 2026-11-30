@@ -1,57 +1,61 @@
 # Setup
 
-## 1. Plaid
-
-1. Create an account at [dashboard.plaid.com](https://dashboard.plaid.com).
-2. Under **Developers → Keys**, copy your `client_id` and the **Sandbox** secret.
-3. Start with `PLAID_ENV=sandbox`. Plaid Link offers test banks there; log in with `user_good` / `pass_good`.
-
-To connect real accounts, see [plaid.md](plaid.md).
-
-## 2. Deploy
+## 1. Deploy
 
 Click **Deploy with Vercel** in the README. During the flow:
 
-- **Supabase**: accept the integration. Vercel creates the project and fills in the database and auth environment variables.
-- **Environment variables**:
+- **Supabase**: accept the integration. It creates a Supabase project and sets the database and auth environment variables (`POSTGRES_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, …).
+- **`OWNER_EMAILS`**: the email address(es) allowed to sign in, comma-separated. This is the only value you type.
 
-| name | value |
-|---|---|
-| `PLAID_CLIENT_ID` | from Plaid |
-| `PLAID_SECRET` | from Plaid (it must match `PLAID_ENV`) |
-| `PLAID_ENV` | `sandbox` or `production` |
-| `OWNER_EMAILS` | e.g. `you@example.com,partner@example.com` |
-| `TOKEN_ENC_KEY` | output of `openssl rand -hex 32`. **Back this up.** Losing it means reconnecting every account. |
-| `CRON_SECRET` | output of `openssl rand -hex 32` |
+The first build creates the database schema. Then open your deployment: it sends you to **/setup**, which checks each step for you.
 
-The first build runs the database migrations automatically.
+## 2. Supabase sign-in settings (one-time)
 
-## 3. Supabase Auth settings
-
-Open your project in the Supabase dashboard. The app's setup checklist links to each of these pages:
+In the Supabase dashboard for the new project:
 
 1. **Authentication → URL Configuration**
-   - Site URL: `https://<your-app>.vercel.app`
-   - Redirect URLs: add `https://<your-app>.vercel.app/auth/callback`
-2. **Authentication → OAuth Server**
-   - Enable the OAuth server
-   - Authorization path: `/oauth/consent`
-   - Enable **Dynamic client registration**. claude.ai needs it to register itself.
-3. **Authentication → Sign In / Providers**: Email is on by default. Optionally turn off "Allow new users to sign up" once you've signed in. Only `OWNER_EMAILS` can use the app either way.
+   - **Site URL**: `https://<your-app>.vercel.app`
+   - **Redirect URLs**: add `https://<your-app>.vercel.app/auth/callback`
+2. Optional: under **Authentication → Emails → Magic Link**, add `{{ .Token }}` to the template so the email also contains a 6-digit code. Handy when you read email on another device.
 
-## 4. Connect accounts
+Then sign in on your site with an `OWNER_EMAILS` address.
 
-Sign in, go to **Settings → Connect account**, and pick *Bank or card* or *Brokerage*. The first sync starts right away. Transaction history can take a few minutes to backfill.
+> Supabase's built-in email sender is rate-limited (a few emails per hour). That's fine for one or two owners. For more, configure custom SMTP in Supabase.
+
+## 3. Choose a data source
+
+On the setup page, either:
+
+- **Plaid**: create a free account at [dashboard.plaid.com](https://dashboard.plaid.com), copy `client_id` and the **Sandbox** secret from **Developers → Keys**, paste them in, and click **Test and save**. The keys are validated and stored encrypted in your database.
+- **Demo data**: a fictional household with 13 months of history. Remove it from Settings whenever you like.
+
+## 4. Connect an account
+
+- **Sandbox**: click **add a test bank instantly**, or use Plaid Link with `user_good` / `pass_good`.
+- **Production**: see [plaid.md](plaid.md). Once approved, paste your Production secret in **Settings → Data sources** (no redeploy needed) and connect your real accounts.
 
 ## 5. Connect Claude
 
-See [connect-claude.md](connect-claude.md).
+1. In Supabase, open **Authentication → OAuth Server**:
+   - enable the OAuth server
+   - set **Authorization path** to `/oauth/consent`
+   - enable **Dynamic client registration**
+2. If the setup page says so, switch **Project Settings → JWT Keys** to asymmetric signing keys. New projects already use them.
+3. Add `https://<your-app>/api/mcp` as a custom connector. See [connect-claude.md](connect-claude.md).
 
-## Optional settings
+## Optional environment variables
 
 | name | purpose |
 |---|---|
-| `MCP_TOKEN` | Static bearer token for Claude Code, scripts or testing. Skips OAuth. |
-| `BASE_URL` | Set this if you use a custom domain. Defaults to the Vercel production URL. |
-| `PLAID_REDIRECT_URI` | Required by some OAuth banks in Production. Register it in the Plaid dashboard as well. |
-| `PLAID_COUNTRY_CODES` | Defaults to `US` |
+| `CRON_SECRET` | Recommended. Vercel sends it to the daily-sync route. Without it, that route is open but limited to one run every 6 hours. |
+| `MCP_TOKEN` | Static bearer token for Claude Code, scripts or testing, without OAuth. |
+| `TOKEN_ENC_KEY` | Use your own master secret instead of deriving one from `SUPABASE_SECRET_KEY`. |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Set Plaid keys through env instead of the app. These override saved keys. |
+| `PLAID_REDIRECT_URI` | Required by some OAuth banks in Production. Register it in Plaid too. |
+| `PLAID_COUNTRY_CODES` | Defaults to `US`. |
+| `BASE_URL` | Your custom domain. Defaults to the Vercel production URL. |
+| `MIGRATE_ON_PREVIEW` | Set to `1` only if preview deployments use their own database. |
+
+## Important: the master secret
+
+Provider keys and bank tokens are encrypted with a key derived from `SUPABASE_SECRET_KEY`, or from `TOKEN_ENC_KEY` if you set it. If that secret is rotated, the setup page will say so. You'll need to re-enter your provider keys and reconnect your accounts; your history is kept.
