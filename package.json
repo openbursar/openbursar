@@ -1,0 +1,23 @@
+{
+  "name": "financialtracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "jose": "^6.1.0",
+    "next": "16.4.6",
+    "plaid": "52.0.0",
+    "postgres": "3.4.7",
+    "zod": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5.9.0"
+  }
+}
