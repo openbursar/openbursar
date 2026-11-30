@@ -1,122 +1,143 @@
-# Financial Tracker MCP — Design
+# Open Ledger — self-hosted finance dashboard + MCP server (design)
 
-A single-user, read-only service that syncs your accounts from Plaid into Supabase and exposes them to AI agents through one remote MCP endpoint on Vercel.
+*Working name.* An open-source template anyone can deploy to **their own** Vercel + Supabase + Plaid accounts. Each person ends up with:
 
-## Goals
+1. a private **dashboard website**: net worth, transactions, spending, holdings, and connected accounts
+2. a **remote MCP server** that Claude (claude.ai connectors, Claude Code, the API) and other agents can use, with OAuth
 
-- **Lightweight**: one Next.js app, one Supabase database, no queue or worker.
-- **Agent-friendly**: a few composable tools that return compact JSON, plus a read-only SQL tool for anything else.
-- **Read-only**: nothing can move money. Plaid products used: `transactions`, `investments`, and balances.
-- **Fast and cheap**: MCP tools only read Supabase and never call Plaid. Syncing happens in the background.
+Every deployment serves one household and uses that household's own Plaid keys. There is no central service and no shared data. This keeps you on the right side of Plaid's terms and means the maintainers never hold anyone's financial data.
+
+## Prior art (Nov 2026)
+
+| project | stack | remote / claude.ai | holdings | history | dashboard | notes |
+|---|---|---|---|---|---|---|
+| [piotr-k/plaid-finance-mcp](https://github.com/piotr-k/plaid-finance-mcp) | TS, SQLite, Fly | yes (OAuth) | no | no | no | closest in spirit; MIT |
+| [t-rhex/plaid-mcp](https://github.com/t-rhex/plaid-mcp) | Python, SQLite, Fly/Docker | bearer only | yes | no | TUI | broad tool set; MIT |
+| [Studio-Saelix/finance-mcp](https://github.com/Studio-Saelix/finance-mcp) | Python, SQLite | stdio only | yes | no | no | good tool naming; MIT |
+| [zsrobinson/money](https://github.com/zsrobinson/money) | Python, SQLite | behind JWT gateway | yes | yes | private web | nice "overview first" tool design |
+| [aaymeloglu/bank-mcp](https://github.com/aaymeloglu/bank-mcp) | TS | stdio only | partial | no | no | multi-provider (Plaid, Enable Banking, Tink) |
+| Plaid's official MCP | — | — | — | — | — | developer tooling only, no consumer data |
+
+**The gap:** every project above is a small, single-user, SQLite or stdio tool, and most have 0–1 stars. None offers a one-click deploy on serverless infrastructure, a real database with history, an OAuth connector that works in claude.ai, and a dashboard all together. That combination is what this project would be.
+
+Ideas worth borrowing: an `overview` tool that agents call first (zsrobinson), read-only by construction with no payment or transfer tools (Studio-Saelix), and multi-provider adapters later (bank-mcp).
+
+## User experience
+
+1. Click **Deploy to Vercel** in the README. Vercel clones the repo and installs the **Supabase Marketplace integration**, which creates a Supabase project and fills in `POSTGRES_URL`, `SUPABASE_URL`, the keys, and so on. Vercel then asks for four values: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, and `OWNER_EMAILS`.
+2. The first build runs the database migrations automatically.
+3. Open the site and sign in by email magic link, restricted to `OWNER_EMAILS`. A **setup checklist** shows what's done and what's missing, e.g. "enable the OAuth server in Supabase" (one toggle) or "connect your first account".
+4. **Connect accounts**: click the button, log into your bank in Plaid Link, and the first sync runs automatically.
+5. **Connect Claude**: the settings page shows the MCP URL. In claude.ai, open Settings → Connectors → Add custom connector and paste the URL. You approve the consent screen once.
 
 ## Architecture
 
 ```
-            ┌──────────── Vercel (Next.js) ─────────────┐
- Plaid ───► │ /api/plaid/webhook   verify JWT → sync    │
-            │ /api/cron/daily      sync + snapshots     │ ───► Supabase Postgres
-            │ /link                one-time Plaid Link  │        (tables, views,
- Agent ───► │ /api/mcp             MCP, Streamable HTTP │         read-only role)
-            │ /.well-known/* /oauth/*  (auth, phase 2)  │
-            └───────────────────────────────────────────┘
+                        ┌──────────── Vercel: one Next.js app ─────────────┐
+ browser (owner) ─────► │ /            dashboard (Supabase Auth session)   │
+                        │ /oauth/consent  approve MCP clients              │
+ Claude / agents ─────► │ /api/mcp     MCP, Streamable HTTP, stateless     │──► Supabase
+                        │ /.well-known/oauth-protected-resource            │     Postgres  (data, views)
+ Plaid ───────────────► │ /api/plaid/webhook   verify JWT → sync           │     Auth      (login + OAuth 2.1 server)
+ Vercel Cron ─────────► │ /api/cron/daily      sync + snapshots            │
+                        └──────────────────────────────────────────────────┘
 ```
 
-- **MCP server**: `mcp-handler` (Vercel's adapter for the official MCP TypeScript SDK), using the Streamable HTTP transport and stateless mode, so it runs fine on serverless functions.
-- **Linking accounts**: a `/link` page protected by `ADMIN_PASSWORD` opens Plaid Link. The server exchanges `public_token` for an `access_token` and stores it encrypted. You use this page once per bank.
-- **Syncing**:
-  - Transactions use `/transactions/sync` with a stored cursor. It is incremental and handles added, modified and removed transactions.
-  - The Plaid webhook `SYNC_UPDATES_AVAILABLE` starts a sync right away. Verify the `Plaid-Verification` JWT.
-  - A daily Vercel Cron job runs as a backstop. It also writes **snapshots**:
-    - balances from `/accounts/get` (cached balances, so no per-call balance fee)
-    - holdings from `/investments/holdings/get`
-    - investment transactions from `/investments/transactions/get`
-  - The daily snapshots are your **history**. Plaid only reports current holdings, so net worth and portfolio history build up from the day you start.
-- **Secrets**: Plaid access tokens are encrypted with AES-256-GCM. The key is `TOKEN_ENC_KEY` in Vercel env vars, so a database leak alone does not expose them. The app reaches Supabase with the service-role key, server-side only. RLS is on and has no policies, so the anon key gets nothing.
+### Auth: use Supabase for everything, with no custom OAuth code
 
-## Auth
+- **Dashboard login**: Supabase Auth with email OTP or magic link. Users not listed in `OWNER_EMAILS` are rejected, and you can turn signups off after setup.
+- **MCP OAuth**: Supabase Auth's **OAuth 2.1 server** (public beta since Nov 2025) supports Dynamic Client Registration and PKCE, so it works with claude.ai connectors as-is. The app contributes only two things:
+  - the **consent page** (`/oauth/consent`), which Supabase redirects to with an `authorization_id`. The page checks the owner's session and approves or denies.
+  - **`/.well-known/oauth-protected-resource`**, which points `authorization_servers` at `https://<ref>.supabase.co/auth/v1`.
+- The **MCP endpoint** verifies the bearer token as a Supabase JWT against the project's JWKS and checks that the user is a member of the household. A valid token alone isn't enough.
+- **Fallback**: an optional static `MCP_TOKEN` for Claude Code, scripts and testing.
+- **Risk**: the OAuth server is still in beta. If it becomes a problem, keep a small built-in OAuth server (about 200 lines, already drafted in `app/oauth/*`) behind a flag.
 
-You are the only user, so auth only needs to answer one question: is this caller your agent? Every path ends in one `verifyToken()` check.
+Doing it this way also removes the separate admin password, the password-attempt table and the token tables, which means less security-critical code for the community to audit.
 
-**Static bearer token** (kept for Claude Code / API use and local testing). Generate a long random `MCP_TOKEN` and have the agent send `Authorization: Bearer <token>`. This works with Claude Code (`claude mcp add --transport http ... --header`), the Agent SDK, and the Messages API MCP connector (`authorization_token`). It takes about 10 lines of code.
+### Data and sync (carried over from the first draft, mostly unchanged)
 
-**Minimal OAuth 2.1 (required, v1).** The agent connects through a claude.ai custom connector, which uses OAuth with Dynamic Client Registration. The app includes a tiny single-user authorization server:
+- Schema `fin` holds the tables and is not exposed through the Data API. Schema `agent` holds stable, documented views. Both are listed in `supabase/migrations/`.
+- Plaid `/transactions/sync` with a cursor, triggered by webhooks. A daily cron writes **balance and holdings snapshots**, which become the net-worth and portfolio history. Investment transactions and recurring streams are cached as well.
+- A per-item lease prevents concurrent syncs from racing on the cursor.
+- Plaid access tokens are encrypted with AES-256-GCM using `TOKEN_ENC_KEY`. The Vercel template can generate this key, or the setup page shows a one-time command to create it.
+- **Sign convention**: negative = money out, everywhere.
+- **Membership**: `fin.members(user_id)`. RLS policies let members read their data, so the dashboard can use supabase-js with the user's session directly, and RLS backs up the server code.
+- **Migrations**: a tiny runner (`scripts/migrate.ts`) runs during `vercel build` against `POSTGRES_URL_NON_POOLING`. It applies plain `.sql` files in order and records them in `fin.schema_migrations`. There is no ORM.
+- **`query_sql` sandbox**: no second database login. It runs `begin read only; set local role agent_reader; set local statement_timeout = '5s'` on the main connection. `agent_reader` is a `NOLOGIN` role that can only `SELECT` from the `agent.*` views.
 
-- `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` metadata (`mcp-handler` provides helpers for both)
-- `POST /oauth/register`: DCR that accepts any client but only allows redirect URIs on an allowlist (e.g. `https://claude.ai/api/mcp/auth_callback`)
-- `GET /oauth/authorize`: a passphrase page. Entering `ADMIN_PASSWORD` issues a PKCE-bound code
-- `POST /oauth/token`: issues opaque access and refresh tokens. Store their hashes in an `oauth_tokens` table, so they are easy to revoke
-
-That comes to about 200 lines with no third-party identity provider. Supabase Auth's OAuth server is an alternative, but it is more setup than a single-user service needs.
-
-## Schema (Supabase)
-
-| table | key columns |
-|---|---|
-| `items` | id, plaid_item_id, institution_name, access_token_enc, tx_cursor, status, last_synced_at |
-| `accounts` | id, item_id, plaid_account_id, name, mask, type, subtype, currency |
-| `transactions` | plaid_transaction_id (pk), account_id, date, authorized_date, amount, merchant_name, name, category (PFC primary/detailed), pending, payment_channel |
-| `balance_snapshots` | account_id, date, current, available, limit — unique(account_id, date) |
-| `securities` | plaid_security_id, ticker, name, type, close_price, close_price_as_of |
-| `holding_snapshots` | account_id, security_id, date, quantity, price, value, cost_basis — unique(account_id, security_id, date) |
-| `investment_transactions` | id, account_id, security_id, date, type, subtype, quantity, price, amount, fees |
-
-**Sign convention:** Plaid reports outflows as positive. This app stores `amount` with **negative = money out**, and the tool descriptions say so, so agents don't have to guess.
-
-Views (the agent-facing surface, also used by the SQL tool):
-- `v_transactions`: transactions joined to account and institution names
-- `v_net_worth_daily`: assets minus liabilities per day, from snapshots
-- `v_holdings_latest`: latest holding snapshot with security info and allocation %
-- `v_monthly_spending`: month × category totals, excluding transfers and pending
-
-## MCP tools
-
-Each tool is read-only, takes small typed inputs (zod), and returns compact JSON with a row cap and a `truncated` flag.
+### MCP tools
 
 | tool | purpose |
 |---|---|
-| `list_accounts` | Accounts with latest balance, type and institution, plus last sync time per item |
-| `search_transactions` | Filter by date range, account, category, merchant or free text, amount range and pending; sort; limit (default 50) |
-| `spending_summary` | Totals grouped by `category` \| `merchant` \| `month` \| `account` over a date range, with optional comparison to the previous period |
-| `get_net_worth` | Current net worth, plus a daily, weekly or monthly series over a range |
-| `get_holdings` | Current positions with value, cost basis, unrealized gain and allocation by security, type or account |
-| `get_portfolio_history` | Portfolio value series by account or total, built from holding snapshots |
-| `get_investment_activity` | Buys, sells, dividends and fees over a range |
-| `find_recurring` | Detected subscriptions and bills (Plaid `/transactions/recurring/get`, cached daily) |
-| `refresh` | Force a sync now: transactions for all items (or one), plus fresh balances and holdings. Rate-limited (one run per 5 min) and returns what changed |
-| `query_sql` | Escape hatch: one `SELECT` against the `v_*` views, run as a read-only Postgres role with a 5s `statement_timeout` and a 500-row cap |
+| `overview` | **Call first.** Net worth and change over 30 and 365 days, account list, this month's spending vs typical, upcoming bills, data freshness, connection problems |
+| `search_transactions` | Filter by dates, account, category, merchant or text, amount and direction; sort; paginate |
+| `spending_summary` | Group by category, merchant, month, week or account; leave out transfers; optional comparison to the previous period |
+| `get_net_worth` | Series at daily, weekly or monthly intervals, plus a breakdown into assets and liabilities |
+| `get_holdings` | Positions, cost basis, unrealized gain/loss, allocation by security, type or account |
+| `get_portfolio_history` | Portfolio value over time, per account or in total |
+| `get_investment_activity` | Buys, sells, dividends and fees |
+| `find_recurring` | Subscriptions, bills and income streams, with a monthly-equivalent total |
+| `refresh` | Force a sync now: Plaid `/transactions/refresh` plus balances and holdings. 5-minute cooldown. The only tool that calls Plaid |
+| `query_sql` | Read-only `SELECT` over the `agent.*` views (schema documented in the tool description) |
 
-The server also sends a short `instructions` string at MCP initialize. It covers the sign convention, the date of the earliest snapshot, and when to prefer `query_sql`.
+All tools except `refresh` are annotated `readOnlyHint`. Responses are compact JSON with a row cap and a `truncated` flag.
 
-`refresh` is the only tool that calls Plaid. It calls `/transactions/refresh` and then syncs; a 5-minute cooldown keeps an eager agent from running up Plaid usage.
+### Dashboard pages
 
-## Project layout
+- **Overview**: net-worth chart, account balances, month-to-date spending vs average, sync status
+- **Transactions**: searchable, filterable table
+- **Spending**: categories over time, top merchants, recurring charges
+- **Investments**: allocation, positions, portfolio value over time
+- **Settings**: connect, reconnect or remove accounts (Plaid Link, including update mode), MCP URL and connected clients (with revoke), the setup checklist, and Plaid environment status
+
+The pages use server components that read the same `agent.*` views the MCP tools use. That shared layer is what keeps the dashboard and the agents in agreement.
+
+## Repository layout
 
 ```
 app/
-  api/mcp/route.ts           MCP endpoint (createMcpHandler + withMcpAuth)
-  api/plaid/link-token/route.ts
-  api/plaid/exchange/route.ts
-  api/plaid/webhook/route.ts
-  api/cron/daily/route.ts    protected by CRON_SECRET
-  link/page.tsx
+  (dashboard)/ page.tsx  transactions/  spending/  investments/  settings/
+  login/  oauth/consent/
+  api/mcp/route.ts  api/plaid/{link-token,exchange,webhook}/route.ts  api/cron/daily/route.ts
+  .well-known/oauth-protected-resource/route.ts
 lib/
-  plaid.ts  sync.ts  crypto.ts  db.ts  auth.ts
-  tools/*.ts                 one file per tool
+  plaid.ts  sync.ts  crypto.ts  db.ts  auth.ts  queries/*.ts   (shared by dashboard + MCP)
+  mcp/server.ts  mcp/tools/*.ts
 supabase/migrations/*.sql
-vercel.json                  cron schedule
+scripts/migrate.ts
+docs/  setup.md  plaid-production.md  connect-claude.md  security.md
+vercel.json  .env.example  LICENSE (MIT)
 ```
 
-**Env vars:** `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL_READONLY`, `TOKEN_ENC_KEY`, `MCP_TOKEN`, `ADMIN_PASSWORD`, `CRON_SECRET`
+## Configuration
 
-## Build order
+| var | source |
+|---|---|
+| `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`, `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | Supabase integration (automatic) |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | user, at deploy time |
+| `OWNER_EMAILS` | user, at deploy time |
+| `TOKEN_ENC_KEY` | user (the setup page shows a command to generate it) |
+| `CRON_SECRET` | Vercel |
+| `MCP_TOKEN` | optional |
 
-1. Supabase migrations: tables, views, and the read-only role
-2. Plaid Link flow and token exchange; test it in Sandbox
-3. Sync: transactions cursor sync, then the daily snapshot cron, then the webhook
-4. MCP endpoint with bearer auth and the tools; test with MCP Inspector, then Claude Code
-5. OAuth server, then add the connector in claude.ai
-6. Switch Plaid to Production. This requires Plaid's production approval, and some institutions, such as Chase and Schwab, need extra OAuth registration on Plaid's side.
+## Security posture (for the README)
 
-## Open questions
+- Read-only. There is no code path that moves money, and the app only requests the Plaid `transactions` and `investments` products.
+- One deployment per household, so a bug in one deployment can't expose another person's data.
+- Plaid tokens are encrypted at the application layer. Data tables aren't exposed through the Data API, and RLS backs up the server code.
+- Plaid webhooks are verified using their JWT and body hash.
+- MCP access requires a consent step by an owner, and connected clients can be revoked in Settings.
+- No telemetry.
 
-- Do you want history before your start date? Plaid returns up to 24 months of transactions on the first sync, but holdings history only starts when you do. Older holdings history would need brokerage CSV imports.
+## Roadmap
+
+- **v0.1**: deploy button, migrations, Plaid Link, sync and snapshots, MCP tools, Supabase OAuth, minimal dashboard (overview, transactions, settings)
+- **v0.2**: spending and investments pages, recurring charges, CSV import for history from before you connected
+- **later**: liabilities (loans and mortgage APR), budgets and alerts, manual and offline accounts, other aggregators (SimpleFIN, Enable Banking for the EU)
+
+## Decisions to confirm
+
+- Name and license. MIT is suggested, matching the prior art.
+- Whether to rely on Supabase's OAuth server (beta) or ship the built-in one. The suggestion is to use Supabase's and keep the built-in one behind a flag.
+- Our own deployment becomes the first real user. The existing `financialtracker` Supabase project would be re-pointed at the template's migrations, or recreated through the Vercel integration so the whole flow gets tested end to end.
