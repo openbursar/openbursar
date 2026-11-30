@@ -1,14 +1,11 @@
-// Run work after the response is sent. Under Workers this is ctx.waitUntil (via OpenNext's request context);
-// elsewhere it falls back to next/server `after()`.
-import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { after } from "next/server";
+// Run work after the response is sent. `ctx` is the request's execution context (Workers: ctx.waitUntil; the Hono
+// context's `executionCtx`); where there is none (Node) the promise is simply left running.
+export type WaitUntil = { waitUntil(p: Promise<unknown>): void };
 
-export function runInBackground(work: Promise<unknown> | (() => Promise<unknown>)) {
+export function runInBackground(ctx: WaitUntil | undefined, work: Promise<unknown> | (() => Promise<unknown>)) {
   const p = typeof work === "function" ? work() : work;
   const guarded = p.catch((e) => console.error("background task failed", e));
   try {
-    getCloudflareContext().ctx.waitUntil(guarded);
-  } catch {
-    try { after(() => guarded); } catch { /* no request scope: the promise simply runs */ }
-  }
+    ctx?.waitUntil(guarded);
+  } catch { /* no execution context: the promise simply runs */ }
 }

@@ -21,23 +21,20 @@
         "./*"
       ]
     },
-    "plugins": [
-      {
-        "name": "next"
-      }
+    "jsxImportSource": "hono/jsx",
+    "types": [
+      "node"
     ],
     "allowJs": true
   },
   "include": [
     "**/*.ts",
-    "**/*.tsx",
-    "next-env.d.ts",
-    ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    "**/*.tsx"
   ],
   "exclude": [
     "node_modules",
-    ".open-next",
-    "cloudflare-spike"
+    "public",
+    "cloudflare-spike",
+    ".wrangler"
   ]
 }

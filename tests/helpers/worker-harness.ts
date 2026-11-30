@@ -1,5 +1,5 @@
 // Runs the real Worker code (src/app.ts, lib/auth/*, lib/mcp.ts) inside Miniflare: real workerd, real D1 (SQLite)
-// and KV, driven over HTTP like a browser or an MCP client would. Only the Next dashboard and the data layer are stubbed.
+// and KV, driven over HTTP like a browser or an MCP client would. Only the web app (src/web) and the data layer are stubbed.
 //
 // Why Miniflare directly rather than @cloudflare/vitest-pool-workers: the repo's unit tests are plain node:test files
 // run by scripts/test.mjs. vitest-pool-workers would add vitest and a second runner; it also runs the *test* inside

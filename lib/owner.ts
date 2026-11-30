@@ -1,48 +1,35 @@
-// Owner session for Next server code (pages, server actions, route handlers). The Worker entry has already gated the
-// request, but every action re-checks here (defence in depth; the cookie is verified again against the owner row).
-import { cache } from "react";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { first, sql } from "./db";
-import { SESSION_COOKIE, safeNext } from "./auth/core";
+// Owner session for web code (pages, action routes, API routes). src/app.ts has already gated the request, but the web
+// layer re-checks (defence in depth; the cookie is verified again against the owner row). Framework-free: takes a Request.
+import { first, getEnv, sql, tryGetEnv } from "./db";
+import { SESSION_COOKIE } from "./auth/core";
 import { readSession } from "./auth/session";
 import type { AuthEnv } from "./auth/types";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
 export type Owner = { id: string };
 
-/** Worker bindings and secrets, from the OpenNext request context. */
+/** Worker bindings and secrets (bound once per isolate by the entry; see lib/db.ts). */
 export function authEnv(): AuthEnv & { OAUTH_PROVIDER?: OAuthHelpers } {
-  return getCloudflareContext().env as unknown as AuthEnv & { OAUTH_PROVIDER?: OAuthHelpers };
+  return getEnv() as unknown as AuthEnv & { OAUTH_PROVIDER?: OAuthHelpers };
 }
 
-/** Current signed-in owner, or null. */
-export const getOwner = cache(async (): Promise<Owner | null> => {
-  // Local UI development without a deployment. Never active in production builds.
+/** Current signed-in owner for this request, or null. */
+export async function ownerFromRequest(req: Request): Promise<Owner | null> {
+  // Local UI development without a deployment. Never active when NODE_ENV=production.
   if (process.env.NODE_ENV !== "production" && process.env.DEV_OWNER_BYPASS === "1") return { id: "dev-owner" };
   try {
-    const jar = await cookies();
-    const value = jar.get(SESSION_COOKIE)?.value;
-    if (!value) return null;
-    const s = await readSession(`${SESSION_COOKIE}=${value}`, authEnv());
+    if (!tryGetEnv()) return null;
+    const s = await readSession(req.headers.get("cookie"), authEnv());
     return s ? { id: s.owner } : null;
   } catch {
     return null; // no database yet, or misconfigured secret: nobody is signed in
   }
-});
-
-/** For pages and server actions: redirect to /login unless the owner is signed in. */
-export async function requireOwner(next = "/"): Promise<Owner> {
-  const o = await getOwner();
-  if (!o) redirect(`/login?next=${encodeURIComponent(safeNext(next))}`);
-  return o;
 }
 
-/** The public origin of this request (https://<host>): the MCP URL, the OAuth issuer and the passkey rpID all derive from it. */
-export async function requestOrigin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost";
+/** The public origin of a request (https://<host>): the MCP URL, the OAuth issuer and the passkey rpID all derive from it. */
+export function requestOrigin(req: Request): string {
+  const h = req.headers;
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? new URL(req.url).host;
   const proto = h.get("x-forwarded-proto") ?? (/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host) ? "http" : "https");
   return `${proto}://${host}`;
 }
@@ -55,3 +42,5 @@ export async function ownerExists(): Promise<boolean> {
     return false;
   }
 }
+
+export { SESSION_COOKIE };

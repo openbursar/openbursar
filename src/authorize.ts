@@ -1,6 +1,6 @@
 // /authorize: the consent step of the OAuth flow for MCP clients. Needs the owner's passkey session.
-//   GET  parse the request, show "Allow <client> to read your finances?" (rendered by the Next page /oauth/consent,
-//        with a plain built-in fallback if Next cannot render it)
+//   GET  parse the request, show "Allow <client> to read your finances?" (rendered by the web app's /oauth/consent page,
+//        with a plain built-in fallback if that cannot render it)
 //   POST approve or deny (an ordinary form post, so the page also works without JS)
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { AuthorizationError } from "@cloudflare/workers-oauth-provider";
@@ -15,7 +15,7 @@ export type ConsentInfo = {
   handle: string; clientName: string; clientDomain?: string; redirectUri: string; redirectHost: string; loopback: boolean; scope: string[];
 };
 type Env = AuthEnv & { OAUTH_PROVIDER: OAuthHelpers };
-type Fetcher = { fetch(req: Request, env: any, ctx: any): Promise<Response> };
+type Fetcher = { fetch(req: Request, env: any, ctx: any): Promise<Response> | Response };
 
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -30,7 +30,7 @@ function plainPage(status: number, title: string, bodyHtml: string, extra?: Head
 
 const expired = () => plainPage(400, "Request expired", "<h1>This request has expired</h1><p>Go back to the app and try connecting again.</p>");
 
-/** Minimal consent page, used only if the Next page cannot be rendered. Same facts, same two buttons. */
+/** Minimal consent page, used only if the web app's page cannot be rendered. Same facts, same two buttons. */
 function fallbackConsent(c: ConsentInfo, headers: Headers): Response {
   const insecure = !c.loopback && !c.redirectUri.startsWith("https:");
   return plainPage(200, "Authorize access", `<h1>Allow ${esc(c.clientName)} to read your finances?</h1>
@@ -42,7 +42,7 @@ ${insecure ? "<p><b>Insecure address.</b> Only allow this if you set it up yours
 <button name="decision" value="allow" style="padding:.6em 1.2em;font-size:1em">Allow</button></p></form>`, headers);
 }
 
-export async function handleAuthorize(req: Request, env: Env, ctx: unknown, openNext: Fetcher): Promise<Response> {
+export async function handleAuthorize(req: Request, env: Env, ctx: unknown, web: Fetcher): Promise<Response> {
   const url = new URL(req.url);
   const sess = await sessionFromRequest(req, env);
   if (!sess) {
@@ -67,7 +67,7 @@ export async function handleAuthorize(req: Request, env: Env, ctx: unknown, open
       const inner = new Request(new URL("/oauth/consent", url), {
         headers: { cookie: req.headers.get("cookie") ?? "", [CONSENT_HEADER]: b64u(new TextEncoder().encode(JSON.stringify(info))) },
       });
-      const res = await openNext.fetch(inner, env, ctx);
+      const res = await web.fetch(inner, env, ctx);
       if (res.status === 200) {
         const out = new Headers(res.headers);
         for (const [k, v] of headers) k.toLowerCase() === "set-cookie" ? out.append(k, v) : out.set(k, v);

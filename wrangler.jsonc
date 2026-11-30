@@ -1,11 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "openbursar",
-  // src/worker.ts: OAuthProvider (MCP clients) + passkey session gate in front of the OpenNext dashboard; cron sync.
+  // src/worker.ts: OAuthProvider (MCP clients) + passkey session gate in front of the Hono web app (src/web); cron sync.
   "main": "src/worker.ts",
+  // Smaller bundle (the Free plan limit is 3 MiB gzip).
+  "minify": true,
+  // The browser bundle and CSS (public/assets) are built first; `wrangler dev` and `wrangler deploy` run this.
+  "build": { "command": "npm run build" },
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "assets": { "binding": "ASSETS", "directory": ".open-next/assets" },
+  // Static files are answered by the platform before the Worker runs (and do not count toward its size limit).
+  "assets": { "binding": "ASSETS", "directory": "public" },
   "observability": { "enabled": true },
   // Daily sync. A cron cannot be relied on for "sync now" (the first fire can lag a few minutes).
   "triggers": { "crons": ["17 11 * * *"] },
