@@ -140,7 +140,8 @@ describe("applyBatch semantics (via a fake provider)", () => {
     assert.equal(t.category_provider, "ENTERTAINMENT");
     assert.equal(t.pending, true);
     assert.equal(t.category_user, "TRAVEL");
-    assert.equal(t.category_rule, "RULE");
+    // category_rule is owned by the rules engine (recomputed on every sync); no rules exist here.
+    assert.equal(t.category_rule, null);
     assert.equal(t.note, "mine");
     const [v] = await db()`select category from agent.transactions where id = ${t.id}`;
     assert.equal(v.category, "TRAVEL", "user category wins in the agent view");
