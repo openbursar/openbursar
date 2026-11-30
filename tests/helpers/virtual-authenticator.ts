@@ -12,7 +12,7 @@ function cbor(v: unknown): Buffer {
     n < 24 ? Buffer.from([(maj << 5) | n]) : n < 256 ? Buffer.from([(maj << 5) | 24, n]) : Buffer.from([(maj << 5) | 25, n >> 8, n & 255]);
   if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);
   if (typeof v === "string") { const b = Buffer.from(v); return Buffer.concat([head(3, b.length), b]); }
-  if (Buffer.isBuffer(v)) return Buffer.concat([head(2, v.length), v]);
+  if (Buffer.isBuffer(v)) { const b = v as Buffer; return Buffer.concat([head(2, b.length), b]); }
   if (v instanceof Map) return Buffer.concat([head(5, v.size), ...[...v].flatMap(([k, x]) => [cbor(k), cbor(x)])]);
   throw new Error("cbor: unsupported value");
 }
