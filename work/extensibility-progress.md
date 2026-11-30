@@ -15,6 +15,6 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 | A2 Scheduler + backup | merged | staleness scheduler, `backup` subcommand |
 | F1a Plugin tools | merged | plugins/<id>/index.js, x_<id>_ tools, +2 KiB |
 | F1b Connect forms | merged | generic ConnectForm, multiline fields, redirect kind |
-| F1c Plugin providers + Z1 RentCast | in progress | |
+| F1c Plugin providers + Z1 RentCast | merged | plugin providers, Settings > Plugins, boolean fields; examples/plugins/rentcast (+1.8 KiB) |
 | A3 Docker image | merged | CI-verified only (no daemon here) |
 | L1 Local MCP | merged | stdio `mcp` subcommand; refresh needs passphrase |
