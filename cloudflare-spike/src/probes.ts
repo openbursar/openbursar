@@ -41,6 +41,30 @@ export async function probe(name: string, req: Request, env: { DB: D1Database })
         return Response.json({ threw: true, message: String(e?.message), code: e?.code, httpStatus: e?.response?.status, plaidError: e?.response?.data?.error_code ?? null });
       }
     }
+    case "plaidsandbox": {
+      // Real Plaid Sandbox round trip through plaid/legacy on workerd. The secret is injected by the dev proxy as a
+      // header, so only the placeholder is sent from here (works from local `wrangler dev` only).
+      const cfg = new Configuration({ basePath: url.searchParams.get("base") ?? PlaidEnvironments.sandbox, baseOptions: { headers: { "PLAID-CLIENT-ID": "6b0d523f7a73ed000f07d059", "PLAID-SECRET": "proxy-injected" } } });
+      const api = new PlaidApi(cfg);
+      const t: Record<string, number> = {};
+      const time = async <T>(k: string, f: () => Promise<T>) => { const s = Date.now(); try { return await f(); } finally { t[k] = Date.now() - s; } };
+      try {
+        const pt = await time("public_token_create", () => api.sandboxPublicTokenCreate({ institution_id: "ins_109508", initial_products: ["transactions", "investments"] as never }));
+        const ex = await time("token_exchange", () => api.itemPublicTokenExchange({ public_token: pt.data.public_token }));
+        const at = ex.data.access_token;
+        await new Promise((r) => setTimeout(r, 3000)); // let sandbox generate transactions
+        const acc = await time("accounts_get", () => api.accountsGet({ access_token: at }));
+        const tx = await time("transactions_sync", () => api.transactionsSync({ access_token: at, count: 500 }));
+        const inv = await time("investments_holdings", () => api.investmentsHoldingsGet({ access_token: at }));
+        const invtx = await time("investments_transactions", () => api.investmentsTransactionsGet({ access_token: at, start_date: "2026-01-01", end_date: "2026-11-30" }));
+        const rec = await time("recurring", () => api.transactionsRecurringGet({ access_token: at, account_ids: acc.data.accounts.map((a) => a.account_id) })).catch((e: any) => ({ data: { error: e?.response?.data?.error_code ?? String(e) } }));
+        await api.itemRemove({ access_token: at });
+        return Response.json({ ok: true, accounts: acc.data.accounts.length, added: tx.data.added.length, has_more: tx.data.has_more, holdings: inv.data.holdings.length,
+          securities: inv.data.securities.length, inv_tx: invtx.data.investment_transactions.length, recurring: rec.data, ms: t, bytes_tx: JSON.stringify(tx.data).length });
+      } catch (e: any) {
+        return Response.json({ ok: false, message: String(e?.message), status: e?.response?.status, data: e?.response?.data ?? null, ms: t });
+      }
+    }
     case "crypto": {
       // node:crypto under nodejs_compat: HKDF + AES-256-GCM + timingSafeEqual + sha256, as lib/crypto.ts uses them.
       const key = Buffer.from(hkdfSync("sha256", Buffer.from("master-secret"), "openbursar", "encryption", 32));
