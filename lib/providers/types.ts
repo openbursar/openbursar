@@ -96,7 +96,7 @@ export interface Provider<Config = unknown> {
   /** Check that config works (e.g. API keys valid). Throw a ProviderError with a helpful message. */
   validateConfig?(config: Config): Promise<void>;
 
-  begin?(ctx: Ctx<Config>, input: { connection?: ConnRef; options?: Record<string, unknown> }): Promise<{ token: string }>;
+  begin?(ctx: Ctx<Config>, input: { connection?: ConnRef; options?: Record<string, unknown> }): Promise<{ token: string; redirectUri?: string }>;
   complete(ctx: Ctx<Config>, payload: Record<string, unknown>): Promise<Connected>;
   sync(ctx: Ctx<Config>, conn: ConnRef): Promise<SyncBatch>;
   /** Verify and interpret an incoming webhook. Return null to ignore. */
