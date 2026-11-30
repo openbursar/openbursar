@@ -1,4 +1,4 @@
-# Design review: Open Ledger (first draft)
+# Design review: OpenBursar (first draft)
 
 *Independent review, 2026-11-30. Based on a read of DESIGN.md, README, docs/, the three migrations, `scripts/migrate.mjs`, `lib/*`, `app/api/**` and `proxy.ts`. Nothing was run. `docs/ui-design.md` did not exist yet, and there are no pages in `app/` (no login, auth callback, consent, dashboard or settings), so the UI is reviewed from the docs only.*
 
@@ -254,7 +254,7 @@ export type TxIn = {
 
 ### Categories
 
-- Keep Plaid's primary category list (about 16 values) as the canonical vocabulary. Document it as Open Ledger's own.
+- Keep Plaid's primary category list (about 16 values) as the canonical vocabulary. Document it as OpenBursar's own.
 - Providers that have no categories return none, and rules fill them in (section 4).
 - Store three values so a re-sync never erases a user's choice:
 
@@ -372,7 +372,7 @@ lib/providers/              # built-in providers use the same interface
 // ledger.config.ts
 import { defineConfig } from "@/lib/ext";
 import budgets from "./extensions/budgets";
-import simplefin from "open-ledger-simplefin";     // an npm package works the same way
+import simplefin from "openbursar-simplefin";     // an npm package works the same way
 
 export default defineConfig({ extensions: [budgets(), simplefin()] });
 ```

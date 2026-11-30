@@ -16,7 +16,7 @@ export async function POST(req: Request) {
 
   const base: LinkTokenCreateRequest = {
     user: { client_user_id: owner.id },
-    client_name: "Open Ledger",
+    client_name: "OpenBursar",
     country_codes: (process.env.PLAID_COUNTRY_CODES ?? "US").split(",").map((c) => c.trim() as CountryCode),
     language: "en",
     webhook: `${env.baseUrl}/api/plaid/webhook`,

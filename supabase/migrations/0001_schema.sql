@@ -1,4 +1,4 @@
--- Open Ledger schema. Tables live in `fin` (not exposed by Supabase's Data API).
+-- OpenBursar schema. Tables live in `fin` (not exposed by Supabase's Data API).
 create schema if not exists fin;
 create schema if not exists agent;
 

@@ -1,4 +1,4 @@
-# Open Ledger — UI design spec
+# OpenBursar — UI design spec
 
 Status: proposal for v0.1 / v0.2. Companion to `DESIGN.md`.
 Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. Its `<style>` block is a working copy of the tokens and core component CSS below; lift it.
@@ -256,8 +256,8 @@ Sidebar, not top nav: five destinations plus a status footer fit a 224px column,
 ```
 ≥ 1024px                                          < 1024px
 ┌──────────┬──────────────────────────────┐       ┌────────────────────────┐
-│ ▣ Open   │ Overview            ● Synced │       │ Overview     [Refresh] │
-│   Ledger │ Wed, November 18   [Refresh] │       │ Wed, November 18       │
+│ ▣ Open-  │ Overview            ● Synced │       │ Overview     [Refresh] │
+│   Bursar │ Wed, November 18   [Refresh] │       │ Wed, November 18       │
 │          │ ┌──────────────────────────┐ │       │ ┌────────────────────┐ │
 │ ⌂ Overvw │ │ banner (only if needed)  │ │       │ │ cards, one column  │ │
 │ ≡ Transa │ └──────────────────────────┘ │       │ │ below 860px        │ │
@@ -275,7 +275,7 @@ Sidebar, not top nav: five destinations plus a status footer fit a 224px column,
 | Part | Spec |
 |---|---|
 | Sidebar | 224px, `position: sticky; top: 0; height: 100dvh`, background `--bg`, right border `--border`, padding 16px 12px |
-| Brand | 20px mark + "Open Ledger" 14/600; links to Overview |
+| Brand | 20px mark + "OpenBursar" 14/600; links to Overview |
 | Nav item | 32px high, 8px horizontal padding, radius 6px, 16px icon + 13/500 label, gap 10px. Rest: `--text-2`. Hover: `--surface-2`. Current: `--surface-3`, `--text`, `aria-current="page"` |
 | Sidebar footer | Sync status indicator (section 6), Plaid environment badge (`Sandbox` gets the warning badge style, `Production` the outline style) |
 | Tab bar | 5 equal columns, 56px + `env(safe-area-inset-bottom)`, background `--surface`, top border. 20px icon over 10/500 label. Current item in `--accent`. `main` gets matching bottom padding |
@@ -494,7 +494,7 @@ Settings
 
 ```
                 ┌──────────────────────────────┐
-                │ ▣ Open Ledger                │   card 360px, padding 32px,
+                │ ▣ OpenBursar                │   card 360px, padding 32px,
                 │                              │   centred, 20vh from top
                 │ Sign in                      │
                 │ We'll email you a link.      │
@@ -515,7 +515,7 @@ Settings
 
 ```
             ┌──────────────────────────────────────────────┐
-            │ ▣ Open Ledger                                │   card 440px, padding 32px
+            │ ▣ OpenBursar                                │   card 440px, padding 32px
             │                                              │
             │ Allow Claude to read your finances?          │   20/28, 600
             │                                              │
@@ -549,7 +549,7 @@ Settings
 Shown as the **entire Overview** until an account is connected, and as the top card in Settings until every required step is done.
 
 ```
-Welcome to Open Ledger
+Welcome to OpenBursar
 Three things left before your dashboard has data.
 
 ┌──────────────────────────────────────────────────────────────────┐
