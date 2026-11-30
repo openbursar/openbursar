@@ -787,15 +787,39 @@ unique index).
 Later, unscheduled: Vercel + Turso; plugin-owned tables; MCP prompts in packs; CSV mapping presets in packs;
 `save_query` for agents under the annotate scope; FX rates as the first `agent_data` consumer.
 
+### 12.9 Owner reprioritization (plugins first)
+
+The owner wants the plugin system proven next with a real plugin (home value via Zillow-style estimates). Revised
+order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1** → K1 → C1 → C2 → C3 → C4b,
+C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
+
+- **C4a Owner data core.** Branch `ext/c4a-data-core`. Deps: B1. Migration: `0008_data.sql` (`fin_data`, view
+  `agent_data`). Owns: the migration, `lib/data.ts`, `tests/db/data.test.ts`. Touches: `lib/sql-sandbox.ts`
+  (`AGENT_VIEWS`), `docs/contracts/agent-v1.json`. Done when: namespaced get/set/delete/list work; `agent_data.number`
+  is null for non-numeric text; values over 4 KiB are rejected; deleting a namespace removes it; `fin_data` itself
+  is not reachable through `query_sql` but `agent_data` is. **C4b** = the remainder of C4 (pack inputs, budget
+  sample) after C3. F1a now depends on C4a instead of C4.
+- **Z1 Home value plugin.** Branch `ext/z1-home-value`. Deps: F1c. Migration: none. Owns:
+  `examples/plugins/home-value/` (index.js, README.md), `tests/db/plugin-home-value.test.ts`. A provider plugin:
+  connect form takes an address (or several) and an estimate source; each property becomes an account of type
+  `other`/subtype `real_estate` whose balance is the latest estimate, with daily balance history from syncs and an
+  `x_home_value_*` MCP tool for estimate history. Sources: Zillow has no open public API (the Zestimate API was
+  retired; Zillow data now requires Bridge Interactive approval), so the plugin ships a source interface with
+  (1) RentCast AVM (free tier key), (2) Zillow via Bridge API for users who have access, (3) manual value. No
+  scraping. Done when, with fetch stubbed: a property connects, syncs a value into the account and balance history,
+  appears in net worth, a missing/invalid key surfaces as a connection error, and the plugin needs no core edits.
+- **K1 Custom categories.** Branch `ext/k1-categories`. Deps: B1. Migration: `0011_categories.sql`. Owner-defined
+  categories (table + settings UI + rules/packs accept them); built-in 17 remain the defaults.
+
 ## 13. Open questions
 
-1. **Owner-defined categories.** The pack format is safe either way (4.1), but non-US users and budgeters will ask.
-   Owner decision; not blocking.
+1. **Owner-defined categories.** DECIDED (owner): yes. Owners can define their own categories; packs may declare
+   them. Milestone K1.
 2. **A separate slot for machine guesses** (`category_auto`, user > rule > auto > provider) instead of writing
    `category_user`. Proposed: not yet; add with a test if bulk categorizers make "which of these did I choose"
    matter.
-3. **Scripts and the annotate scope.** A headless categorizer needs an OAuth grant today. Is that acceptable, or is
-   a second static token wanted?
+3. **Scripts and the annotate scope.** DECIDED (owner): issue plain tokens. A headless categorizer can use a
+   static bearer token scoped to annotate (created behind the fresh-auth gate, hashed at rest, revocable). G1.
 4. **Device checks before the Docker docs promise them:** Safari with cookies on `http://localhost`; claude.ai
    with a Tailscale Funnel hostname; whether the Claude Desktop app can reach a localhost connector.
 5. **Is a Deploy-button copy a fork?** Decides how the README words updates; the workflow in U1 works either way.
