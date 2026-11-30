@@ -22,7 +22,7 @@ Every deployment belongs to you alone. It uses your database, your provider keys
 | **OAuth that just works** | Uses Supabase Auth's OAuth 2.1 server. Add it as a custom connector in claude.ai and approve it once. |
 | **Read-only** | No code path moves money. |
 | **Try before you connect** | One click loads a demo household with 13 months of data, so you can test the dashboard and Claude before you have any bank keys. |
-| **Pluggable providers** | Plaid ships today, plus the Demo provider. Providers only fetch and normalize data; the core does the rest. SimpleFIN is next. |
+| **Pluggable providers** | Plaid and SimpleFIN (no approval needed, [about $15/year](docs/simplefin.md)) ship today, plus the Demo provider. Providers only fetch and normalize data; the core does the rest. |
 
 ## Setup (about 10 minutes)
 

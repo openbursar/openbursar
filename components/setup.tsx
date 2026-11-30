@@ -57,10 +57,11 @@ export async function SetupChecklist({ signedIn, ownerEmail }: { signedIn: boole
     const syncing = data.conns.some((c) => c.syncing);
     steps.push({
       key: "source", title: "Choose a data source", required: true, done: data.plaid.configured || hasConn,
-      aside: data.plaid.configured ? `Plaid ${data.plaid.env}` : hasConn ? "Demo data" : undefined,
+      aside: data.plaid.configured ? `Plaid ${data.plaid.env}` : hasConn ? (data.conns.some((c) => c.provider === "simplefin") ? "SimpleFIN" : "Demo data") : undefined,
       detail: <>
         <p><b>Plaid</b> connects 12,000+ US and Canadian banks, cards and brokerages. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a>, then copy your keys from <b>Developers → Keys</b>. Start with Sandbox; you can switch to Production later without redeploying.</p>
         <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
+        <p className="help">Don&rsquo;t want to apply for Plaid? <a className="card-link" href="/settings#sources">Use SimpleFIN instead</a>: no approval, $15/year.</p>
         <p className="help">No Plaid account yet? <ActionButton action={addDemo} className="btn-link">Try it with demo data</ActionButton> &mdash; a fictional household with 13 months of history. Remove it any time.</p>
       </>,
     });
