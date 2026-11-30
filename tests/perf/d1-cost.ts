@@ -82,7 +82,7 @@ async function measure<T>(group: string, name: string, fn: () => Promise<T>): Pr
 async function seed() {
   await startDb();
   const env = getEnv();
-  bindEnv({ ...env, DB: instrument(env.DB) } satisfies Env);
+  bindEnv({ ...env, DB: instrument(env.DB as D1Database) } satisfies Env);
   const { results: r } = await seedDemo();
   if (r[0].errors.length) throw new Error("demo sync failed: " + r[0].errors.join("; "));
   // Stretch the ~13 months of demo history to ~3 years by copying it back in time (fresh ids / external ids).

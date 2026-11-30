@@ -426,3 +426,14 @@ Replacements for Next features:
 Behaviour changes: filters, range links and sorting do full page loads (they were client navigations); the transactions search keeps its focus-less debounce but reloads the page; the "Saved." message of a new saved query and the rule form's message are shown briefly (rules) or dropped (queries) because the page reloads to show the new row; `CsvImport` no longer refreshes the "existing account" list after an import (visible on the next visit). `useActionState`/`useTransition` are gone; the Plaid keys form shows its success message for about a second before reloading.
 
 Not covered here: Plaid Link itself (needs keys), the OAuth consent page against a real MCP client (the unit tests cover `/authorize` with a stub page; the real page renders through `web.fetch`, checked in a browser through `wrangler dev`), Node/Docker serving (the web app is a plain `fetch` handler; a Node entry has to bind env with `bindEnv` and serve `public/assets` itself).
+
+## Runtime adapters (Node/Docker target, Vercel + Turso later)
+
+Code talks to a minimal D1-compatible contract (`lib/runtime/types.ts`): `SqlDb` (`prepare`, atomic `batch`, optional `exec`), `SqlStmt` (`bind`, `all`, `first(col?)`, `run`, optional `raw`) and `KvStore` (the KV subset workers-oauth-provider uses: `get` text/json, `put` with `expiration`/`expirationTtl`/`metadata`, `delete`, `list` prefix/limit/cursor). `D1Database` and `KVNamespace` satisfy it structurally, so the Worker passes its bindings to `bindEnv(env)` unchanged. `bindEnv` is now the only way bindings arrive (the OpenNext `getCloudflareContext` fallback in `lib/db.ts` is gone).
+
+- `lib/runtime/node-sqlite.ts`: `openNodeSqlite(path)` over built-in `node:sqlite` (Node >= 22.5, no native deps). Foreign keys on, WAL for files, D1 result shape (`{results, success, meta:{changes,last_row_id}}`), `batch` = BEGIN IMMEDIATE/COMMIT with ROLLBACK.
+- `lib/runtime/sql-kv.ts`: `new SqlKv(db)` is a `KvStore` over table `fin_kv` (`migrations/0005_kv.sql`; the table is unused on Cloudflare).
+- `lib/runtime/migrate.ts`: `migrate(db)` applies `migrations/*.sql` in order, one transaction per file, tracked in `d1_migrations` (same shape wrangler uses, so a database file can move between targets).
+- Tests: `tests/db/adapter.test.ts` runs one contract suite against local D1 (Miniflare) and node:sqlite. `npm test` is unchanged (D1); `npm run test:node` runs tests/db/** with `OB_TEST_DB=node` (tests/helpers/db.ts swaps in the adapter).
+
+Differences under node:sqlite: `meta.rows_read` is absent (D1 billing metric); integers beyond 2^53 throw instead of losing precision; there is no authorizer, so `readonlyQuery` relies on `lib/sql-sandbox.ts` alone (D1's authorizer additionally blocks ATTACH/PRAGMA); the 100-bound-parameter limit is not enforced by the adapter (the test helper wraps it in).
