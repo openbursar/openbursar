@@ -2,6 +2,7 @@
 // result shapes so lib/db.ts and the auth store run unchanged. Import this ONLY from Node entry points (never from
 // the Worker bundle).
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { ReadonlyWorker } from "./readonly-worker";
 import type { SqlDb, SqlResult, SqlStmt, SqlValue } from "./types";
 
 export type NodeSqliteOptions = { /** Default true. */ wal?: boolean; /** Statement cache size (default 256). */ cacheSize?: number };
@@ -31,6 +32,9 @@ export class NodeSqliteDb implements SqlDb {
   private totalChanges: StatementSync;
   private lastId: StatementSync;
   private cacheSize: number;
+  private ro?: ReadonlyWorker;
+  /** Defined only for file databases (a worker cannot open another connection to ":memory:"). */
+  readonly?: SqlDb["readonly"];
 
   constructor(path = ":memory:", opts: NodeSqliteOptions = {}) {
     this.raw = new DatabaseSync(path);
@@ -40,6 +44,9 @@ export class NodeSqliteDb implements SqlDb {
     this.raw.exec("PRAGMA busy_timeout = 5000");
     this.totalChanges = this.raw.prepare("select total_changes() as n");
     this.lastId = this.raw.prepare("select last_insert_rowid() as n");
+    if (path !== ":memory:" && path !== "") {
+      this.readonly = (sql, params, timeoutMs) => (this.ro ??= new ReadonlyWorker(path)).query(sql, params, timeoutMs);
+    }
   }
 
   /** @internal */
@@ -79,7 +86,7 @@ export class NodeSqliteDb implements SqlDb {
     return { count: 0, duration: 0 };
   }
 
-  close() { this.raw.close(); }
+  close() { void this.ro?.close(); this.raw.close(); }
 }
 
 class NodeStmt implements SqlStmt {
