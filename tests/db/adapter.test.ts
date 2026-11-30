@@ -1,3 +1,5 @@
+import path from "node:path";
+import { readdirSync } from "node:fs";
 // Adapter contract: the same assertions run against local D1 (Miniflare, the production engine) and the node:sqlite
 // adapter, so any behavioural drift between runtimes shows up here. Includes the KV contract (workers KV vs SqlKv).
 import "../helpers/db"; // applies the test env
@@ -153,7 +155,8 @@ for (const make of [d1Target, nodeTarget]) {
       const tables = (await db.prepare("select name from sqlite_master where type = 'table' and name like 'fin_%'").all<{ name: string }>()).results.map((r) => r.name);
       for (const n of ["fin_accounts", "fin_transactions", "fin_kv", "fin_settings"]) assert.ok(tables.includes(n), n);
       const names = (await db.prepare("select name from d1_migrations order by id").all<{ name: string }>()).results.map((r) => r.name);
-      assert.deepEqual(names, ["0001_schema.sql", "0002_views.sql", "0003_seed_queries.sql", "0004_rows_read.sql", "0005_kv.sql", "0006_agent_meta.sql"]);
+      const files = readdirSync(path.resolve(import.meta.dirname, "../../migrations")).filter((f) => f.endsWith(".sql")).sort();
+      assert.deepEqual(names, files);
       assert.deepEqual(await migrate(db), []); // idempotent
     });
 
