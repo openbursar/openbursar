@@ -244,6 +244,13 @@ Optional hardening: add Cloudflare Access (needs a Zero Trust org; Cloudflare as
 - **OpenNext vs vinext**: Cloudflare now recommends vinext for new Next apps; OpenNext remains supported.
 - Spike leftovers: deployed worker has probe endpoints, a demo-data owner that was reset, and an every-day cron; delete `openbursar-spike`, D1 `openbursar-spike` and KV `openbursar-spike-oauth` when done.
 
+## Decisions after the spike (Nov 30)
+- Real-device passkey test: **passed** (Don's phone, deployed spike).
+- Money stored as **integer cents**.
+- **One deploy-time secret** (passphrase = setup code; encryption key derived via HKDF).
+- Workers Paid recommended; code must still run on free where possible.
+- Port happens on branch `cloudflare`; Vercel version stays on `main`/`release` until cut-over.
+
 ## Phase 1 status
 
 - [x] Next.js 16 dashboard on Workers (OpenNext), real app built and sized
