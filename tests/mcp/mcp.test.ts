@@ -87,10 +87,11 @@ describe("protocol", () => {
     assert.ok(result.capabilities.tools);
     assert.match(result.instructions, /NEGATIVE amount = money out/);
   });
-  test("tools/list has exactly the 11 tools, each with a description and an object input schema; reads are annotated read-only", async () => {
+  test("tools/list has the 11 core tools + list_saved_queries; any others are saved-query tools (q_*); reads are annotated read-only", async () => {
     const { result } = await rpc("tools/list");
-    const names = result.tools.map((t: { name: string }) => t.name).sort();
-    assert.deepEqual(names, [...TOOLS].sort());
+    const names: string[] = result.tools.map((t: { name: string }) => t.name);
+    for (const n of [...TOOLS, "list_saved_queries"]) assert.ok(names.includes(n), `missing ${n}`);
+    for (const n of names) assert.ok([...TOOLS, "list_saved_queries"].includes(n) || /^q_[a-z0-9_]+$/.test(n), `unexpected tool ${n}`);
     for (const t of result.tools) {
       assert.ok(t.description.length > 20, t.name);
       assert.equal(t.inputSchema.type, "object", t.name);
