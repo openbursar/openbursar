@@ -52,6 +52,17 @@ const isPublicPath = (p: string) =>
 const redirectToLogin = (url: URL) =>
   Response.redirect(new URL("/login?next=" + encodeURIComponent(url.pathname + url.search), url).toString(), 302);
 
+/** Public liveness check for container healthchecks and uptime monitors: 200 when the database answers `select 1`. */
+async function healthz(env: WorkerEnv): Promise<Response> {
+  const h = { "content-type": "application/json", "cache-control": "no-store" };
+  try {
+    await env.DB.prepare("select 1").first();
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: h });
+  } catch {
+    return new Response(JSON.stringify({ ok: false }), { status: 503, headers: h });
+  }
+}
+
 export function createWorker(deps: Deps) {
   const defaultHandler = {
     async fetch(request: Request, env: WorkerEnv, ctx: CtxLike): Promise<Response> {
@@ -122,12 +133,13 @@ export function createWorker(deps: Deps) {
   }
 
   return {
-    fetch(req: Request, env: WorkerEnv, ctx: CtxLike): Promise<Response> {
+    async fetch(req: Request, env: WorkerEnv, ctx: CtxLike): Promise<Response> {
       const u = new URL(req.url);
+      if (u.pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) return healthz(env);
       if (u.pathname === "/.well-known/oauth-protected-resource" && req.method === "GET") {
         // Root form of RFC 9728 metadata (the provider only serves the path form), for clients that probe it without
         // following WWW-Authenticate.
-        return Promise.resolve(Response.json({ resource: u.origin + MCP_PATH, authorization_servers: [u.origin], bearer_methods_supported: ["header"], resource_name: "OpenBursar" }));
+        return Response.json({ resource: u.origin + MCP_PATH, authorization_servers: [u.origin], bearer_methods_supported: ["header"], resource_name: "OpenBursar" });
       }
       return providerFor(u.origin).fetch(req, env, ctx as any) as Promise<Response>;
     },
