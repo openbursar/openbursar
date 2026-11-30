@@ -33,7 +33,7 @@ export async function listAccounts(opts: { includeHidden?: boolean } = {}) {
     from agent_accounts
     where ${opts.includeHidden ? sql`true` : sql`not hidden`}
     order by institution, type, name`);
-  const accounts = rows.map((a) => ({ ...a, hidden: bool(a.hidden), in_base_currency: bool(a.in_base_currency) }));
+  const accounts = rows.map((a): Row => ({ ...a, hidden: bool(a.hidden), in_base_currency: bool(a.in_base_currency) }));
   const { baseCurrency } = await prefs();
   const otherCurrency = accounts.filter((a) => !a.hidden && !a.in_base_currency).map((a) => `${a.name} (${a.currency})`);
   const totals = accounts.reduce(
@@ -102,7 +102,7 @@ export async function searchTransactions(f: TxFilters) {
     where ${txWhere(f)}
     order by ${order}
     limit ${limit + 1} offset ${offset}`);
-  const transactions = rows.slice(0, limit).map((t) => ({ ...t, is_transfer: bool(t.is_transfer), pending: bool(t.pending) }));
+  const transactions = rows.slice(0, limit).map((t): Row => ({ ...t, is_transfer: bool(t.is_transfer), pending: bool(t.pending) }));
   return { transactions, truncated: rows.length > limit, next_offset: rows.length > limit ? offset + limit : null };
 }
 

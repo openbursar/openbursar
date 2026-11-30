@@ -8,7 +8,7 @@
 //   * leases are epoch-millisecond columns compared in SQL against a timestamp computed here.
 //   * the categorization rules run as one more set-based statement right after the batch (a rules failure must never
 //     fail the sync, so it is not part of the atomic batch).
-import { all, bindEnv, db, exec, first, inList, json, prepare, raw, sql, type Env, type Sql } from "./db";
+import { all, bindEnv, db, exec, first, inList, json, prepare, raw, sql, type Env, type ExecutionContext, type Sql } from "./db";
 import { decrypt, deriveKey, encrypt } from "./crypto";
 import { baseUrl } from "./settings";
 import { applyRulesSql, compiledRules } from "./rules";
@@ -350,6 +350,17 @@ export async function recentRefresh(): Promise<{ started_at: string } | undefine
   return first<{ started_at: string }>(sql`
     select started_at from fin_sync_runs where kind = 'refresh' and started_at > ${iso(Date.now() - REFRESH_COOLDOWN_MS)}
     order by started_at desc limit 1`);
+}
+
+/** Epoch ms until which the "Sync now" button is cooling down, or null. */
+export async function refreshCooldownUntil(): Promise<number | null> {
+  const r = await recentRefresh();
+  return r ? new Date(r.started_at).getTime() + REFRESH_COOLDOWN_MS : null;
+}
+
+/** Is any connection holding a live sync lease? */
+export async function anySyncing(): Promise<boolean> {
+  return !!(await first(sql`select 1 as x from fin_connections where sync_lease_until > ${Date.now()} limit 1`));
 }
 
 // ---------- scheduled (cron) ----------

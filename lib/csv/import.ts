@@ -1,7 +1,7 @@
 // Core-side orchestration of a CSV import (this is NOT a provider: it may touch the database).
 // Everything the browser says is re-validated here against the uploaded bytes.
 import { z } from "zod";
-import { db } from "../db";
+import { all, exec, first, inList, json, sql } from "../db";
 import { createConnection, syncConnection } from "../sync";
 import { csvProvider, csvAccountSchema, type CsvAccountInput, type CsvCursor, type Pending } from "../providers/csv";
 import { providerCtx, ProviderError } from "../providers";
@@ -100,22 +100,21 @@ export async function runImport(input: { text: string; fileName?: string; mappin
     throw new CsvError(`More than half of the rows could not be read (${norm.skipped.length} of ${norm.total}). Check the date format and column choices.`);
   }
   const rows = withExternalIds(norm.rows);
-  const sql = db();
-
   // Which of these ids does the target account already have?
   let connectionId: string | undefined;
   let existing = new Set<string>();
   let account: CsvAccountInput;
   let prior: CsvCursor | null = null;
   if (target.kind === "existing") {
-    const [c] = await sql<{ id: string; cursor: CsvCursor | null }[]>`
-      select id, cursor from fin.connections where id = ${target.connectionId} and provider = 'csv' and status <> 'disconnected'`;
-    if (!c?.cursor?.account) throw new CsvError("That CSV account no longer exists. Choose a different target.");
-    connectionId = c.id; prior = c.cursor; account = c.cursor.account;
+    const c = await first<{ id: string; cursor: string | null }>(sql`
+      select id, cursor from fin_connections where id = ${target.connectionId} and provider = 'csv' and status <> 'disconnected'`);
+    const cur0 = c?.cursor ? (JSON.parse(c.cursor) as CsvCursor) : null;
+    if (!c || !cur0?.account) throw new CsvError("That CSV account no longer exists. Choose a different target.");
+    connectionId = c.id; prior = cur0; account = cur0.account;
     const ids = rows.map((r) => r.externalId);
     for (let i = 0; i < ids.length; i += 5000) {
-      const got = await sql<{ external_id: string }[]>`
-        select external_id from fin.transactions where connection_id = ${connectionId} and external_id = any(${ids.slice(i, i + 5000)})`;
+      const got = await all<{ external_id: string }>(sql`
+        select external_id from fin_transactions where connection_id = ${connectionId} and external_id in ${inList(ids.slice(i, i + 5000))}`);
       for (const g of got) existing.add(g.external_id);
     }
   } else {
@@ -150,22 +149,27 @@ export async function runImport(input: { text: string; fileName?: string; mappin
     // import has been applied (sync clears it in the same transaction as the rows).
     let applied = false;
     for (let attempt = 0; attempt < 5 && !applied; attempt++) {
-      const [cur] = await sql<{ cursor: CsvCursor | null }[]>`select cursor from fin.connections where id = ${connectionId}`;
-      const start = cur?.cursor?.account ? cur.cursor : base;
+      const cur = await readCursor(connectionId);
+      const start = cur?.account ? cur : base;
       const next: CsvCursor = { ...start, pending };
-      await sql`update fin.connections set cursor = ${sql.json(next as never)} where id = ${connectionId}`;
+      await exec(sql`update fin_connections set cursor = ${json(next)} where id = ${connectionId}`);
       const res = await syncConnection(connectionId, "connect");
       if (res.errors.length && !res.skipped) throw new ProviderError(res.errors[0]);
-      const [after] = await sql<{ cursor: CsvCursor | null }[]>`select cursor from fin.connections where id = ${connectionId}`;
+      const after = { cursor: await readCursor(connectionId) };
       // Applied = our pending import was consumed (imports counter advanced), not merely absent.
       applied = !!after?.cursor && after.cursor.pending?.id !== pending.id && after.cursor.imports > start.imports;
       if (!applied) await sleep(1000 * (attempt + 1));
     }
     if (!applied) throw new ProviderError("Another sync was running; try the import again in a minute.");
   } catch (e) {
-    if (created && connectionId) await sql`delete from fin.connections where id = ${connectionId}`;
-    else if (connectionId) await sql`update fin.connections set cursor = jsonb_set(cursor, '{pending}', 'null'::jsonb) where id = ${connectionId} and cursor->'pending'->>'id' = ${pending.id}`;
+    if (created && connectionId) await exec(sql`delete from fin_connections where id = ${connectionId}`);
+    else if (connectionId) await exec(sql`update fin_connections set cursor = json_set(cursor, '$.pending', json('null')) where id = ${connectionId} and json_extract(cursor, '$.pending.id') = ${pending.id}`);
     throw e;
   }
   return summary;
+}
+
+async function readCursor(connectionId: string): Promise<CsvCursor | null> {
+  const r = await first<{ cursor: string | null }>(sql`select cursor from fin_connections where id = ${connectionId}`);
+  return r?.cursor ? (JSON.parse(r.cursor) as CsvCursor) : null;
 }
