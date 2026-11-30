@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+dist
+public/assets
+.wrangler
+.dev.vars
+.env*
+work
+docs
+tests
+cloudflare-spike
+*.md
+!package*.json

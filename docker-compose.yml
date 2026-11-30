@@ -1,0 +1,50 @@
+# OpenBursar on Docker. Quickstart: docs/docker.md
+#
+#   echo "a-long-random-passphrase-at-least-20-chars" > passphrase.txt   # keep a copy in your password manager
+#   docker compose up -d
+#   open http://localhost:3000
+#
+# For claude.ai, add a public HTTPS address with the Cloudflare Tunnel profile (docs/docker.md):
+#   BASE_URL=https://bursar.example.com TUNNEL_TOKEN=... docker compose --profile cloudflared up -d
+services:
+  openbursar:
+    image: ${OB_IMAGE:-ghcr.io/openbursar/openbursar:release}
+    build: .
+    restart: unless-stopped
+    ports:
+      # Loopback only: plain HTTP must never be reachable from your LAN. Use the tunnel for remote access.
+      - "127.0.0.1:${OB_PORT:-3000}:3000"
+    environment:
+      BASE_URL: ${BASE_URL:-http://localhost:3000}
+      OWNER_PASSPHRASE_FILE: /run/secrets/owner_passphrase
+      OB_SYNC: ${OB_SYNC:-on}
+    secrets:
+      - owner_passphrase
+    volumes:
+      - openbursar-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional: public HTTPS through a named Cloudflare Tunnel (needs a domain on Cloudflare).
+  # Point the tunnel's public hostname at http://openbursar:3000 in the Cloudflare dashboard.
+  cloudflared:
+    profiles: [cloudflared]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN to your Cloudflare Tunnel token}
+    depends_on:
+      openbursar:
+        condition: service_healthy
+
+secrets:
+  owner_passphrase:
+    file: ./passphrase.txt
+
+volumes:
+  openbursar-data:
