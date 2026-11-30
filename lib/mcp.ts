@@ -3,33 +3,34 @@ import { z } from "zod";
 import { db, readonlyQuery } from "./db";
 import { syncAll } from "./sync";
 import * as q from "./queries";
+import { localDate, prefs } from "./settings";
 
 const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card and brokerage data (via Plaid).
 - Start with \`overview\` for a snapshot; then drill down with the other tools.
 - Sign convention everywhere: NEGATIVE amount = money out, POSITIVE = money in. Summaries also give \`spent\` and \`received\` as positive magnitudes.
 - Dates are YYYY-MM-DD. Balance/holdings history only exists from the day the account was first connected (see overview.data.history_since).
-- Transfers between own accounts and credit-card payments are excluded from spending by default.
+- Transfers between own accounts and credit-card payments (is_transfer) are excluded from spending by default.
+- Totals are in the base currency; accounts in other currencies are listed separately.
 - Data refreshes automatically; call \`refresh\` only if the user needs up-to-the-minute data.
 - For questions the tools don't cover, use \`query_sql\` against the agent.* views.`;
 
 const SQL_SCHEMA = `Views (schema "agent", search_path is set so you can omit the prefix):
-- accounts(account_id, institution, name, mask, type, subtype, current_balance, available_balance, credit_limit, currency, net_worth_contribution, hidden, item_id, connection_status, last_synced_at)
-- transactions(id, date, authorized_date, amount, currency, merchant, description, logo_url, category, category_detailed, pending, payment_channel, account_id, account, account_mask, institution)
-- balance_history(date, account_id, account, type, current, available, net_worth_contribution)
+- accounts(account_id, institution, name, mask, type, subtype, current_balance, available_balance, credit_limit, currency, net_worth_contribution, hidden, in_base_currency, connection_id, provider, connection_status, last_synced_at)
+- transactions(id, date, authorized_date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending, payment_channel, note, account_id, account, account_mask, institution)
+- balance_history(date, account_id, account, type, currency, current, available, net_worth_contribution)
 - net_worth_daily(date, assets, liabilities, net_worth)
 - holdings(as_of, account_id, account, institution, ticker, security, security_type, quantity, price, value, cost_basis, unrealized_gain, currency)   -- latest snapshot
 - holding_history(date, account_id, account, ticker, security, security_type, quantity, price, value, cost_basis)
 - portfolio_value_daily(date, account_id, account, value, cost_basis)
 - investment_transactions(id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account)
 - recurring(id, direction, merchant, description, category, frequency, average_amount, last_amount, first_date, last_date, predicted_next_date, is_active, status, account_id, account)
-amount: negative = money out. category = Plaid personal_finance_category primary (e.g. FOOD_AND_DRINK, TRANSPORTATION, TRANSFER_OUT).`;
+amount: negative = money out. category uses Plaid's primary taxonomy (e.g. FOOD_AND_DRINK, TRANSPORTATION, RENT_AND_UTILITIES). Filter "not is_transfer" for real spending.`;
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const interval = z.enum(["day", "week", "month"]);
 const RO = { readOnlyHint: true, openWorldHint: false } as const;
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data) }] });
-const defaultStart = (days: number) => new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
-const today = () => new Date().toISOString().slice(0, 10);
+const local = async (offsetDays = 0) => localDate((await prefs()).timezone, offsetDays);
 
 export function buildServer() {
   const server = new McpServer({ name: "openbursar", version: "0.1.0" }, { instructions: INSTRUCTIONS });
@@ -75,7 +76,7 @@ export function buildServer() {
     },
     annotations: RO,
   }, async (a) => {
-    const opts = { ...a, start_date: a.start_date ?? defaultStart(30), end_date: a.end_date ?? today() };
+    const opts = { ...a, start_date: a.start_date ?? (await local(-30)), end_date: a.end_date ?? (await local()) };
     const current = await q.spendingSummary(opts);
     return json(a.compare_previous ? { current, previous: await q.previousPeriod(opts) } : current);
   });
@@ -124,7 +125,7 @@ export function buildServer() {
   server.registerTool("refresh", {
     title: "Sync now",
     description: "Sync the latest data the banks have already provided (transactions, balances, holdings). Use only when the user needs up-to-the-minute data; data also syncs automatically via webhooks and daily. Limited to once every 5 minutes.",
-    inputSchema: { item_id: z.string().uuid().optional().describe("Sync one connection; default all") },
+    inputSchema: { connection_id: z.string().uuid().optional().describe("Sync one connection (from list_accounts); default all") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (a) => {
     const [recent] = await db()`
@@ -133,7 +134,7 @@ export function buildServer() {
     if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent.started_at });
     // Plain sync only. Plaid's /transactions/refresh (forcing banks to re-poll) is billed per call,
     // so it is never triggered by agents.
-    const results = await syncAll("refresh", { itemId: a.item_id, recurring: true });
+    const results = await syncAll("refresh", { connectionId: a.connection_id });
     return json({ status: "ok", results });
   });
 
