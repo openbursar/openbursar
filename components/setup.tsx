@@ -6,6 +6,7 @@ import { relativeTime } from "@/lib/format";
 import { addDemo, addSandboxBank } from "@/app/actions";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller } from "./client";
 import { PlaidKeysForm } from "./setup-forms";
+import { SimplefinConnect } from "./simplefin-connect";
 import { IconCheck, IconExternal, IconWarn } from "./icons";
 
 type State = "done" | "current" | "todo" | "fail" | "optional";
@@ -55,14 +56,28 @@ export async function SetupChecklist({ signedIn, ownerEmail }: { signedIn: boole
   if (data) {
     const hasConn = data.conns.length > 0;
     const syncing = data.conns.some((c) => c.syncing);
+    const sourceNames = (() => {
+      const label: Record<string, string> = { plaid: "Plaid", simplefin: "SimpleFIN", snaptrade: "SnapTrade", csv: "CSV import", demo: "Demo data" };
+      const names = [...new Set(data.conns.map((c) => label[c.provider as string] ?? String(c.provider)))];
+      for (const p of data.configured) if (!names.includes(p.name)) names.push(p.name);
+      if (data.plaid.configured && data.conns.length === 0) return names.map((n) => (n === "Plaid" ? `Plaid ${data.plaid.env}` : n));
+      return names;
+    })();
     steps.push({
-      key: "source", title: "Choose a data source", required: true, done: data.plaid.configured || hasConn,
-      aside: data.plaid.configured ? `Plaid ${data.plaid.env}` : hasConn ? (data.conns.some((c) => c.provider === "simplefin") ? "SimpleFIN" : "Demo data") : undefined,
+      key: "source", title: "Choose a data source", required: true, done: data.configured.length > 0 || hasConn,
+      aside: sourceNames.length ? sourceNames.join(" + ") : undefined,
       detail: <>
-        <p><b>Plaid</b> connects 12,000+ US and Canadian banks, cards and brokerages. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a>, then copy your keys from <b>Developers → Keys</b>. Start with Sandbox; you can switch to Production later without redeploying.</p>
-        <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
-        <p className="help">Don&rsquo;t want to apply for Plaid? <a className="card-link" href="/settings#sources">Use SimpleFIN instead</a>: no approval, $15/year.</p>
-        <p className="help">No Plaid account yet? <ActionButton action={addDemo} className="btn-link">Try it with demo data</ActionButton> &mdash; a fictional household with 13 months of history. Remove it any time.</p>
+        <p><b>Recommended: SimpleFIN for banks + SnapTrade for investments.</b> No approval needed. SimpleFIN is about $15/year and SnapTrade Personal is free. Together they cover bank and card transactions plus brokerage holdings.</p>
+        <div className="row"><Link className="btn btn-primary" href="/settings#sources">Set up SimpleFIN and SnapTrade</Link></div>
+        <p className="help mt-2"><b>Plaid</b> is the all-in-one alternative: 24 months of history and categories from one provider. It needs a Plaid developer account, and real accounts need Production approval from Plaid.</p>
+        <details>
+          <summary className="btn-link">Use Plaid instead</summary>
+          <div className="mt-2">
+            <p>Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a>, then copy your keys from <b>Developers → Keys</b>. Start with Sandbox; you can switch to Production later without redeploying.</p>
+            <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
+          </div>
+        </details>
+        <p className="help mt-2">Just looking around? <ActionButton action={addDemo} className="btn-link">Try it with demo data</ActionButton> &mdash; a fictional household with 13 months of history. Remove it any time.</p>
       </>,
     });
     steps.push({
@@ -75,9 +90,13 @@ export async function SetupChecklist({ signedIn, ownerEmail }: { signedIn: boole
         {data.plaid.configured ? <div className="row">
           <PlaidLinkButton label="Connect a bank or card" />
           <PlaidLinkButton kind="brokerage" label="Connect a brokerage" className="btn btn-secondary" />
-        </div> : null}
+        </div> : <>
+          <p>Paste a setup token from the <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> to link your banks and cards.</p>
+          <SimplefinConnect />
+          {data.configured.length ? <p className="help mt-2">To add investments, connect SnapTrade in <Link className="card-link" href="/settings#sources">Settings → Data sources</Link>.</p> : null}
+        </>}
         {data.plaid.env === "sandbox" ? <p className="help">In Sandbox, log into any test bank with <code>user_good</code> / <code>pass_good</code>, or <ActionButton action={addSandboxBank} className="btn-link">add a test bank instantly</ActionButton>.</p> : null}
-        {!data.plaid.configured ? <ActionButton action={addDemo} className="btn btn-primary">Load demo data</ActionButton> : null}
+        {!data.plaid.configured ? <p className="help mt-2">Or <ActionButton action={addDemo} className="btn-link">load demo data</ActionButton> instead.</p> : null}
       </>,
     });
     const aiOk = infra.oauthServer?.ok && infra.jwks?.ok;

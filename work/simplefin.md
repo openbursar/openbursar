@@ -32,7 +32,7 @@ A `simplefin` provider (setup token -> access URL -> accounts/transactions) behi
 - **needs_reauth**: HTTP 401/403 on the access URL throws `ProviderError(needsReauth)`; `con.auth`/`gen.auth` codes (v2) or auth-sounding messages (v1) return the batch with `status: "needs_reauth"` so data still applies. 402 and 429 are plain errors.
 - **SSRF/safety:** the setup token is user input and the server POSTs to it, so claim and access URLs must be https and not localhost/private/link-local hosts. Redirects on claim are followed manually (a 302 would turn the POST into a GET), https only, 3 hops. fetch can't take credentials in the URL, so they go in an Authorization header. Access-URL GETs refuse redirects.
 - `disconnect` is a no-op (nothing to revoke); docs tell the user to also disable the app on the Bridge.
-- No `configSchema`. Holdings capability false: holdings returned by the demo are left in `raw` only.
+- No `configSchema`.
 
 ## Open questions / issues
 - Reconnecting with a fresh token yields a new username, hence a new connection and duplicate accounts and transactions until the old one is removed. A merge/relink flow would fix it.
