@@ -66,11 +66,6 @@ export function createWorker(deps: Deps) {
       if (path.startsWith("/auth/")) return (await handlePasskeyRoute(req, env)) ?? new Response("Not found", { status: 404 });
       if (path === "/authorize") return handleAuthorize(req, env, ctx, deps.openNext);
 
-      if (path === "/.well-known/oauth-protected-resource") {
-        // Root form of RFC 9728 metadata, for clients that probe it without following WWW-Authenticate.
-        return Response.json({ resource: url.origin + MCP_PATH, authorization_servers: [url.origin], scopes_supported: [SCOPE], bearer_methods_supported: ["header"], resource_name: "OpenBursar" });
-      }
-
       if (isPublicPath(path)) return deps.openNext.fetch(req, env, ctx);
 
       const sess = await sessionFromRequest(req, env);
@@ -117,13 +112,13 @@ export function createWorker(deps: Deps) {
       scopesSupported: [SCOPE],
       resourceMetadata: { resource: origin + MCP_PATH, authorization_servers: [origin], resource_name: "OpenBursar" },
       // Optional static bearer for scripts (MCP_TOKEN), checked only when the token is not one the provider issued.
-      resolveExternalToken: async ({ token, env }) => {
+      resolveExternalToken: async ({ token, env }: { token: string; env: unknown }) => {
         const t = (env as WorkerEnv).MCP_TOKEN;
         if (t && t.length >= 16 && (await safeEqual(token, t))) return { props: { static: true }, audience: origin + MCP_PATH };
         return null;
       },
       // Put the client and grant ids on the access token's props so "last used" can be attributed per client.
-      tokenExchangeCallback: ({ props, clientId, grantId }) => ({ accessTokenProps: { ...(props ?? {}), clientId, grantId } }),
+      tokenExchangeCallback: ({ props, clientId, grantId }: { props?: object; clientId: string; grantId: string }) => ({ accessTokenProps: { ...(props ?? {}), clientId, grantId } }),
     } as any);
     providers.set(origin, p);
     return p;
@@ -131,6 +126,12 @@ export function createWorker(deps: Deps) {
 
   return {
     fetch(req: Request, env: WorkerEnv, ctx: CtxLike): Promise<Response> {
+      const u = new URL(req.url);
+      if (u.pathname === "/.well-known/oauth-protected-resource" && req.method === "GET") {
+        // Root form of RFC 9728 metadata (the provider only serves the path form), for clients that probe it without
+        // following WWW-Authenticate.
+        return Promise.resolve(Response.json({ resource: u.origin + MCP_PATH, authorization_servers: [u.origin], bearer_methods_supported: ["header"], resource_name: "OpenBursar" }));
+      }
       return run(req, env, ctx, () => providerFor(new URL(req.url).origin).fetch(req, env, ctx as any) as Promise<Response>);
     },
     async scheduled(_event: unknown, env: WorkerEnv, ctx: CtxLike) {
