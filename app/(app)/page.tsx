@@ -1,8 +1,8 @@
 import Link from "next/link";
 import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
-import { getOwner } from "@/lib/supabase/server";
-import { db } from "@/lib/db";
+import { getOwner } from "@/lib/owner";
+import { anySyncing, refreshCooldownUntil } from "@/lib/sync";
 import { initials, longDate, mask, money, moneyWhole, percent, plainDate, toneOf } from "@/lib/format";
 import { refreshAll } from "@/app/actions";
 import { SetupChecklist } from "@/components/setup";
@@ -28,7 +28,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     return (
       <>
         <PageHead title="Welcome to OpenBursar" subtitle="A few steps left before your dashboard has data." />
-        <SetupChecklist signedIn ownerEmail={owner?.email} />
+        <SetupChecklist signedIn />
       </>
     );
   }
@@ -38,8 +38,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const [ov, { accounts, totals }, pace, series, income, recent, cooldown, syncing] = await Promise.all([
     q.overview(), q.listAccounts(), q.spendingPace(), q.typeSeries(30), q.incomeThisMonth(),
     q.searchTransactions({ limit: 6 }),
-    db()`select max(started_at) + interval '5 minutes' as until from fin.sync_runs where kind = 'refresh' and started_at > now() - interval '5 minutes'`,
-    db()`select 1 from fin.connections where sync_lease_until > now() limit 1`,
+    refreshCooldownUntil(),
+    anySyncing(),
   ]);
 
   // Net-worth history with range presets (default 1Y, or All while there's under a year of history).
@@ -66,12 +66,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
 
   const paceDelta = pace.hasTypical && pace.current.length
     ? pace.current[pace.current.length - 1].value - (pace.typical[pace.day - 1]?.value ?? 0) : null;
-  const cooldownUntil = cooldown[0]?.until ? new Date(String(cooldown[0].until)).getTime() : null;
+  const cooldownUntil = cooldown;
 
   return (
     <>
       <PageHead title="Overview" subtitle={longDate(today)} actions={<RefreshButton action={refreshAll} cooldownUntil={cooldownUntil} />} />
-      <SyncPoller active={syncing.length > 0} />
+      <SyncPoller active={syncing} />
 
       {broken.length === 1 ? (
         <Banner title={`${broken[0].institution_name ?? "A connection"} needs attention.`}

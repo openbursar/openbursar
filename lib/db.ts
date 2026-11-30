@@ -4,7 +4,10 @@
 //   * in the Worker entry (src/worker.ts calls bindEnv(env) first thing in fetch()/scheduled()),
 //   * in tests and scripts (bindEnv({ DB, ... }) with a local D1 from wrangler's getPlatformProxy).
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import type { D1Database, D1PreparedStatement, ExecutionContext, Fetcher, KVNamespace } from "@cloudflare/workers-types";
 import { SqlRejected, validateSelect } from "./sql-sandbox";
+
+export type { D1Database, D1PreparedStatement, ExecutionContext };
 
 /** Worker bindings and secrets. Optional entries are plain vars/secrets users may set. */
 export type Env = {
@@ -55,7 +58,8 @@ export const db = (): D1Database => getEnv().DB;
 
 // ---------- a tiny SQL builder: tagged templates with composable fragments ----------
 
-export type Row = Record<string, unknown>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Row = Record<string, any>;
 
 /** A SQL fragment with positional (?) parameters. Nest fragments freely; values are always bound, never spliced. */
 export class Sql {

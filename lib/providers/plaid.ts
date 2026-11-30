@@ -1,3 +1,4 @@
+import { envVar } from "../env";
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from "jose";
 import {
   Configuration, CountryCode, PlaidApi, PlaidEnvironments, Products,
@@ -29,7 +30,7 @@ function client(c: PlaidConfig): PlaidApi {
   return api;
 }
 
-const countryCodes = () => (process.env.PLAID_COUNTRY_CODES ?? "US").split(",").map((x) => x.trim().toUpperCase() as CountryCode);
+const countryCodes = () => (envVar("PLAID_COUNTRY_CODES") ?? "US").split(",").map((x) => x.trim().toUpperCase() as CountryCode);
 const errData = (e: unknown) => (e as { response?: { data?: { error_code?: string; error_message?: string; display_message?: string } } })?.response?.data;
 export const errCode = (e: unknown) => errData(e)?.error_code;
 
@@ -103,9 +104,9 @@ export const plaidProvider: Provider<PlaidConfig> = {
   configSchema,
 
   configFromEnv() {
-    const e = process.env;
-    if (!e.PLAID_CLIENT_ID || !e.PLAID_SECRET) return undefined;
-    return { clientId: e.PLAID_CLIENT_ID, secret: e.PLAID_SECRET, env: e.PLAID_ENV === "production" ? "production" : "sandbox" };
+    const id = envVar("PLAID_CLIENT_ID"), secret = envVar("PLAID_SECRET");
+    if (!id || !secret) return undefined;
+    return { clientId: id, secret, env: envVar("PLAID_ENV") === "production" ? "production" : "sandbox" };
   },
 
   async validateConfig(config) {
@@ -121,9 +122,9 @@ export const plaidProvider: Provider<PlaidConfig> = {
       user: { client_user_id: "owner" },
       client_name: "OpenBursar",
       country_codes: countryCodes(),
-      language: process.env.PLAID_LANGUAGE ?? "en",
+      language: envVar("PLAID_LANGUAGE") ?? "en",
       webhook: `${ctx.baseUrl}/api/webhooks/plaid`,
-      ...(process.env.PLAID_REDIRECT_URI ? { redirect_uri: process.env.PLAID_REDIRECT_URI } : {}),
+      ...(envVar("PLAID_REDIRECT_URI") ? { redirect_uri: envVar("PLAID_REDIRECT_URI") } : {}),
     };
     try {
       if (input.connection?.secret) {
