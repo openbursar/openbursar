@@ -5,8 +5,11 @@
 import { build } from "esbuild";
 import { rmSync } from "node:fs";
 import path from "node:path";
+import { generatePlugins, reportPluginSizes } from "./gen-plugins.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
+// The Worker (wrangler runs this script as its build step) imports plugins/.registry.ts, so it is generated here.
+generatePlugins();
 const outdir = path.join(root, "public/assets");
 rmSync(outdir, { recursive: true, force: true });
 
@@ -26,3 +29,4 @@ const result = await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 for (const [f, m] of Object.entries(result.metafile.outputs)) console.log(`${path.relative(root, f)}  ${(m.bytes / 1024).toFixed(1)} KiB`);
+await reportPluginSizes();
