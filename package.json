@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs all",
     "test:unit": "node scripts/test.mjs unit",
-    "test:db": "node scripts/test.mjs db"
+    "test:db": "node scripts/test.mjs db",
+    "perf:d1": "node --import tsx tests/perf/d1-cost.ts"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.4.0",

@@ -14,6 +14,18 @@ async function dates() {
 /** Transfers between your own accounts and credit-card payments are not spending (providers/rules set is_transfer). */
 const NOT_TRANSFER = sql`not is_transfer`;
 
+/**
+ * agent_transactions without its two joins. D1 bills rows READ and the view reads a transaction + its account + its
+ * connection per row, so every aggregate over it costs 3x. Use this for anything that only needs transaction columns
+ * (totals, summaries, filters); join accounts/connections afterwards for just the rows you return.
+ * MUST stay column-for-column identical to agent_transactions in migrations/0002_views.sql (minus the account and institution columns).
+ */
+const TX_FLAT = raw(`(select t.id, t.date, t.authorized_date, t.amount_cents / 100.0 as amount, t.currency,
+       coalesce(t.merchant, t.description) as merchant, t.description, t.logo_url,
+       coalesce(t.category_user, t.category_rule, t.category_provider, 'UNCATEGORIZED') as category,
+       t.category_detailed, coalesce(t.is_transfer_rule, t.is_transfer) as is_transfer, t.pending, t.payment_channel, t.note,
+       t.account_id, t.connection_id from fin_transactions t)`);
+
 export type Interval = "day" | "week" | "month";
 
 /** Start of the period containing `col` as text: day = the date, week = Monday (like Postgres date_trunc), month = YYYY-MM. */
@@ -91,24 +103,25 @@ function txWhere(f: TxFilters) {
 export async function searchTransactions(f: TxFilters) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 500);
   const offset = Math.max(f.offset ?? 0, 0);
-  const order = {
-    date_desc: sql`date desc, id`, date_asc: sql`date asc, id`,
-    amount_asc: sql`amount asc, date desc`, amount_desc: sql`amount desc, date desc`,
-  }[f.sort ?? "date_desc"];
+  const sort = f.sort ?? "date_desc";
+  const order = (p: string) => raw({
+    date_desc: `${p}date desc, ${p}id`, date_asc: `${p}date asc, ${p}id`,
+    amount_asc: `${p}amount asc, ${p}date desc`, amount_desc: `${p}amount desc, ${p}date desc`,
+  }[sort]);
+  // Filter, sort and page on the flat table, then join account/connection for the page only (see TX_FLAT).
   const rows = await all(sql`
-    select id, date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending,
-           payment_channel, note, account_id, account, account_mask, institution
-    from agent_transactions
-    where ${txWhere(f)}
-    order by ${order}
-    limit ${limit + 1} offset ${offset}`);
+    select f.id, f.date, f.amount, f.currency, f.merchant, f.description, f.logo_url, f.category, f.category_detailed, f.is_transfer, f.pending,
+           f.payment_channel, f.note, f.account_id, a.name as account, a.mask as account_mask, c.institution_name as institution
+    from (select * from ${TX_FLAT} where ${txWhere(f)} order by ${order("")} limit ${limit + 1} offset ${offset}) f
+    join fin_accounts a on a.id = f.account_id join fin_connections c on c.id = f.connection_id
+    order by ${order("f.")}`);
   const transactions = rows.slice(0, limit).map((t): Row => ({ ...t, is_transfer: bool(t.is_transfer), pending: bool(t.pending) }));
   return { transactions, truncated: rows.length > limit, next_offset: rows.length > limit ? offset + limit : null };
 }
 
 /** Count and net total of the filtered set (Transactions page header). */
 export async function transactionTotals(f: TxFilters) {
-  const r = await first(sql`select count(*) as n, round(coalesce(sum(amount), 0), 2) as net from agent_transactions where ${txWhere(f)}`);
+  const r = await first(sql`select count(*) as n, round(coalesce(sum(amount), 0), 2) as net from ${TX_FLAT} where ${txWhere(f)}`);
   return { count: Number(r?.n ?? 0), net: Number(r?.net ?? 0) };
 }
 
@@ -128,6 +141,7 @@ export async function spendingSummary(o: {
     week: bucketExpr("week"),
     account: sql`account`,
   }[o.group_by];
+  const src = o.group_by === "account" ? raw("agent_transactions") : TX_FLAT; // only the account name needs the join
   const timeGroup = o.group_by === "month" || o.group_by === "week";
   const where = (start: string, end: string) => sql`
     date between ${start} and ${end}
@@ -141,7 +155,7 @@ export async function spendingSummary(o: {
            round(sum(case when amount > 0 then amount else 0 end), 2) as received,
            round(sum(amount), 2) as net,
            count(*) as transactions
-    from agent_transactions where ${where(o.start_date, o.end_date)}
+    from ${src} where ${where(o.start_date, o.end_date)}
     group by 1
     order by ${timeGroup ? sql`1 asc` : sql`2 desc`}
     limit ${limit}`);
@@ -149,7 +163,7 @@ export async function spendingSummary(o: {
     select round(sum(case when amount < 0 then -amount else 0 end), 2) as spent,
            round(sum(case when amount > 0 then amount else 0 end), 2) as received,
            round(sum(amount), 2) as net, count(*) as transactions
-    from agent_transactions where ${where(o.start_date, o.end_date)}`);
+    from ${src} where ${where(o.start_date, o.end_date)}`);
   return { start_date: o.start_date, end_date: o.end_date, group_by: o.group_by, totals: tot as Row, groups };
 }
 
@@ -298,7 +312,7 @@ export async function overview() {
     spendingSummary({ start_date: lastMonthStart, end_date: sameDayLastMonth, group_by: "month" }),
     all(sql`select round(avg(spent), 2) as avg_spent from (
           select strftime('%Y-%m', date) as m, sum(case when amount < 0 then -amount else 0 end) as spent
-          from agent_transactions
+          from ${TX_FLAT}
           where date >= ${threeMonthsAgo.toISOString().slice(0, 10)} and date < ${monthStart} and ${NOT_TRANSFER}
           group by 1)`),
     spendingSummary({ start_date: monthStart, end_date: today, group_by: "category", limit: 5 }),
@@ -365,7 +379,7 @@ export async function spendingPace() {
   const rows = await all<{ m: string; d: number; spent: number }>(sql`
     select substr(date, 1, 7) as m, cast(substr(date, 9, 2) as integer) as d,
            sum(case when amount < 0 then -amount else 0 end) as spent
-    from agent_transactions
+    from ${TX_FLAT}
     where date >= ${prev[0] + "-01"} and date <= ${today} and ${NOT_TRANSFER}
     group by 1, 2`);
   const daily = new Map<string, Map<number, number>>();
@@ -405,7 +419,7 @@ export async function typeSeries(days = 30) {
 export async function incomeThisMonth() {
   const { today } = await dates();
   const r = await first(sql`
-    select round(coalesce(sum(amount), 0), 2) as income from agent_transactions
+    select round(coalesce(sum(amount), 0), 2) as income from ${TX_FLAT}
     where date >= ${today.slice(0, 8) + "01"} and amount > 0 and not is_transfer`);
   return Number(r?.income ?? 0);
 }

@@ -17,7 +17,8 @@ describe("schema conventions (what makes the validator sound)", () => {
     const views = (await T`select name from sqlite_master where type = 'view' and name like 'agent\\_%' escape '\\' order by name`).map((r) => String(r.name));
     assert.deepEqual(views, [...AGENT_VIEWS].sort());
     const created = migrationFiles().flatMap((f) => migrationStatements(f)).map((s) => /^create view (\w+)/i.exec(s)?.[1]).filter(Boolean);
-    assert.deepEqual([...created].sort(), [...AGENT_VIEWS].sort(), "no view is created outside the list");
+    // a later migration may drop and re-create a view (0004 does), so compare the distinct names
+    assert.deepEqual([...new Set(created)].sort(), [...AGENT_VIEWS].sort(), "no view is created outside the list");
   });
 
   test("every table is fin_*, or SQLite/D1 internal; every view is agent_*", async () => {
@@ -33,7 +34,7 @@ describe("schema conventions (what makes the validator sound)", () => {
     const defs = await T`select name, sql from sqlite_master where type = 'view'`;
     for (const d of defs) {
       const tables = [...String(d.sql).matchAll(/\b(?:from|join)\s+(\w+)/gi)].map((m) => m[1].toLowerCase());
-      for (const t of tables) assert.match(t, /^(fin_|agent_|days|latest|filled|accts|pick)/, `${d.name} reads ${t}`);
+      for (const t of tables) assert.match(t, /^(fin_|agent_|days|walk|latest|filled|accts|pick)/, `${d.name} reads ${t}`);
     }
   });
 });
