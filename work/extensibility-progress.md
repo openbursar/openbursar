@@ -6,5 +6,9 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 
 | Milestone | Status | Notes |
 |---|---|---|
-| A1a Node entry | in progress | |
+| A1a Node entry | merged | src/node.ts, dist/server.mjs; OAuth works on Node via cloudflare:workers stub |
 | B1 Contract snapshot | in progress | migration 0006 |
+| A1b Node hardening | in progress | |
+| A1c Read-only worker | in progress | |
+| A2 Scheduler + backup | in progress | |
+| S1 Fresh-auth gate | in progress | |
