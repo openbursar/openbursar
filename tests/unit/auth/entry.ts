@@ -10,6 +10,7 @@ const dashboard = {
     if (url.pathname === "/__test/grants") return Response.json(await listGrants(env));
     if (url.pathname === "/__test/revoke") { await revokeGrant(env, url.searchParams.get("id")!); return Response.json({ ok: true }); }
     if (url.pathname === "/oauth/consent") {
+      if (env.DASHBOARD_FAIL) return new Response("boom", { status: 500 });
       const hdr = req.headers.get("x-ob-consent");
       if (!hdr) return new Response("expired", { status: 400 });
       return new Response(`CONSENT-PAGE ${atob(hdr.replace(/-/g, "+").replace(/_/g, "/"))}`, { status: 200, headers: { "content-type": "text/html" } });
