@@ -1,3 +1,5 @@
+> **Note:** the deployment target is now Cloudflare (Workers + D1 + KV), not Vercel + Supabase. This document is the original design record; see [work/cloudflare.md](work/cloudflare.md) for the current architecture.
+
 # OpenBursar — self-hosted finance dashboard + MCP server (design)
 
 An open-source template anyone can deploy to **their own** Vercel + Supabase + Plaid accounts. Each person ends up with:
