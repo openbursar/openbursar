@@ -1,9 +1,5 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# Notes for coding agents
 
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
+- Web layer: Hono (`src/web`), server-rendered with `hono/jsx`; interactive pieces are islands (`src/islands`) bundled by `npm run build` into `public/assets`. See "Web layer (Hono)" in `work/cloudflare.md`.
+- Server code stays runtime-neutral: no Cloudflare-specific imports in `src/web`, `src/ui`, `src/islands` (bindings arrive via `lib/db.ts`).
+- Tests: `npm test` (needs `OWNER_PASSPHRASE` set to 12+ characters; CI uses `ci-test-passphrase-0000000000`).

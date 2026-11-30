@@ -31,7 +31,7 @@ jobs:
       - name: Tests (unit, D1 database, query_sql sandbox, schema conventions)
         run: npm test
 
-      - name: Build (OpenNext for Cloudflare)
+      - name: Build (client bundle)
         run: npm run build
 
       - name: Bundle size (gzip) against the 3 MiB free-plan limit
