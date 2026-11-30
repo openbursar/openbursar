@@ -1,0 +1,27 @@
+// `npm run build:server`: bundles the Node entry (src/node.ts) into dist/server.mjs with esbuild.
+// `cloudflare:workers` (imported by @cloudflare/workers-oauth-provider, unresolvable on Node) is aliased to a stub.
+// node:sqlite and other node: builtins stay external. The bundle expects ../public and ../migrations next to dist/.
+import { build } from "esbuild";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+export async function buildServer({ outfile = path.join(root, "dist/server.mjs"), logLevel = "warning" } = {}) {
+  const result = await build({
+    entryPoints: [path.join(root, "src/node.ts")],
+    outfile, bundle: true, format: "esm", platform: "node", target: "node22", metafile: true, logLevel,
+    alias: { "cloudflare:workers": path.join(root, "lib/runtime/cf-workers-stub.ts") },
+    tsconfig: path.join(root, "tsconfig.json"),
+    jsx: "automatic", jsxImportSource: "hono/jsx",
+    define: { "process.env.NODE_ENV": '"production"' },
+    // Some CommonJS dependencies (plaid's axios) call require() for node builtins.
+    banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+  });
+  return { outfile, bytes: result.metafile.outputs[path.relative(process.cwd(), outfile)]?.bytes };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { outfile, bytes } = await buildServer();
+  console.log(`${path.relative(root, outfile)}  ${bytes ? (bytes / 1024).toFixed(1) + " KiB" : ""}`);
+}

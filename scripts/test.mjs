@@ -11,9 +11,11 @@ const globs = {
   all: ["tests/**/*.test.ts"],
   // The data layer + the adapter contract suite on the node:sqlite adapter (no Cloudflare runtime for the app's own DB).
   node: ["tests/db/**/*.test.ts"],
+  // The built Node server (dist/server.mjs) over real HTTP; the test builds the bundle itself.
+  server: ["tests/server/**/*.test.ts"],
 }[suite];
 if (!globs) {
-  console.error(`Unknown suite "${suite}" (use unit, db, node or all)`);
+  console.error(`Unknown suite "${suite}" (use unit, db, node, server or all)`);
   process.exit(2);
 }
 const env = applyTestEnv({ ...process.env });
