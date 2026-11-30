@@ -790,7 +790,7 @@ Later, unscheduled: Vercel + Turso; plugin-owned tables; MCP prompts in packs; C
 ### 12.9 Owner reprioritization (plugins first)
 
 The owner wants the plugin system proven next with a real plugin (home value via Zillow-style estimates). Revised
-order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1 (RentCast)** → K1 → C1 → C2 → C3 → C4b,
+order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1 (RentCast)** → L1 → K1 → C1 → C2 → C3 → C4b,
 C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
 
 - **C4a Owner data core.** Branch `ext/c4a-data-core`. Deps: B1. Migration: `0008_data.sql` (`fin_data`, view
@@ -810,6 +810,18 @@ C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
   with fetch stubbed: a property connects, syncs a value into the account and balance history, appears in net worth;
   a second sync within 7 days makes no HTTP call; 401/429 surface as connection errors; the plugin needs no core
   edits. Verify the exact response fields against RentCast docs before coding.
+- **L1 Local MCP (stdio + localhost).** Branch `ext/l1-local-mcp`. Deps: A2. Migration: none. Owns:
+  `src/mcp-stdio.ts`, `tests/server/mcp-stdio.test.ts`, a "Local use" section in `docs/docker.md` (or README until A3).
+  Touches: `src/node.ts` (subcommand dispatch), `scripts/build-server.mjs`. Two ways for local agents with no
+  public HTTPS and no OAuth: (1) **stdio**: `node dist/server.mjs mcp` (and `docker exec -i openbursar node
+  server.mjs mcp`) serves the same `buildServer()` tools over the MCP stdio transport against the local database —
+  for Claude Desktop / Claude Code `command` configs; logs go to stderr only; it must work while the HTTP server is
+  running (SQLite WAL, busy_timeout) and must never run the scheduler. (2) **localhost HTTP**: `/api/mcp` accepts
+  the static `MCP_TOKEN` bearer (already supported) — document `claude mcp add --transport http ... --header`.
+  Done when: a test spawns the stdio subcommand, completes `initialize`, `tools/list` and an `overview` call over
+  stdin/stdout on a demo database while a server process holds the same file; nothing but JSON-RPC is written to
+  stdout; `query_sql` still uses the read-only path (A1c); README/docs show copy-paste config for Claude Desktop
+  (`claude_desktop_config.json`) and Claude Code.
 - **K1 Custom categories.** Branch `ext/k1-categories`. Deps: B1. Migration: `0011_categories.sql`. Owner-defined
   categories (table + settings UI + rules/packs accept them); built-in 17 remain the defaults.
 
