@@ -2,7 +2,7 @@
 
 Use CSV import for history and accounts no bank connection covers: a bank export, an old Mint, YNAB or Quicken export, a card statement download. Go to **Settings → Data sources → Import CSV**.
 
-The file is read by your own server. Nothing is sent to any third party.
+The file is read by your own Worker. Nothing is sent to any third party.
 
 ## The steps
 
@@ -53,7 +53,7 @@ If you change a row's description or amount in a later export, it counts as a di
 - Export the widest date range you can in one file; overlaps are fine.
 - Keep one CSV account per real account. Use "Existing CSV account" for each later file.
 - If a bank puts a summary or "Total" line at the bottom, it is reported as an unreadable row and skipped.
-- Large files are compressed in your browser before upload so they pass hosts that cap request size (Vercel allows 4.5 MB).
+- Large files are compressed in your browser before upload so they stay under request-size limits. The server unpacks them and checks the 5 MB limit again.
 - Re-sync from Settings does nothing for a CSV account; there is no connection to refresh. Daily sync keeps its last balance.
 
 ## Samples

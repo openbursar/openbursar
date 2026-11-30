@@ -4,19 +4,24 @@
 
 | asset | protection |
 |---|---|
-| Plaid access tokens | AES-256-GCM using `TOKEN_ENC_KEY` (an env var, never in the DB). A database dump alone is useless. |
-| Financial data | `fin` schema isn't exposed by the Supabase Data API, RLS is on with no policies, and `anon`/`authenticated` have no grants. |
-| Dashboard | Supabase Auth session, restricted to `OWNER_EMAILS`. |
-| MCP | OAuth 2.1 access tokens issued by Supabase Auth (JWT, verified via JWKS), for owners only, after explicit consent. Optional static `MCP_TOKEN`. |
-| `query_sql` | Separate Postgres login (`agent_reader`) that can only SELECT from `agent.*` views. Runs in a read-only transaction with a 5s timeout and a 500-row cap. A separate login means `SET ROLE` can't escalate. |
+| Provider credentials (Plaid access tokens, SimpleFIN and SnapTrade keys) | AES-256-GCM. The key is derived (HKDF) from `OWNER_PASSPHRASE`, a Worker secret that is never stored in D1. A database export alone is useless. |
+| Financial data | Lives in your D1 database, which has no public endpoint. Only your Worker is bound to it. Money is stored as integer cents. |
+| Dashboard | Passkey (WebAuthn) sign-in. Sessions are signed cookies (`__Host-`, HttpOnly, Secure, SameSite=Lax): 7 days idle, 60 days at most. Cloudflare Access in front is optional extra hardening. |
+| Claiming the site | Needs the setup code (`OWNER_PASSPHRASE`). Wrong guesses are limited to 5 per 15 minutes, counted before the comparison so parallel guesses can't beat it. After the first claim the code no longer works. |
+| MCP | OAuth 2.1 (PKCE S256, dynamic client registration) with a consent page that only a signed-in owner can approve. It shows the app's real redirect host. Access tokens last 1 hour, refresh tokens 30 days. Optional static `MCP_TOKEN` for scripts. |
+| `query_sql` | One `SELECT` over the `agent_*` views only. D1 has no read-only logins, so a validator enforces this: single statement, no comments, no writes or `PRAGMA`/`ATTACH`, no access to internal tables, and a 500-row cap. It is covered by tests that try to escape it. |
 | Webhooks | Plaid's ES256 JWT is verified, including the body SHA-256 and a 5-minute max age. |
-| Cron | `CRON_SECRET` bearer. |
+| Cron | Runs as a Cloudflare Cron Trigger inside the Worker. It is not an HTTP endpoint you have to protect. |
 
-**Revocation delay.** MCP access tokens are JWTs verified locally against Supabase's JWKS. Revoking a connected app stops its refresh token right away, but an access token it already holds keeps working until it expires (Supabase's access-token lifetime, 1 hour by default). Shorten that lifetime in Supabase if you need faster cut-off.
+**Revocation.** Revoking a connected app in **Settings → AI access** deletes its grant. Its access token stops working immediately and its refresh token is rejected.
 
-**Ownership.** An owner is a Supabase user id recorded in `fin.members`. An email in `OWNER_EMAILS` is only used to *admit* a user, and only on a login with a confirmed email. Token email claims are never trusted on their own.
+**Ownership.** There is a single owner row. Sessions and MCP grants are bound to it, so resetting the owner (`RESET_OWNER`) invalidates all of them. Anyone who can edit your Worker's secrets already controls the deployment, so recovery adds no new trust.
 
-**No money movement.** Only Plaid Transactions and Investments are requested. No payment, transfer or trading APIs are used.
+**Passkeys and your address.** A passkey only works on the hostname where it was created. Choose your final domain before you set one up. Changing it later means creating new passkeys (use `RESET_OWNER`) and re-adding Claude.
+
+**Changing `OWNER_PASSPHRASE`.** Everyone is signed out and stored provider credentials can't be decrypted until you re-enter them. Use a long random passphrase and keep it in a password manager.
+
+**No money movement.** Only read access to transactions, balances and holdings is requested. No payment, transfer or trading APIs are used.
 
 **Prompt injection.** Transaction descriptions are attacker-influenced text (e.g. a merchant name). The MCP tools are read-only, and `refresh` can only trigger a sync, so the worst case is an agent being misled about your data, not data leaving through this server. Be careful about combining this connector with tools that can send data elsewhere.
 
