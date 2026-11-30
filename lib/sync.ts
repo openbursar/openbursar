@@ -10,7 +10,7 @@
 //     fail the sync, so it is not part of the atomic batch).
 import { all, bindEnv, db, exec, first, inList, json, prepare, raw, sql, type Env, type ExecutionContext, type Sql } from "./db";
 import { decrypt, deriveKey, encrypt } from "./crypto";
-import { baseUrl } from "./settings";
+import { baseUrl, DEFAULT_ORIGIN } from "./settings";
 import { applyRulesSql, compiledRules } from "./rules";
 import { getProvider, providerCtx, ProviderError, type Connected, type SyncBatch, type SyncReason } from "./providers";
 
@@ -385,7 +385,7 @@ export async function runScheduledSync(env: Env, ctx: ExecutionContext, opts: { 
   const conns = await all<{ id: string }>(sql`select id from fin_connections where status <> 'disconnected' order by created_at`);
   if (!conns.length) return { dispatched: 0, inline: 0 };
   const origin = await baseUrl();
-  const remote = !opts.inline && (env.SELF || !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(origin));
+  const remote = !opts.inline && (!!env.SELF || origin !== DEFAULT_ORIGIN);
   if (!remote) {
     ctx.waitUntil(syncAll("cron").then(() => undefined));
     return { dispatched: 0, inline: conns.length };

@@ -11,6 +11,7 @@ applyTestEnv();
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
+import type { D1Database, D1PreparedStatement, KVNamespace } from "@cloudflare/workers-types";
 import { all, bindEnv, exec, raw as sqlRaw, sql, type Env } from "../../lib/db";
 import { demoProvider } from "../../lib/providers/demo";
 import { createConnection, syncAll } from "../../lib/sync";

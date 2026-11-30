@@ -59,11 +59,12 @@ export function localDate(timezone: string, offsetDays = 0): string {
  * The public origin of this deployment (webhook URLs, MCP URL, cron fan-out). Order: BASE_URL var > the origin the
  * app last saw in a dashboard request (remembered by rememberOrigin) > localhost.
  */
+export const DEFAULT_ORIGIN = "http://localhost:3000";
 export async function baseUrl(): Promise<string> {
   const v = envVar("BASE_URL");
   if (v) return v.replace(/\/$/, "");
   const saved = await getSetting<string>("base_url").catch(() => undefined);
-  return saved ?? "http://localhost:3000";
+  return saved ?? DEFAULT_ORIGIN;
 }
 
 /** Remember the origin a signed-in owner reaches the app on (cheap: writes only when it changed). */

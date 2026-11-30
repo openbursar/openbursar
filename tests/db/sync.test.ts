@@ -15,7 +15,7 @@ after(closeDb);
 const demoCtx = () => ({ config: {} as Record<string, never>, today: today(), baseUrl: "" });
 const conn = async (id: string) => {
   const r = (await T`select * from fin_connections where id = ${id}`)[0];
-  return { ...r, cursor: r.cursor ? JSON.parse(r.cursor) : null };
+  return { ...r, cursor: r.cursor ? JSON.parse(r.cursor) : null } as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 };
 const fakeConn = () => createConnection("fake", { externalId: "fake-1", institution: "Fake Bank", secret: "tok-123" });
 
