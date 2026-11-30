@@ -107,8 +107,9 @@ async function syncOnce(sql: Sql, id: string, reason: SyncReason): Promise<SyncS
     const p = getProvider(c.provider);
     const ctx = await providerCtx(p, reason);
     const batch = await p.sync(ctx, ref(c));
-    Object.assign(s, await applyBatch(sql, c, batch, ctx.today));
-    s.errors.push(...(batch.warnings ?? []));
+    const { warnings: ruleWarnings, ...applied } = await applyBatch(sql, c, batch, ctx.today);
+    Object.assign(s, applied);
+    s.errors.push(...(batch.warnings ?? []), ...(ruleWarnings ?? []));
     await sql`
       update fin.connections set last_synced_at = now(),
         status = ${batch.status === "needs_reauth" ? "needs_reauth" : "ok"}, error = ${s.errors.join("\n") || null}
@@ -126,7 +127,7 @@ async function syncOnce(sql: Sql, id: string, reason: SyncReason): Promise<SyncS
 /** Apply a provider batch in one transaction: accounts, transactions, snapshots, holdings, cursor. */
 async function applyBatch(sql: Sql, c: Conn, b: SyncBatch, today: string) {
   return sql.begin(async (tx) => {
-    const out: Partial<SyncSummary> = {};
+    const out: Partial<SyncSummary> & { warnings?: string[] } = {};
 
     // Accounts (never deleted by sync; an account that disappears keeps its history).
     if (b.accounts.length) {
@@ -169,20 +170,34 @@ async function applyBatch(sql: Sql, c: Conn, b: SyncBatch, today: string) {
         pending: t.pending ?? false, payment_channel: t.paymentChannel ?? null,
         raw: t.raw === undefined ? null : tx.json(t.raw as never), updated_at: new Date(),
       }));
+      const touched: string[] = [];
       for (const part of chunks(rows)) {
-        // category_user / category_rule / note are never touched by sync.
-        await tx`
+        // category_user / category_rule / is_transfer_rule / note are never touched by sync.
+        const ids = await tx<{ id: string }[]>`
           insert into fin.transactions ${tx(part)}
           on conflict (connection_id, external_id) do update set account_id = excluded.account_id, date = excluded.date,
             authorized_date = excluded.authorized_date, amount = excluded.amount, currency = excluded.currency,
             description = excluded.description, merchant = excluded.merchant, logo_url = excluded.logo_url,
             website = excluded.website, category_provider = excluded.category_provider,
             category_detailed = excluded.category_detailed, is_transfer = excluded.is_transfer, pending = excluded.pending,
-            payment_channel = excluded.payment_channel, raw = excluded.raw, updated_at = excluded.updated_at`;
+            payment_channel = excluded.payment_channel, raw = excluded.raw, updated_at = excluded.updated_at
+          returning id`;
+        touched.push(...ids.map((r) => r.id));
       }
       const removed = b.transactions.removeExternalIds ?? [];
       for (const part of chunks(removed)) await tx`delete from fin.transactions where connection_id = ${c.id} and external_id in ${tx(part)}`;
       out.transactions = { upserted: rows.length, removed: removed.length };
+
+      // Categorization rules for the rows just written (one set-based statement). Failure must not fail the sync.
+      if (touched.length) {
+        try {
+          await tx.savepoint(async (sp) => {
+            for (const part of chunks(touched, 5000)) await sp`select fin.apply_rules(${part}::uuid[])`;
+          });
+        } catch (e) {
+          out.warnings = [`Categorization rules failed: ${(e as Error).message}`];
+        }
+      }
     }
 
     // Securities (shared across connections of the same provider).
