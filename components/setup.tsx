@@ -1,33 +1,30 @@
 // First-run checklist (ui-design §5.8): one expanded step, one primary action, checks computed on the server.
 import Link from "next/link";
-import { env } from "@/lib/env";
-import { dataChecks, infraChecks, ownerCount, supabaseDash } from "@/lib/setup";
+import { dataChecks, infraChecks } from "@/lib/setup";
+import { listPasskeys } from "@/lib/auth/store";
+import { authEnv, requestOrigin } from "@/lib/owner";
 import { relativeTime } from "@/lib/format";
 import { addDemo, addSandboxBank } from "@/app/actions";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller } from "./client";
 import { PlaidKeysForm } from "./setup-forms";
 import { SimplefinConnect } from "./simplefin-connect";
-import { IconCheck, IconExternal, IconWarn } from "./icons";
+import { IconCheck, IconWarn } from "./icons";
 
 type State = "done" | "current" | "todo" | "fail" | "optional";
 type Step = { key: string; title: string; required: boolean; done: boolean; failed?: boolean; aside?: React.ReactNode; detail?: React.ReactNode };
 
-const Ext = ({ href, children }: { href: string; children: React.ReactNode }) => (
-  <a className="btn btn-secondary" href={href} target="_blank" rel="noreferrer">{children}<IconExternal /></a>
-);
-
-export async function SetupChecklist({ signedIn, ownerEmail }: { signedIn: boolean; ownerEmail?: string }) {
+export async function SetupChecklist({ signedIn }: { signedIn: boolean }) {
   const infra = await infraChecks();
-  const owners = await ownerCount();
+  const passkeys = signedIn ? await listPasskeys(authEnv().DB).catch(() => []) : [];
   const data = signedIn ? await dataChecks() : null;
-  const site = env.baseUrl;
+  const site = await requestOrigin();
   const steps: Step[] = [];
 
   steps.push({
     key: "env", title: "Deployment settings", required: true, done: infra.env.ok, failed: !infra.env.ok,
     detail: <>
       <div className="errbox">{infra.env.detail}</div>
-      <p>The Supabase variables come from the Vercel ↔ Supabase integration. OWNER_EMAILS is the email(s) allowed to sign in. Add them in Vercel → Project → Settings → Environment Variables, then redeploy.</p>
+      <p>Add the missing values in Cloudflare: Workers &amp; Pages → your Worker → Settings → Variables and Secrets. <code>OWNER_PASSPHRASE</code> is the secret you chose at deploy time; it is also your setup code. Then redeploy.</p>
     </>,
   });
   steps.push({
@@ -40,16 +37,12 @@ export async function SetupChecklist({ signedIn, ownerEmail }: { signedIn: boole
     detail: <div className="errbox">{infra.encryption.detail}</div>,
   });
   steps.push({
-    key: "signin", title: "Sign in as an owner", required: true, done: signedIn || owners > 0, aside: ownerEmail,
+    key: "signin", title: "Sign in as the owner", required: true, done: signedIn,
+    aside: signedIn ? `${passkeys.length} ${passkeys.length === 1 ? "passkey" : "passkeys"}` : undefined,
     detail: <>
-      <p>First, point Supabase sign-in emails at this site (one-time):</p>
-      <ol>
-        <li>In Supabase, open <b>Authentication → URL Configuration</b>.</li>
-        <li>Set <b>Site URL</b> to <code>{site}</code></li>
-        <li>Under <b>Redirect URLs</b>, add <code>{site}/auth/callback</code></li>
-      </ol>
-      <div className="row"><Ext href={supabaseDash("/auth/url-configuration")}>Open Supabase</Ext><Link className="btn btn-primary" href="/login?next=/setup">Sign in</Link></div>
-      <p className="help">Only addresses in OWNER_EMAILS can sign in. Optional: add <code>{"{{ .Token }}"}</code> to the Magic Link email template to also get a 6-digit code.</p>
+      <p>Enter your setup code and create a passkey. Face ID, Touch ID, Windows Hello or your password manager then signs you in.</p>
+      <div className="row"><Link className="btn btn-primary" href="/login?next=/setup">Set up your passkey</Link></div>
+      <p className="help">Passkeys are tied to this address (<b>{new URL(site).host}</b>). Decide on your final domain first, because changing it later means creating new passkeys and reconnecting AI apps.</p>
     </>,
   });
 
@@ -99,23 +92,11 @@ export async function SetupChecklist({ signedIn, ownerEmail }: { signedIn: boole
         {!data.plaid.configured ? <p className="help mt-2">Or <ActionButton action={addDemo} className="btn-link">load demo data</ActionButton> instead.</p> : null}
       </>,
     });
-    const aiOk = infra.oauthServer?.ok && infra.jwks?.ok;
     steps.push({
       key: "ai", title: "Connect Claude (or another AI)", required: false, done: !!data.mcp,
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
-        {!aiOk ? <>
-          <p>Turn on Supabase&rsquo;s OAuth server so AI apps can ask for access (one-time):</p>
-          <ol>
-            <li>In Supabase, open <b>Authentication → OAuth Server</b> and enable it.</li>
-            <li>Set <b>Authorization path</b> to <code>/oauth/consent</code></li>
-            <li>Enable <b>Dynamic client registration</b>.</li>
-            {!infra.jwks?.ok ? <li>Under <b>Project Settings → JWT Keys</b>, switch to asymmetric signing keys.</li> : null}
-          </ol>
-          {[infra.oauthServer, infra.jwks].filter((c) => c && !c.ok).map((c, i) => <div key={i} className="errbox">{c!.detail}</div>)}
-          <div className="row"><Ext href={supabaseDash("/auth/oauth-server")}>Open Supabase</Ext></div>
-        </> : null}
-        <p>Then add this URL as a custom connector in claude.ai (Settings → Connectors) or Claude Code:</p>
+        <p>Add this URL as a custom connector in claude.ai (Settings → Connectors → Add custom connector) or in Claude Code. You&rsquo;ll be asked to approve with your passkey.</p>
         <CopyField value={`${site}/api/mcp`} />
         <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <Link className="card-link" href="/settings#ai">More options</Link></p>
       </>,

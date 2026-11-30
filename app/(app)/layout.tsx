@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-import { getOwner } from "@/lib/supabase/server";
-import { ownerCount } from "@/lib/setup";
+import { getOwner } from "@/lib/owner";
 import { db } from "@/lib/db";
 import { providerConfig } from "@/lib/providers";
 import { plaidProvider } from "@/lib/providers/plaid";
@@ -12,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const owner = await getOwner();
-  if (!owner) redirect((await ownerCount()) === 0 ? "/setup" : "/login");
+  if (!owner) redirect("/login");
   const [conns, plaid] = await Promise.all([
     db()`select status, last_synced_at, coalesce(sync_lease_until > now(), false) as syncing from fin.connections where status <> 'disconnected'`,
     providerConfig(plaidProvider),

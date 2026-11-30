@@ -2,12 +2,10 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import * as q from "@/lib/queries";
 import { db } from "@/lib/db";
-import { env } from "@/lib/env";
-import { getSetting, prefs } from "@/lib/settings";
-import { getOwner, supabaseServer } from "@/lib/supabase/server";
+import { prefs } from "@/lib/settings";
 import { dataChecks } from "@/lib/setup";
 import { initials, mask, money, plainDate, relativeTime } from "@/lib/format";
-import { addDemo, deleteQuery, deleteRule, removeConnection, revokeClient, savePrefs, setRuleEnabled, setTheme, signOut, syncConnectionNow, toggleAccountHidden } from "@/app/actions";
+import { addDemo, deleteQuery, deleteRule, removeConnection, savePrefs, setRuleEnabled, setTheme, syncConnectionNow, toggleAccountHidden } from "@/app/actions";
 import { listRules } from "@/lib/rules";
 import { listSavedQueries } from "@/lib/saved-queries";
 import { categoryLabel } from "@/lib/categories";
@@ -18,6 +16,7 @@ import { PlaidKeysForm } from "@/components/setup-forms";
 import { SimplefinConnect } from "@/components/simplefin-connect";
 import { SnaptradeConnect } from "@/components/snaptrade-connect";
 import { PageHead } from "@/components/ui";
+import { AiAccessSection, SecuritySection } from "@/components/auth-sections";
 
 export const metadata = { title: "Settings" };
 
@@ -26,7 +25,6 @@ const STATUS: Record<string, [string, string]> = {
 };
 
 export default async function SettingsPage() {
-  const owner = (await getOwner())!;
   const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries] = await Promise.all([
     q.connections(), q.listAccounts({ includeHidden: true }), dataChecks(), prefs(),
     db()`select started_at, ok from fin.sync_runs where kind = 'cron' order by started_at desc limit 1`,
@@ -34,14 +32,6 @@ export default async function SettingsPage() {
     cookies().then((c) => c.get("theme")?.value),
     listRules(), listSavedQueries(),
   ]);
-  const mcp = await getSetting<{ at: string }>("mcp_last_used");
-  let grants: { client: { client_id?: string; id?: string; name?: string; client_name?: string; redirect_uris?: string[] }; granted_at: string }[] = [];
-  let grantsError: string | null = null;
-  try {
-    const sb = await supabaseServer();
-    const { data: g, error } = await sb.auth.oauth.listGrants();
-    if (error) grantsError = error.message; else grants = (g ?? []) as typeof grants;
-  } catch (e) { grantsError = (e as Error).message; }
   const syncing = data.conns.some((c) => c.syncing);
   const active = conns.filter((c) => c.status !== "disconnected");
   const hasDemo = active.some((c) => c.provider === "demo");
@@ -100,25 +90,9 @@ export default async function SettingsPage() {
           })}
         </section>
 
-        <section className="card" id="ai">
-          <div className="card-head"><h2 className="card-title">AI access (MCP)</h2>{mcp ? <span className="muted">last used {relativeTime(mcp.at)}</span> : null}</div>
-          <div className="field"><span className="label">Server URL</span><CopyField value={`${env.baseUrl}/api/mcp`} /></div>
-          <p className="help">In claude.ai: Settings → Connectors → Add custom connector. In Claude Code: <code>claude mcp add --transport http bursar {env.baseUrl}/api/mcp</code></p>
-          <h3 className="label mt-4">Connected apps</h3>
-          {grantsError ? <p className="help mt-1">Connected apps can&rsquo;t be listed ({grantsError.replace(/[!.]+$/, "")}). Check that Supabase&rsquo;s OAuth server is enabled (<Link className="card-link" href="/setup">Setup</Link>).</p>
-            : grants.length === 0 ? <p className="help mt-1">No AI apps connected. Add the server URL above as a custom connector.</p>
-            : grants.map((g) => {
-              const id = g.client.client_id ?? g.client.id ?? "";
-              const host = g.client.redirect_uris?.[0] ? (() => { try { return new URL(g.client.redirect_uris![0]).hostname; } catch { return ""; } })() : "";
-              return (
-                <div key={id} className="row-between mt-2">
-                  <span><b>{g.client.name ?? g.client.client_name ?? "Unnamed app"}</b> <span className="muted">{host ? `· ${host} ` : ""}· connected {plainDate(g.granted_at.slice(0, 10))}</span></span>
-                  <ActionButton action={revokeClient.bind(null, id)} className="btn btn-danger btn-sm"
-                    confirm={{ title: "Revoke access?", body: "The app loses access immediately for new sessions; an access token it already holds stays valid until it expires (about an hour).", cta: "Revoke" }}>Revoke</ActionButton>
-                </div>
-              );
-            })}
-        </section>
+        <AiAccessSection />
+
+        <SecuritySection />
 
         <section className="card card-flush" id="rules">
           <div className="card-head card-head-row">
@@ -216,7 +190,6 @@ export default async function SettingsPage() {
             </dd>
             <dt>Appearance</dt><dd><ThemeSwitch current={theme === "light" || theme === "dark" ? theme : "system"} action={setTheme} /></dd>
             <dt>Setup</dt><dd><Link className="card-link" href="/setup">Open setup checklist</Link></dd>
-            <dt>Signed in as</dt><dd className="row-between" style={{ width: "100%" }}><span>{owner.email}</span><form action={signOut}><button className="btn btn-secondary btn-sm">Sign out</button></form></dd>
           </dl>
         </section>
       </div>
