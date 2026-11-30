@@ -24,15 +24,17 @@ Then sign in on your site with an `OWNER_EMAILS` address.
 
 ## 3. Choose a data source
 
-On the setup page, either:
+On the setup page, pick one:
 
-- **Plaid**: create a free account at [dashboard.plaid.com](https://dashboard.plaid.com), copy `client_id` and the **Sandbox** secret from **Developers → Keys**, paste them in, and click **Test and save**. The keys are validated and stored encrypted in your database.
-- **Demo data**: a fictional household with 13 months of history. Remove it from Settings whenever you like.
+- **Recommended: SimpleFIN for banks + SnapTrade for investments.** No approval needed. SimpleFIN is about $15/year ([simplefin.md](simplefin.md)); SnapTrade Personal is free ([snaptrade.md](snaptrade.md)). The setup page links to **Settings → Data sources**, where you paste each one's token or keys.
+- **Plaid (advanced, all-in-one)**: 24 months of history and categories, but it needs a Plaid developer account and Production approval before real accounts work. Under **Use Plaid instead**, create a free account at [dashboard.plaid.com](https://dashboard.plaid.com), copy `client_id` and the **Sandbox** secret from **Developers → Keys**, paste them in, and click **Test and save**. The keys are validated and stored encrypted in your database.
+- **Demo data**: try it now with a fictional household with 13 months of history. Remove it from Settings whenever you like.
 
 ## 4. Connect an account
 
-- **Sandbox**: click **add a test bank instantly**, or use Plaid Link with `user_good` / `pass_good`.
-- **Production**: see [plaid.md](plaid.md). Once approved, paste your Production secret in **Settings → Data sources** (no redeploy needed) and connect your real accounts.
+- **SimpleFIN**: paste the setup token from the SimpleFIN Bridge (the setup page shows the form). SnapTrade is connected from **Settings → Data sources**.
+- **Plaid Sandbox**: click **add a test bank instantly**, or use Plaid Link with `user_good` / `pass_good`.
+- **Plaid Production**: see [plaid.md](plaid.md). Once approved, paste your Production secret in **Settings → Data sources** (no redeploy needed) and connect your real accounts.
 
 ## 5. Connect Claude
 

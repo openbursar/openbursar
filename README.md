@@ -22,7 +22,7 @@ Every deployment belongs to you alone. It uses your database, your provider keys
 | **OAuth that just works** | Uses Supabase Auth's OAuth 2.1 server. Add it as a custom connector in claude.ai and approve it once. |
 | **Read-only** | No code path moves money. |
 | **Try before you connect** | One click loads a demo household with 13 months of data, so you can test the dashboard and Claude before you have any bank keys. |
-| **Pluggable providers** | Plaid and SimpleFIN (no approval needed, [about $15/year](docs/simplefin.md)) ship today, plus the Demo provider. Providers only fetch and normalize data; the core does the rest. |
+| **Pluggable providers** | Default path for self-hosters: SimpleFIN for banks (no approval needed, [about $15/year](docs/simplefin.md)) plus SnapTrade for investments (free Personal tier, [docs/snaptrade.md](docs/snaptrade.md)). Plaid is the advanced all-in-one option. CSV import and a Demo provider are included too. Providers only fetch and normalize data; the core does the rest. |
 
 ## Setup (about 10 minutes)
 
@@ -30,7 +30,7 @@ Every deployment belongs to you alone. It uses your database, your provider keys
 2. **Open your site.** The setup page checks everything itself and walks you through the rest:
    - Point Supabase's sign-in emails at your site (Site URL plus one redirect URL).
    - Sign in with your email.
-   - Choose a data source: paste your [Plaid](https://dashboard.plaid.com) keys (checked on the spot and stored encrypted), or load demo data.
+   - Choose a data source. Recommended: **SimpleFIN for banks plus SnapTrade for investments** (no approval; about $15/year for SimpleFIN, SnapTrade Personal is free). Advanced: paste your [Plaid](https://dashboard.plaid.com) keys instead (checked on the spot and stored encrypted; real accounts need Plaid Production approval). Or load demo data to look around.
    - Connect an account.
    - Turn on Supabase's OAuth server, then add `https://<your-app>/api/mcp` to Claude.
 
