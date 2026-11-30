@@ -16,6 +16,7 @@ import { QueryForm, QueryTest } from "@/components/query-forms";
 import { ActionButton, CopyField, MoreMenu, PlaidLinkButton, SyncPoller, ThemeSwitch } from "@/components/client";
 import { PlaidKeysForm } from "@/components/setup-forms";
 import { SimplefinConnect } from "@/components/simplefin-connect";
+import { SnaptradeConnect } from "@/components/snaptrade-connect";
 import { PageHead } from "@/components/ui";
 
 export const metadata = { title: "Settings" };
@@ -69,7 +70,7 @@ export default async function SettingsPage() {
                   <span className="mono-tile">{initials(name)}</span>
                   <span className="acct-main">
                     <span className="acct-name">{name}{c.provider === "demo" ? <span className="badge badge-neutral">Demo</span> : null}</span>
-                    <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {({ plaid: "Plaid", simplefin: "SimpleFIN", csv: "CSV import" } as Record<string, string>)[c.provider as string] ?? "Demo data"}</span>
+                    <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {({ plaid: "Plaid", simplefin: "SimpleFIN", snaptrade: "SnapTrade", csv: "CSV import" } as Record<string, string>)[c.provider as string] ?? "Demo data"}</span>
                   </span>
                   <span className="sync"><span className={dot} />{label}{c.status === "ok" && !isSyncing ? ` ${relativeTime(c.last_synced_at as Date)}` : ""}</span>
                   {c.status === "needs_reauth" && c.provider === "plaid" ? <PlaidLinkButton connectionId={String(c.id)} label="Reconnect" className="btn btn-secondary btn-sm" /> : null}
@@ -189,6 +190,9 @@ export default async function SettingsPage() {
           <h3 className="label mt-6">SimpleFIN</h3>
           <p className="help mb-2">A no-approval alternative to Plaid: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days, and it can&rsquo;t track holdings.</p>
           <SimplefinConnect />
+          <h3 className="label mt-6">SnapTrade (investments)</h3>
+          <p className="help mb-2">Brokerage holdings and activity, free for personal use: create an account at <a className="card-link" href="https://snaptrade.com/personal" target="_blank" rel="noreferrer">snaptrade.com/personal</a>, link your brokerages there, then paste your Personal API key (Client ID and Consumer key).</p>
+          <SnaptradeConnect />
           <h3 className="label mt-6">CSV import</h3>
           <p className="help">Import a bank, card or app export (Mint, YNAB, Quicken). Re-importing an overlapping file skips transactions you already have.</p>
           <div className="mt-2"><Link className="btn btn-secondary" href="/settings/import">Import CSV</Link></div>
