@@ -16,6 +16,7 @@ import { buildServer } from "../lib/mcp";
 import { migrate } from "../lib/runtime/migrate";
 import { openNodeSqlite } from "../lib/runtime/node-sqlite";
 import { SqlKv } from "../lib/runtime/sql-kv";
+import { createScheduler, runBackupCommand } from "../lib/runtime/scheduler";
 import { createWaitUntil } from "../lib/runtime/wait-until";
 import { runScheduledSync } from "../lib/sync";
 import { createWorker } from "./app";
@@ -116,12 +117,16 @@ async function main() {
   await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen(port, process.env.HOST ?? "0.0.0.0", ok); });
   console.log(`openbursar listening on :${(server.address() as { port: number }).port} (${baseUrl})`);
 
+  const scheduler = createScheduler({ env, bg });
+  scheduler.start();
+
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
     server.close();
     server.closeIdleConnections();
+    scheduler.stop();
     await bg.drain();
     DB.raw.close();
     process.exit(0);
@@ -130,4 +135,5 @@ async function main() {
   process.on("SIGINT", stop);
 }
 
-main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+if (process.argv[2] === "backup") process.exit(runBackupCommand(process.argv.slice(3)));
+else main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
