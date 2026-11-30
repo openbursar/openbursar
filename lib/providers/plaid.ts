@@ -22,7 +22,7 @@ function client(c: PlaidConfig): PlaidApi {
   let api = clients.get(k);
   if (!api) {
     api = new PlaidApi(new Configuration({
-      basePath: PlaidEnvironments[c.env],
+      basePath: envVar("PLAID_BASE_URL") ?? PlaidEnvironments[c.env], // PLAID_BASE_URL: test/proxy override
       baseOptions: { headers: { "PLAID-CLIENT-ID": c.clientId, "PLAID-SECRET": c.secret } },
     }));
     clients.set(k, api);
