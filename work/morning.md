@@ -16,6 +16,8 @@ Site: https://openbursar.zhaodongz2013062-5fc.workers.dev — deploys automatica
 5. **Connect Claude.** claude.ai → Settings → Connectors → Add custom connector → `https://openbursar.zhaodongz2013062-5fc.workers.dev/api/mcp` → sign in with your passkey → Approve.
 6. Optional: Workers Paid ($5/mo) — bundle is 3,031 KiB gzip vs the 3,072 KiB Free limit, so the next feature could tip it over.
 
+**Lost your passkey?** Set a new value for the `RESET_OWNER` secret in the Worker settings and reload: that clears the owner and passkeys (your data stays), then re-claim with the setup code. Rotating `OWNER_PASSPHRASE` does not reset passkeys — it only signs you out and makes stored Plaid keys unreadable.
+
 ## Not done / known gaps
 - MCP integration tests need rebuilding on D1 (unit + auth suites pass: 310/310, 1 todo).
 - Spending totals don't yet exclude hidden accounts / other currencies (design decision pending).
