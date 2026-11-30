@@ -9,7 +9,7 @@ Each workstream file has: goal, status, branch, checklist, decisions, open quest
 | 2 | Rules + saved queries (extension tier 1) | [rules-and-queries.md](rules-and-queries.md) | subagent | `work/rules-queries` | **merged** |
 | 3 | CSV import provider | [csv-import.md](csv-import.md) | subagent | `work/csv-import` | **merged** |
 | 4 | Tests + CI | [tests-ci.md](tests-ci.md) | subagent | `work/tests-ci` | **merged** |
-| 7 | SnapTrade provider (investments, free personal tier) | [snaptrade.md](snaptrade.md) | subagent | `work/snaptrade` | in progress |
+| 7 | SnapTrade provider (investments, free personal tier) | [snaptrade.md](snaptrade.md) | subagent | `work/snaptrade` | done, ready for review |
 | 8 | SimpleFIN holdings + setup reorder (SimpleFIN+SnapTrade default) | [simplefin-holdings.md](simplefin-holdings.md) | subagent | `work/simplefin-holdings` | in progress |
 | 5 | Agent annotations scope | [annotations.md](annotations.md) | main session | — | ready to start |
 | 6 | First real deploy + verification | [deploy-verification.md](deploy-verification.md) | Don + main session | — | Supabase project `openbursar` created; waiting on repo transfer, `release` branch OK, Supabase↔Vercel link |
