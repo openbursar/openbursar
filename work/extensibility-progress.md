@@ -13,6 +13,7 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 | S1 Fresh-auth gate | merged | requireFreshAuth(c); lead fixed localhost cookies |
 | C4a Owner data core | merged | 0008 fin_data/agent_data; lib/data.ts dataFor(ns) |
 | A2 Scheduler + backup | merged | staleness scheduler, `backup` subcommand |
-| F1a Plugin tools | in progress | |
+| F1a Plugin tools | merged | plugins/<id>/index.js, x_<id>_ tools, +2 KiB |
+| F1b Connect forms | in progress | |
 | A3 Docker image | merged | CI-verified only (no daemon here) |
 | L1 Local MCP | merged | stdio `mcp` subcommand; refresh needs passphrase |
