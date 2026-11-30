@@ -1,11 +1,11 @@
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from "jose";
 import {
   Configuration, CountryCode, PlaidApi, PlaidEnvironments, Products,
-  type LinkTokenCreateRequest, type Transaction, type AccountBase as PlaidAccount,
+  type LinkTokenCreateRequest, type Transaction, type TransactionStream, type AccountBase as PlaidAccount,
 } from "plaid/legacy";
 import { z } from "zod";
 import { safeEqual, sha256hex } from "../crypto";
-import { ProviderError, type AccountIn, type Ctx, type Provider, type SyncBatch, type TxIn } from "./types";
+import { ProviderError, type AccountIn, type Ctx, type Provider, type RecurringIn, type SyncBatch, type TxIn } from "./types";
 
 const configSchema = z.object({
   clientId: z.string().min(10, "Paste your Plaid client_id"),
@@ -31,7 +31,7 @@ function client(c: PlaidConfig): PlaidApi {
 
 const countryCodes = () => (process.env.PLAID_COUNTRY_CODES ?? "US").split(",").map((x) => x.trim().toUpperCase() as CountryCode);
 const errData = (e: unknown) => (e as { response?: { data?: { error_code?: string; error_message?: string; display_message?: string } } })?.response?.data;
-const errCode = (e: unknown) => errData(e)?.error_code;
+export const errCode = (e: unknown) => errData(e)?.error_code;
 
 const BENIGN = new Set(["PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED", "NO_INVESTMENT_ACCOUNTS", "NO_INVESTMENT_AUTH_ACCOUNTS",
   "INVALID_PRODUCT", "PRODUCT_NOT_READY", "ADDITIONAL_CONSENT_REQUIRED", "NO_ACCOUNTS"]);
@@ -49,24 +49,24 @@ const HINTS: Record<string, string> = {
   PRODUCT_NOT_ENABLED: "Your Plaid account doesn't have this product enabled. Enable Transactions and Investments in Plaid's dashboard.",
 };
 
-function toProviderError(e: unknown): ProviderError {
+export function toProviderError(e: unknown): ProviderError {
   const d = errData(e);
   if (!d?.error_code) return new ProviderError(String((e as Error)?.message ?? e));
   return new ProviderError(`${d.error_code}: ${d.display_message ?? d.error_message ?? ""}`.trim(), d.error_code, REAUTH.has(d.error_code), HINTS[d.error_code]);
 }
 
 /** Transfers between own accounts and credit-card payments aren't spending. */
-const isTransfer = (primary?: string | null, detailed?: string | null) =>
+export const isTransfer = (primary?: string | null, detailed?: string | null) =>
   primary === "TRANSFER_IN" || primary === "TRANSFER_OUT" || detailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 
-const accountIn = (a: Pick<PlaidAccount, "account_id" | "name" | "official_name" | "mask" | "type" | "subtype" | "balances">): AccountIn => ({
+export const accountIn = (a: Pick<PlaidAccount, "account_id" | "name" | "official_name" | "mask" | "type" | "subtype" | "balances">): AccountIn => ({
   externalId: a.account_id, name: a.name, officialName: a.official_name ?? null, mask: a.mask ?? null,
   type: a.type, subtype: a.subtype ?? null,
   currency: a.balances.iso_currency_code ?? a.balances.unofficial_currency_code ?? null,
   current: a.balances.current ?? null, available: a.balances.available ?? null, limit: a.balances.limit ?? null,
 });
 
-const txIn = (t: Transaction): TxIn => {
+export const txIn = (t: Transaction): TxIn => {
   const primary = t.personal_finance_category?.primary ?? null;
   const detailed = t.personal_finance_category?.detailed ?? null;
   return {
@@ -78,7 +78,20 @@ const txIn = (t: Transaction): TxIn => {
   };
 };
 
-const daysBefore = (iso: string, n: number) => new Date(new Date(iso + "T00:00:00Z").getTime() - n * 86400_000).toISOString().slice(0, 10);
+/** Recurring streams: amounts are signed by direction (negative = outflow) whatever sign Plaid sends. */
+export const recurringIn = (s: TransactionStream, direction: "outflow" | "inflow"): RecurringIn => {
+  const sign = direction === "outflow" ? -1 : 1;
+  const amt = (v?: number | null) => (v == null ? null : sign * Math.abs(v));
+  return {
+    externalId: s.stream_id, accountExternalId: s.account_id, direction, description: s.description,
+    merchant: s.merchant_name ?? null, category: s.personal_finance_category?.primary ?? null, frequency: s.frequency,
+    averageAmount: amt(s.average_amount?.amount), lastAmount: amt(s.last_amount?.amount),
+    firstDate: s.first_date ?? null, lastDate: s.last_date ?? null, predictedNextDate: s.predicted_next_date ?? null,
+    isActive: s.is_active, status: s.status,
+  };
+};
+
+export const daysBefore = (iso: string, n: number) => new Date(new Date(iso + "T00:00:00Z").getTime() - n * 86400_000).toISOString().slice(0, 10);
 const keyCache = new Map<string, CryptoKey | Uint8Array>();
 
 export const plaidProvider: Provider<PlaidConfig> = {
@@ -246,18 +259,7 @@ export const plaidProvider: Provider<PlaidConfig> = {
     if (ctx.reason !== "refresh") {
       await attempt("recurring", async () => {
         const { data } = await api.transactionsRecurringGet({ access_token: token });
-        const map = (s: (typeof data.outflow_streams)[number], direction: "outflow" | "inflow") => {
-          const sign = direction === "outflow" ? -1 : 1;
-          const amt = (v?: number | null) => (v == null ? null : sign * Math.abs(v));
-          return {
-            externalId: s.stream_id, accountExternalId: s.account_id, direction, description: s.description,
-            merchant: s.merchant_name ?? null, category: s.personal_finance_category?.primary ?? null, frequency: s.frequency,
-            averageAmount: amt(s.average_amount?.amount), lastAmount: amt(s.last_amount?.amount),
-            firstDate: s.first_date ?? null, lastDate: s.last_date ?? null, predictedNextDate: s.predicted_next_date ?? null,
-            isActive: s.is_active, status: s.status,
-          };
-        };
-        batch.recurring = [...data.outflow_streams.map((s) => map(s, "outflow")), ...data.inflow_streams.map((s) => map(s, "inflow"))];
+        batch.recurring = [...data.outflow_streams.map((s) => recurringIn(s, "outflow")), ...data.inflow_streams.map((s) => recurringIn(s, "inflow"))];
       });
     }
 
