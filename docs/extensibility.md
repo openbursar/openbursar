@@ -790,7 +790,7 @@ Later, unscheduled: Vercel + Turso; plugin-owned tables; MCP prompts in packs; C
 ### 12.9 Owner reprioritization (plugins first)
 
 The owner wants the plugin system proven next with a real plugin (home value via Zillow-style estimates). Revised
-order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1 (RentCast)** → L1 → K1 → C1 → C2 → C3 → C4b,
+order: **A1a, B1** → A1b, A1c, A2, S1, **C4a** → A3, **F1a** → **F1b** → **F1c** → **Z1 (RentCast)** → L1 → **P1** → K1 → C1 → C2 → C3 → C4b,
 C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
 
 - **C4a Owner data core.** Branch `ext/c4a-data-core`. Deps: B1. Migration: `0008_data.sql` (`fin_data`, view
@@ -822,6 +822,15 @@ C5 → E1 → E2 → F2, U1 → D0 → D1 → D2 → D3 → D4 → F3 → G1.
   stdin/stdout on a demo database while a server process holds the same file; nothing but JSON-RPC is written to
   stdout; `query_sql` still uses the read-only path (A1c); README/docs show copy-paste config for Claude Desktop
   (`claude_desktop_config.json`) and Claude Code.
+- **P1 Plugin sources outside the repo.** Branch `ext/p1-plugin-sources`. Deps: F1c. Migration: none. Owner decision:
+  plugins can live in their own repos and nothing about them needs committing to the user's copy. `scripts/gen-plugins.mjs`
+  merges three sources: (1) `plugins/*/` folders (as today); (2) a git-ignored `plugins.local.json` mapping id → local
+  path (`"../plugin-rentcast"`) or pinned ref (`"github:owner/repo#<40-char sha>"`, optional `sha256`); (3) the
+  `OB_PLUGIN_SOURCES` env/build variable (`id=ref,id=ref`) for Cloudflare Workers Builds and CI where local files don't
+  exist. Remote refs must be pinned to a full commit SHA, are fetched as tarballs into git-ignored `plugins/.vendor/`, and
+  are cached by SHA. Duplicate ids across sources are an error. Done when: each source type loads a plugin in a test
+  (remote fetch stubbed); an unpinned ref (branch/tag) is rejected; a sha256 mismatch fails the build; the generated
+  registry is identical across runs; docs explain which source fits which deploy target.
 - **K1 Custom categories.** Branch `ext/k1-categories`. Deps: B1. Migration: `0011_categories.sql`. Owner-defined
   categories (table + settings UI + rules/packs accept them); built-in 17 remain the defaults.
 
