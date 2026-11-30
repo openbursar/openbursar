@@ -45,3 +45,6 @@ export async function count(table: string, where = "true"): Promise<number> {
   const [r] = await db().unsafe(`select count(*)::int as n from fin.${table} where ${where}`);
   return Number(r.n);
 }
+
+/** YYYY-MM-DD, n days before today (UTC). The Demo history is relative to today, so tests must be too. */
+export const daysAgo = (n: number) => localDate("UTC", -n);
