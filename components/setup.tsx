@@ -60,14 +60,15 @@ export async function SetupChecklist({ signedIn }: { signedIn: boolean }) {
       key: "source", title: "Choose a data source", required: true, done: data.configured.length > 0 || hasConn,
       aside: sourceNames.length ? sourceNames.join(" + ") : undefined,
       detail: <>
-        <p><b>Recommended: SimpleFIN for banks + SnapTrade for investments.</b> No approval needed. SimpleFIN is about $15/year and SnapTrade Personal is free. Together they cover bank and card transactions plus brokerage holdings.</p>
-        <div className="row"><Link className="btn btn-primary" href="/settings#sources">Set up SimpleFIN and SnapTrade</Link></div>
-        <p className="help mt-2"><b>Plaid</b> is the all-in-one alternative: 24 months of history and categories from one provider. It needs a Plaid developer account, and real accounts need Production approval from Plaid.</p>
-        <details>
-          <summary className="btn-link">Use Plaid instead</summary>
+        <p><b>Plaid</b> connects almost every US bank, card and brokerage, with 24 months of history and categories. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a> and copy your keys from <b>Developers → Keys</b>. Sandbox works right away; real accounts need Production access (the free Trial plan covers 10 connections).</p>
+        <p className="help">For banks that sign in on their own site (Chase, Bank of America, &hellip;), add this under <b>Developers → API → Allowed redirect URIs</b> in Plaid:</p>
+        <CopyField value={`${site}/plaid/oauth-return`} />
+        <div className="mt-2"><PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} /></div>
+        <details className="mt-2">
+          <summary className="btn-link">No Plaid account? Use SimpleFIN + SnapTrade</summary>
           <div className="mt-2">
-            <p>Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a>, then copy your keys from <b>Developers → Keys</b>. Start with Sandbox; you can switch to Production later without redeploying.</p>
-            <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
+            <p className="help">SimpleFIN (about $15/year) covers bank and card transactions; SnapTrade Personal (free) covers brokerage holdings. No approval needed.</p>
+            <div className="row"><Link className="btn btn-secondary" href="/settings#sources">Set up SimpleFIN and SnapTrade</Link></div>
           </div>
         </details>
         <p className="help mt-2">Just looking around? <ActionButton action={addDemo} className="btn-link">Try it with demo data</ActionButton> &mdash; a fictional household with 13 months of history. Remove it any time.</p>
