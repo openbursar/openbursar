@@ -49,7 +49,7 @@ describe("RESET_OWNER recovery", () => {
     for (const [k, v] of c.jar) c2.jar.set(k, v);
     assert.equal((await c2.req("/")).status, 302, "old session is dead");
     assert.equal((await mcp(b, token)).status, 401, "old MCP grant is dead");
-    const counts = await b.db.prepare("select (select count(*) from fin_members) m, (select count(*) from fin_passkeys) p").first<{ m: number; p: number }>();
+    const counts = await b.db.prepare("select (select count(*) from fin_owner) m, (select count(*) from fin_passkeys) p").first<{ m: number; p: number }>();
     assert.deepEqual({ ...counts }, { m: 0, p: 0 });
     assert.equal((await b.client().req("/auth/login/options", { json: {} })).status, 409, "unclaimed again");
     const auth2 = new VirtualAuthenticator(ORIGIN, RPID);
@@ -103,7 +103,7 @@ describe("cron", () => {
     const res = await a.scheduled();
     assert.ok(res);
     await new Promise((r) => setTimeout(r, 200));
-    const row = await a.db.prepare("select value from fin_auth_state where key = 'test_cron'").first();
+    const row = await a.db.prepare("select value from fin_settings where key = 'test_cron'").first();
     assert.ok(row, "the injected runScheduledSync ran");
     await a.dispose();
   });

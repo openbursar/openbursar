@@ -40,17 +40,17 @@ describe("owner claim", () => {
     assert.equal(sixth.status, 429);
     assert.equal((await c.req("/auth/register/options", { json: { setupCode: PASSPHRASE } })).status, 429, "the right code is also refused while locked");
     // the window is stored in D1; expire it and the right code works again
-    await h.db.prepare("update fin_auth_state set value = json_set(value, '$.since', 0) where key = 'setup_fail'").run();
+    await h.db.prepare("update fin_settings set value = json_set(value, '$.since', 0) where key = 'setup_fail'").run();
     assert.equal((await c.req("/auth/register/options", { json: { setupCode: PASSPHRASE } })).status, 200);
   });
 
   it("parallel wrong guesses cannot exceed the limit", async () => {
-    await h.db.prepare("delete from fin_auth_state").run();
+    await h.db.prepare("delete from fin_settings").run();
     const c = h.client();
     const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => c.req("/auth/register/options", { json: { setupCode: "guess-number-" + i } })));
     assert.equal(rs.filter((r) => r.status === 403).length, 5);
     assert.equal(rs.filter((r) => r.status === 429).length, 15);
-    await h.db.prepare("delete from fin_auth_state").run();
+    await h.db.prepare("delete from fin_settings").run();
   });
 
   it("two racing claims: exactly one wins", async () => {
@@ -65,7 +65,7 @@ describe("owner claim", () => {
     assert.deepEqual([v1.status, v2.status].sort(), [200, 409]);
     const loser = v1.status === 409 ? c1 : c2;
     assert.equal(loser.jar.has(SESSION_COOKIE), false, "the loser gets no session");
-    const n = await h.db.prepare("select (select count(*) from fin_members) m, (select count(*) from fin_passkeys) p").first<{ m: number; p: number }>();
+    const n = await h.db.prepare("select (select count(*) from fin_owner) m, (select count(*) from fin_passkeys) p").first<{ m: number; p: number }>();
     assert.deepEqual({ ...n }, { m: 1, p: 1 });
   });
 

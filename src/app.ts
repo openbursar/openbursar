@@ -7,7 +7,8 @@
 //     everything else .......................... defaultHandler:
 //        /auth/*  passkey ceremonies and sign out        (public, origin-checked)
 //        /authorize  consent for MCP clients             (needs the passkey session)
-//        /login, /_next/static/*, /api/webhooks/*        (public, passed to the dashboard app)
+//        /login, /_next/static/*, /api/webhooks/*, /api/cron/*   (public, passed to the dashboard app; webhooks and cron
+//                                                   authenticate themselves)
 //        anything else                                   (needs the passkey session, then the dashboard app)
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
@@ -47,7 +48,7 @@ function scrub(req: Request): Request {
 }
 
 const isPublicPath = (p: string) =>
-  p === "/login" || p.startsWith("/_next/static/") || p.startsWith("/api/webhooks/") ||
+  p === "/login" || p.startsWith("/_next/static/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/cron/") ||
   p === "/favicon.ico" || p === "/robots.txt" || /^\/(icon|apple-icon|manifest)[\w.-]*$/.test(p);
 
 const redirectToLogin = (url: URL) =>

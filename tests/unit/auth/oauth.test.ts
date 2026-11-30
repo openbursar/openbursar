@@ -245,7 +245,7 @@ describe("tokens and the MCP endpoint", () => {
     assert.equal(g.redirectHost, "claude.ai");
     assert.ok(g.lastUsedAt && Date.now() - Date.parse(g.lastUsedAt) < 120_000, "last used within the last two minutes");
     grantId = g.id;
-    const last = await h.db.prepare("select value from fin_auth_state where key = 'mcp_last_used'").first<{ value: string }>();
+    const last = await h.db.prepare("select value from fin_settings where key = 'mcp_last_used'").first<{ value: string }>();
     assert.ok(JSON.parse(last!.value).at, "global mcp_last_used is set too (the setup checklist reads it)");
   });
 

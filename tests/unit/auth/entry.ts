@@ -23,5 +23,5 @@ const dashboard = {
 export default createWorker({
   openNext: dashboard,
   buildServer,
-  runScheduledSync: async (env: any) => { await env.DB.prepare("insert into fin_auth_state (key, value) values ('test_cron', '1') on conflict (key) do nothing").run(); },
+  runScheduledSync: async (env: any) => { await env.DB.prepare("insert into fin_settings (key, value) values ('test_cron', '1') on conflict (key) do nothing").run(); },
 });
