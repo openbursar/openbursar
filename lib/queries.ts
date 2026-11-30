@@ -1,0 +1,302 @@
+// Shared read layer over the agent.* views. Used by both the dashboard and the MCP tools,
+// so humans and agents always see the same numbers.
+import { db } from "./db";
+
+const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
+const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Transfers between your own accounts and credit-card payments are not spending. */
+const NOT_TRANSFER = (sql: ReturnType<typeof db>) => sql`
+  coalesce(category, '') not in ('TRANSFER_IN', 'TRANSFER_OUT')
+  and coalesce(category_detailed, '') <> 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT'`;
+
+export type Interval = "day" | "week" | "month";
+
+// ---------- accounts ----------
+
+export async function listAccounts(opts: { includeHidden?: boolean } = {}) {
+  const sql = db();
+  const accounts = await sql`
+    select account_id, institution, name, mask, type, subtype, current_balance, available_balance,
+           credit_limit, currency, net_worth_contribution, hidden, item_id, connection_status, last_synced_at
+    from agent.accounts
+    where ${opts.includeHidden ? sql`true` : sql`not hidden`}
+    order by institution, type, name`;
+  const totals = accounts.reduce(
+    (t, a) => {
+      if (a.hidden) return t;
+      const v = Number(a.net_worth_contribution);
+      if (v >= 0) t.assets += v; else t.liabilities += -v;
+      return t;
+    },
+    { assets: 0, liabilities: 0 },
+  );
+  return {
+    accounts,
+    totals: { assets: r2(totals.assets), liabilities: r2(totals.liabilities), net_worth: r2(totals.assets - totals.liabilities) },
+  };
+}
+
+export async function connections() {
+  return db()`
+    select i.id, i.institution_name, i.status, i.error, i.last_synced_at, i.created_at,
+           count(a.id)::int as accounts
+    from fin.items i left join fin.accounts a on a.item_id = i.id
+    group by i.id order by i.created_at`;
+}
+
+// ---------- transactions ----------
+
+export type TxFilters = {
+  start_date?: string; end_date?: string; account_id?: string; category?: string;
+  merchant?: string; text?: string; min_amount?: number; max_amount?: number;
+  direction?: "in" | "out"; include_pending?: boolean; exclude_transfers?: boolean;
+  sort?: "date_desc" | "date_asc" | "amount_asc" | "amount_desc"; limit?: number; offset?: number;
+};
+
+export async function searchTransactions(f: TxFilters) {
+  const sql = db();
+  const limit = Math.min(Math.max(f.limit ?? 50, 1), 500);
+  const offset = Math.max(f.offset ?? 0, 0);
+  const order = {
+    date_desc: sql`date desc, id`, date_asc: sql`date asc, id`,
+    amount_asc: sql`amount asc, date desc`, amount_desc: sql`amount desc, date desc`,
+  }[f.sort ?? "date_desc"];
+  const like = (s: string) => `%${s.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
+  const rows = await sql`
+    select id, date, amount, currency, merchant, description, logo_url, category, category_detailed, pending,
+           payment_channel, account_id, account, account_mask, institution
+    from agent.transactions
+    where true
+      ${f.start_date ? sql`and date >= ${f.start_date}` : sql``}
+      ${f.end_date ? sql`and date <= ${f.end_date}` : sql``}
+      ${f.account_id ? sql`and account_id = ${f.account_id}` : sql``}
+      ${f.category ? sql`and (category ilike ${f.category} or category_detailed ilike ${f.category})` : sql``}
+      ${f.merchant ? sql`and merchant ilike ${like(f.merchant)}` : sql``}
+      ${f.text ? sql`and (merchant ilike ${like(f.text)} or description ilike ${like(f.text)} or category_detailed ilike ${like(f.text)})` : sql``}
+      ${f.min_amount != null ? sql`and amount >= ${f.min_amount}` : sql``}
+      ${f.max_amount != null ? sql`and amount <= ${f.max_amount}` : sql``}
+      ${f.direction === "out" ? sql`and amount < 0` : f.direction === "in" ? sql`and amount > 0` : sql``}
+      ${f.include_pending === false ? sql`and not pending` : sql``}
+      ${f.exclude_transfers ? sql`and ${NOT_TRANSFER(sql)}` : sql``}
+    order by ${order}
+    limit ${limit + 1} offset ${offset}`;
+  return { transactions: rows.slice(0, limit), truncated: rows.length > limit, next_offset: rows.length > limit ? offset + limit : null };
+}
+
+export const GROUP_BY = ["category", "category_detailed", "merchant", "month", "week", "account"] as const;
+export type GroupBy = (typeof GROUP_BY)[number];
+
+/** Totals per group. `spent` and `received` are positive magnitudes; `net` is signed (negative = net outflow). */
+export async function spendingSummary(o: {
+  start_date: string; end_date: string; group_by: GroupBy; exclude_transfers?: boolean;
+  include_pending?: boolean; account_id?: string; limit?: number;
+}) {
+  const sql = db();
+  const key = {
+    category: sql`coalesce(category, 'UNCATEGORIZED')`,
+    category_detailed: sql`coalesce(category_detailed, 'UNCATEGORIZED')`,
+    merchant: sql`coalesce(merchant, 'Unknown')`,
+    month: sql`to_char(date_trunc('month', date), 'YYYY-MM')`,
+    week: sql`to_char(date_trunc('week', date), 'YYYY-MM-DD')`,
+    account: sql`account`,
+  }[o.group_by];
+  const timeGroup = o.group_by === "month" || o.group_by === "week";
+  const where = (start: string, end: string) => sql`
+    date between ${start} and ${end}
+    ${o.exclude_transfers !== false ? sql`and ${NOT_TRANSFER(sql)}` : sql``}
+    ${o.include_pending === false ? sql`and not pending` : sql``}
+    ${o.account_id ? sql`and account_id = ${o.account_id}` : sql``}`;
+  const limit = Math.min(o.limit ?? 50, 500);
+  const groups = await sql`
+    select ${key} as key,
+           round(sum(case when amount < 0 then -amount else 0 end), 2) as spent,
+           round(sum(case when amount > 0 then amount else 0 end), 2) as received,
+           round(sum(amount), 2) as net,
+           count(*)::int as transactions
+    from agent.transactions where ${where(o.start_date, o.end_date)}
+    group by 1
+    order by ${timeGroup ? sql`1 asc` : sql`2 desc`}
+    limit ${limit}`;
+  const [tot] = await sql`
+    select round(sum(case when amount < 0 then -amount else 0 end), 2) as spent,
+           round(sum(case when amount > 0 then amount else 0 end), 2) as received,
+           round(sum(amount), 2) as net, count(*)::int as transactions
+    from agent.transactions where ${where(o.start_date, o.end_date)}`;
+  return { start_date: o.start_date, end_date: o.end_date, group_by: o.group_by, totals: tot, groups };
+}
+
+/** Same summary for the immediately preceding period of equal length, keyed for comparison. */
+export async function previousPeriod(o: Parameters<typeof spendingSummary>[0]) {
+  const s = new Date(o.start_date), e = new Date(o.end_date);
+  const days = Math.round((e.getTime() - s.getTime()) / 86400_000) + 1;
+  const pe = new Date(s.getTime() - 86400_000), ps = new Date(pe.getTime() - (days - 1) * 86400_000);
+  return spendingSummary({ ...o, start_date: ps.toISOString().slice(0, 10), end_date: pe.toISOString().slice(0, 10) });
+}
+
+// ---------- net worth & history ----------
+
+export async function netWorthSeries(o: { start_date?: string; end_date?: string; interval?: Interval } = {}) {
+  const sql = db();
+  const interval = o.interval ?? "month";
+  // Last observation in each period.
+  const series = await sql`
+    select distinct on (bucket) date, round(assets, 2) as assets,
+           round(liabilities, 2) as liabilities, round(net_worth, 2) as net_worth
+    from (select *, date_trunc(${interval}, date) as bucket from agent.net_worth_daily
+          where true
+            ${o.start_date ? sql`and date >= ${o.start_date}` : sql``}
+            ${o.end_date ? sql`and date <= ${o.end_date}` : sql``}) t
+    order by bucket, date desc`;
+  return { interval, series };
+}
+
+async function netWorthOnOrBefore(date: string): Promise<number | null> {
+  const [row] = await db()`select net_worth from agent.net_worth_daily where date <= ${date} order by date desc limit 1`;
+  return row ? r2(row.net_worth) : null;
+}
+
+// ---------- investments ----------
+
+export async function holdings(o: { group_by?: "position" | "security" | "account" | "security_type"; account_id?: string } = {}) {
+  const sql = db();
+  const filter = o.account_id ? sql`where account_id = ${o.account_id}` : sql``;
+  const g = o.group_by ?? "position";
+  const rows =
+    g === "position"
+      ? await sql`
+          select as_of, account_id, account, institution, ticker, security, security_type, quantity,
+                 round(price, 4) as price, round(value, 2) as value, round(cost_basis, 2) as cost_basis,
+                 round(unrealized_gain, 2) as unrealized_gain
+          from agent.holdings ${filter} order by value desc nulls last`
+      : await sql`
+          select ${{ security: sql`coalesce(ticker, security)`, account: sql`account`, security_type: sql`coalesce(security_type, 'other')` }[g]} as key,
+                 round(sum(value), 2) as value, round(sum(cost_basis), 2) as cost_basis,
+                 round(sum(unrealized_gain), 2) as unrealized_gain, count(*)::int as positions
+          from agent.holdings ${filter} group by 1 order by 2 desc nulls last`;
+  const total = rows.reduce((t, r) => t + Number(r.value ?? 0), 0);
+  const cost = rows.reduce((t, r) => t + Number(r.cost_basis ?? 0), 0);
+  return {
+    group_by: g,
+    total_value: r2(total),
+    total_cost_basis: r2(cost),
+    unrealized_gain: r2(total - cost),
+    rows: rows.map((r) => ({ ...r, allocation_pct: total ? r2((Number(r.value ?? 0) / total) * 100) : null })),
+  };
+}
+
+export async function portfolioHistory(o: { start_date?: string; end_date?: string; interval?: Interval; account_id?: string } = {}) {
+  const sql = db();
+  const interval = o.interval ?? "week";
+  const series = await sql`
+    with daily as (
+      select date, sum(value) as value, sum(cost_basis) as cost_basis
+      from agent.portfolio_value_daily
+      where true
+        ${o.account_id ? sql`and account_id = ${o.account_id}` : sql``}
+        ${o.start_date ? sql`and date >= ${o.start_date}` : sql``}
+        ${o.end_date ? sql`and date <= ${o.end_date}` : sql``}
+      group by date
+    )
+    select distinct on (bucket) date, round(value, 2) as value, round(cost_basis, 2) as cost_basis
+    from (select *, date_trunc(${interval}, date) as bucket from daily) t
+    order by bucket, date desc`;
+  return { interval, series };
+}
+
+export async function investmentActivity(o: { start_date?: string; end_date?: string; type?: string; ticker?: string; account_id?: string; limit?: number } = {}) {
+  const sql = db();
+  const limit = Math.min(o.limit ?? 100, 500);
+  const rows = await sql`
+    select id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account
+    from agent.investment_transactions
+    where true
+      ${o.start_date ? sql`and date >= ${o.start_date}` : sql``}
+      ${o.end_date ? sql`and date <= ${o.end_date}` : sql``}
+      ${o.type ? sql`and (type ilike ${o.type} or subtype ilike ${o.type})` : sql``}
+      ${o.ticker ? sql`and ticker ilike ${o.ticker}` : sql``}
+      ${o.account_id ? sql`and account_id = ${o.account_id}` : sql``}
+    order by date desc limit ${limit + 1}`;
+  return { activity: rows.slice(0, limit), truncated: rows.length > limit };
+}
+
+// ---------- recurring ----------
+
+const PER_MONTH: Record<string, number> = { WEEKLY: 52 / 12, BIWEEKLY: 26 / 12, SEMI_MONTHLY: 2, MONTHLY: 1, ANNUALLY: 1 / 12 };
+
+export async function recurring(o: { direction?: "outflow" | "inflow"; active_only?: boolean } = {}) {
+  const sql = db();
+  const rows = await sql`
+    select id, direction, merchant, description, category, frequency, average_amount, last_amount,
+           last_date, predicted_next_date, is_active, status, account
+    from agent.recurring
+    where true
+      ${o.direction ? sql`and direction = ${o.direction}` : sql``}
+      ${o.active_only !== false ? sql`and is_active` : sql``}
+    order by abs(average_amount) desc nulls last`;
+  const withMonthly: Record<string, unknown>[] = rows.map((r) => ({ ...r, monthly_equivalent: r2(Number(r.average_amount ?? 0) * (PER_MONTH[String(r.frequency)] ?? 0)) }));
+  const sum = (d: string) => r2(withMonthly.filter((r) => r.direction === d).reduce((t, r) => t + Number(r.monthly_equivalent), 0));
+  return { streams: withMonthly, monthly_outflow: sum("outflow"), monthly_inflow: sum("inflow") };
+}
+
+// ---------- overview ----------
+
+export async function overview() {
+  const sql = db();
+  const today = todayIso();
+  const monthStart = today.slice(0, 8) + "01";
+  const lm = new Date(monthStart); lm.setUTCMonth(lm.getUTCMonth() - 1);
+  const lastMonthStart = lm.toISOString().slice(0, 10);
+  const sameDayLastMonth = new Date(lm.getTime() + (new Date(today).getTime() - new Date(monthStart).getTime())).toISOString().slice(0, 10);
+  const threeMonthsAgo = new Date(monthStart); threeMonthsAgo.setUTCMonth(threeMonthsAgo.getUTCMonth() - 3);
+
+  const [{ accounts, totals }, conns, nw30, nw365, mtd, lmtd, avg3, topCats, upcoming, large, bounds] = await Promise.all([
+    listAccounts(),
+    connections(),
+    netWorthOnOrBefore(isoDaysAgo(30)),
+    netWorthOnOrBefore(isoDaysAgo(365)),
+    spendingSummary({ start_date: monthStart, end_date: today, group_by: "month" }),
+    spendingSummary({ start_date: lastMonthStart, end_date: sameDayLastMonth, group_by: "month" }),
+    sql`select round(avg(spent), 2) as avg_spent from (
+          select date_trunc('month', date) m, sum(case when amount < 0 then -amount else 0 end) spent
+          from agent.transactions
+          where date >= ${threeMonthsAgo.toISOString().slice(0, 10)} and date < ${monthStart} and ${NOT_TRANSFER(sql)}
+          group by 1) t`,
+    spendingSummary({ start_date: monthStart, end_date: today, group_by: "category", limit: 5 }),
+    sql`select merchant, average_amount, predicted_next_date, frequency from agent.recurring
+        where is_active and direction = 'outflow' and predicted_next_date between ${today} and ${isoDaysAgo(-14)}
+        order by predicted_next_date`,
+    sql`select date, merchant, amount, category, account from agent.transactions
+        where date >= ${isoDaysAgo(7)} and amount < 0 and ${NOT_TRANSFER(sql)} order by amount asc limit 5`,
+    sql`select (select min(date) from fin.balance_snapshots) as history_since,
+               (select min(date) from fin.transactions) as transactions_since,
+               (select max(date) from fin.transactions) as latest_transaction`,
+  ]);
+
+  const byType: Record<string, { count: number; balance: number }> = {};
+  for (const a of accounts) {
+    const t = String(a.type);
+    byType[t] ??= { count: 0, balance: 0 };
+    byType[t].count++;
+    byType[t].balance = r2(byType[t].balance + Number(a.current_balance ?? 0))!;
+  }
+  const nw = totals.net_worth ?? 0;
+  return {
+    as_of: today,
+    net_worth: { ...totals, change_30d: nw30 == null ? null : r2(nw - nw30), change_365d: nw365 == null ? null : r2(nw - nw365) },
+    accounts_by_type: byType,
+    spending: {
+      month_to_date: mtd.totals.spent ?? 0,
+      last_month_same_period: lmtd.totals.spent ?? 0,
+      avg_monthly_last_3: avg3[0]?.avg_spent ?? null,
+      top_categories_this_month: topCats.groups.map((g) => ({ category: g.key, spent: g.spent })),
+    },
+    upcoming_bills_14d: upcoming,
+    largest_purchases_7d: large,
+    data: {
+      ...bounds[0],
+      connections: conns.map((c) => ({ institution: c.institution_name, status: c.status, last_synced_at: c.last_synced_at, error: c.error })),
+    },
+  };
+}

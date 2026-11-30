@@ -64,7 +64,7 @@ async function snapshotBalances(accounts: AccountBase[]) {
 const txRow = (t: Transaction) => ({
   id: t.transaction_id, account_id: t.account_id, date: t.date, authorized_date: t.authorized_date ?? null,
   amount: -t.amount, currency: t.iso_currency_code ?? t.unofficial_currency_code ?? null,
-  name: t.name, merchant_name: t.merchant_name ?? null,
+  name: t.name, merchant_name: t.merchant_name ?? null, logo_url: t.logo_url ?? null,
   category: t.personal_finance_category?.primary ?? null, category_detailed: t.personal_finance_category?.detailed ?? null,
   pending: t.pending, payment_channel: t.payment_channel ?? null, website: t.website ?? null, updated_at: new Date(),
 });
