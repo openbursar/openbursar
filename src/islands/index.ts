@@ -1,0 +1,11 @@
+// Every island, imported for its side effect (each registers itself in ./island.tsx). Imported by the client entry.
+import "./client";
+import "./add-passkey";
+import "./csv-import";
+import "./login-form";
+import "./oauth-return";
+import "./query-forms";
+import "./rules-forms";
+import "./setup-forms";
+import "./simplefin-connect";
+import "./snaptrade-connect";

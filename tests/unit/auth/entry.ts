@@ -1,4 +1,4 @@
-// Worker bundled for the auth tests: the real src/app.ts and lib/mcp.ts; the dashboard and the data layer are stubs.
+// Worker bundled for the auth tests: the real src/app.ts and lib/mcp.ts; the web app and the data layer are stubs.
 import { createWorker } from "../../../src/app";
 import { buildServer } from "../../../lib/mcp";
 import { listGrants, revokeGrant } from "../../../lib/auth/grants";
@@ -21,7 +21,7 @@ const dashboard = {
 };
 
 export default createWorker({
-  openNext: dashboard,
+  web: dashboard,
   buildServer,
   runScheduledSync: async (env: any) => { await env.DB.prepare("insert into fin_settings (key, value) values ('test_cron', '1') on conflict (key) do nothing").run(); },
 });

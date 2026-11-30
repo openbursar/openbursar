@@ -1,5 +1,5 @@
 // The Worker, assembled from injected parts so the same code runs in production (src/worker.ts), and in tests
-// (tests/auth, with a stub dashboard).
+// (tests/auth, with a stub web layer).
 //
 //   OAuthProvider (workers-oauth-provider)
 //     /.well-known/*, /register, /token ........ the provider
@@ -7,9 +7,9 @@
 //     everything else .......................... defaultHandler:
 //        /auth/*  passkey ceremonies and sign out        (public, origin-checked)
 //        /authorize  consent for MCP clients             (needs the passkey session)
-//        /login, /_next/static/*, /api/webhooks/*, /api/cron/*   (public, passed to the dashboard app; webhooks and cron
+//        /login, /assets/*, /api/webhooks/*, /api/cron/*   (public, passed to the web app; webhooks and cron
 //                                                   authenticate themselves)
-//        anything else                                   (needs the passkey session, then the dashboard app)
+//        anything else                                   (needs the passkey session, then the web app)
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -22,15 +22,13 @@ import { handleAuthorize } from "./authorize";
 import { CORS, noteUse, serveMcp, unauthorizedJson, type McpCaller } from "./mcp-endpoint";
 
 export type WorkerEnv = AuthEnv & { OAUTH_KV: unknown; OAUTH_PROVIDER: OAuthHelpers; [binding: string]: unknown };
-type Dashboard = { fetch(req: Request, env: any, ctx: any): Promise<Response> };
+type WebApp = { fetch(req: Request, env: any, ctx: any): Promise<Response> | Response };
 
 export interface Deps {
-  /** The OpenNext worker (Next.js dashboard). */
-  openNext: Dashboard;
+  /** The dashboard: the Hono web app (src/web/app.tsx). */
+  web: WebApp;
   buildServer: () => Promise<McpServer>;
   runScheduledSync: (env: any, ctx: CtxLike) => Promise<unknown>;
-  /** Runs `fn` inside the request context lib code expects (OpenNext's getCloudflareContext). Identity in tests. */
-  runWithContext?: <T>(req: Request, env: any, ctx: any, fn: () => Promise<T>) => Promise<T>;
 }
 
 export const MCP_PATH = "/api/mcp";
@@ -48,15 +46,13 @@ function scrub(req: Request): Request {
 }
 
 const isPublicPath = (p: string) =>
-  p === "/login" || p.startsWith("/_next/static/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/cron/") ||
+  p === "/login" || p.startsWith("/assets/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/cron/") ||
   p === "/favicon.ico" || p === "/robots.txt" || /^\/(icon|apple-icon|manifest)[\w.-]*$/.test(p);
 
 const redirectToLogin = (url: URL) =>
   Response.redirect(new URL("/login?next=" + encodeURIComponent(url.pathname + url.search), url).toString(), 302);
 
 export function createWorker(deps: Deps) {
-  const run = deps.runWithContext ?? ((_r, _e, _c, fn) => fn());
-
   const defaultHandler = {
     async fetch(request: Request, env: WorkerEnv, ctx: CtxLike): Promise<Response> {
       const req = scrub(request);
@@ -65,16 +61,16 @@ export function createWorker(deps: Deps) {
       await maybeReset(env);
 
       if (path.startsWith("/auth/")) return (await handlePasskeyRoute(req, env)) ?? new Response("Not found", { status: 404 });
-      if (path === "/authorize") return handleAuthorize(req, env, ctx, deps.openNext);
+      if (path === "/authorize") return handleAuthorize(req, env, ctx, deps.web);
 
-      if (isPublicPath(path)) return deps.openNext.fetch(req, env, ctx);
+      if (isPublicPath(path)) return deps.web.fetch(req, env, ctx);
 
       const sess = await sessionFromRequest(req, env);
       if (!sess) {
         if (!path.startsWith("/api/") && (req.method === "GET" || req.method === "HEAD")) return redirectToLogin(url);
         return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
       }
-      const res = await deps.openNext.fetch(req, env, ctx);
+      const res = await deps.web.fetch(req, env, ctx);
       if (!sess.renew) return res;
       // Rolling expiry: hand the browser a fresh cookie (at most about once a day of use).
       const out = new Response(res.body, res);
@@ -133,12 +129,10 @@ export function createWorker(deps: Deps) {
         // following WWW-Authenticate.
         return Promise.resolve(Response.json({ resource: u.origin + MCP_PATH, authorization_servers: [u.origin], bearer_methods_supported: ["header"], resource_name: "OpenBursar" }));
       }
-      return run(req, env, ctx, () => providerFor(new URL(req.url).origin).fetch(req, env, ctx as any) as Promise<Response>);
+      return providerFor(u.origin).fetch(req, env, ctx as any) as Promise<Response>;
     },
     async scheduled(_event: unknown, env: WorkerEnv, ctx: CtxLike) {
-      // No request here, so lib code gets a synthetic one for its context.
-      const fake = new Request("https://scheduled.invalid/");
-      ctx.waitUntil(run(fake, env, ctx, () => deps.runScheduledSync(env, ctx)).catch((e) => console.error("scheduled sync failed:", (e as Error).message)));
+      ctx.waitUntil(deps.runScheduledSync(env, ctx).catch((e) => console.error("scheduled sync failed:", (e as Error).message)));
     },
   };
 }
