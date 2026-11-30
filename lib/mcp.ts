@@ -13,18 +13,18 @@ const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card a
 - Transfers between own accounts and credit-card payments (is_transfer) are excluded from spending by default.
 - Totals are in the base currency; accounts in other currencies are listed separately.
 - Data refreshes automatically; call \`refresh\` only if the user needs up-to-the-minute data.
-- For questions the tools don't cover, use \`query_sql\` against the agent.* views.`;
+- For questions the tools don't cover, use \`query_sql\` against the agent_* views (SQLite dialect).`;
 
-const SQL_SCHEMA = `Views (schema "agent", search_path is set so you can omit the prefix):
-- accounts(account_id, institution, name, mask, type, subtype, current_balance, available_balance, credit_limit, currency, net_worth_contribution, hidden, in_base_currency, connection_id, provider, connection_status, last_synced_at)
-- transactions(id, date, authorized_date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending, payment_channel, note, account_id, account, account_mask, institution)
-- balance_history(date, account_id, account, type, currency, current, available, net_worth_contribution)
-- net_worth_daily(date, assets, liabilities, net_worth)
-- holdings(as_of, account_id, account, institution, ticker, security, security_type, quantity, price, value, cost_basis, unrealized_gain, currency)   -- latest snapshot
-- holding_history(date, account_id, account, ticker, security, security_type, quantity, price, value, cost_basis)
-- portfolio_value_daily(date, account_id, account, value, cost_basis)
-- investment_transactions(id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account)
-- recurring(id, direction, merchant, description, category, frequency, average_amount, last_amount, first_date, last_date, predicted_next_date, is_active, status, account_id, account)
+const SQL_SCHEMA = `SQLite dialect (Cloudflare D1). Views, all named agent_<name>:
+- agent_accounts(account_id, institution, name, mask, type, subtype, current_balance, available_balance, credit_limit, currency, net_worth_contribution, hidden, in_base_currency, connection_id, provider, connection_status, last_synced_at)
+- agent_transactions(id, date, authorized_date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending, payment_channel, note, account_id, account, account_mask, institution)
+- agent_balance_history(date, account_id, account, type, currency, current, available, net_worth_contribution)
+- agent_net_worth_daily(date, assets, liabilities, net_worth)
+- agent_holdings(as_of, account_id, account, institution, ticker, security, security_type, quantity, price, value, cost_basis, unrealized_gain, currency)   -- latest snapshot
+- agent_holding_history(date, account_id, account, ticker, security, security_type, quantity, price, value, cost_basis)
+- agent_portfolio_value_daily(date, account_id, account, value, cost_basis)
+- agent_investment_transactions(id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account)
+- agent_recurring(id, direction, merchant, description, category, frequency, average_amount, last_amount, first_date, last_date, predicted_next_date, is_active, status, account_id, account)
 amount: negative = money out. category uses Plaid's primary taxonomy (e.g. FOOD_AND_DRINK, TRANSPORTATION, RENT_AND_UTILITIES). Filter "not is_transfer" for real spending.`;
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -126,7 +126,7 @@ export async function buildServer() {
   server.registerTool("refresh", {
     title: "Sync now",
     description: "Sync the latest data the banks have already provided (transactions, balances, holdings). Use only when the user needs up-to-the-minute data; data also syncs automatically via webhooks and daily. Limited to once every 5 minutes.",
-    inputSchema: { connection_id: z.string().uuid().optional().describe("Sync one connection (from list_accounts); default all") },
+    inputSchema: { connection_id: z.string().min(1).max(64).optional().describe("Sync one connection (from list_accounts); default all") },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (a) => {
     const recent = await recentRefresh();
@@ -139,7 +139,7 @@ export async function buildServer() {
 
   server.registerTool("query_sql", {
     title: "Read-only SQL",
-    description: `Run one read-only SELECT against the agent views for anything the other tools don't cover. Max 500 rows, 5s timeout.\n${SQL_SCHEMA}`,
+    description: `Run one read-only SELECT against the agent_* views for anything the other tools don't cover. Max 500 rows, 5s timeout.\n${SQL_SCHEMA}`,
     inputSchema: { sql: z.string().min(1).max(10_000) },
     annotations: RO,
   }, async (a) => {

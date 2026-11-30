@@ -16,8 +16,12 @@
     "test:db": "node scripts/test.mjs db"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@opennextjs/cloudflare": "^1.20.19",
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.1.0",
+    "jose": "^6.1.0",
     "next": "16.4.6",
     "plaid": "52.0.0",
     "react": "^19.3.1",
@@ -29,6 +33,8 @@
     "@types/node": "^22",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260730.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.0",
     "wrangler": "^4.169.1"

@@ -1,17 +1,24 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getOwner, supabaseServer } from "@/lib/supabase/server";
 import { IconCheck, IconWarn, IconX, Logo } from "@/components/icons";
-import { decide } from "./actions";
+import { getOwner } from "@/lib/owner";
 
 export const metadata = { title: "Authorize access" };
+export const dynamic = "force-dynamic";
 
-function describeHost(uri: string): { label: string; loopback: boolean; insecure: boolean } {
+// Rendered only for the Worker's /authorize handler (src/authorize.ts), which parses the OAuth request, binds the
+// consent handle to this browser, and passes the facts in an internal header. The form posts back to /authorize
+// (a plain HTML form: works without JavaScript).
+type Consent = { handle: string; clientName: string; clientDomain?: string; redirectUri: string; redirectHost: string; loopback: boolean; scope: string[] };
+
+function readConsent(raw: string | null): Consent | null {
+  if (!raw) return null;
   try {
-    const u = new URL(uri);
-    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-    return { label: loopback ? "an app on this computer" : u.hostname, loopback, insecure: u.protocol !== "https:" && !loopback };
+    const bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+    const c = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))) as Consent;
+    return c.handle && c.redirectHost ? c : null;
   } catch {
-    return { label: uri, loopback: false, insecure: true };
+    return null;
   }
 }
 
@@ -27,34 +34,25 @@ function Expired() {
   );
 }
 
-export default async function ConsentPage({ searchParams }: { searchParams: Promise<{ authorization_id?: string; expired?: string }> }) {
-  const sp = await searchParams;
-  const id = sp.authorization_id;
-  if (!id || sp.expired) return <Expired />;
-  const owner = await getOwner();
-  if (!owner) redirect(`/login?next=${encodeURIComponent(`/oauth/consent?authorization_id=${id}`)}`);
+export default async function ConsentPage() {
+  const c = readConsent((await headers()).get("x-ob-consent"));
+  if (!c) return <Expired />;
+  if (!(await getOwner())) redirect("/login");
 
-  const sb = await supabaseServer();
-  const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id);
-  if (error || !data) return <Expired />;
-  // Previously approved: Supabase returns a redirect instead of details.
-  if (!("authorization_id" in data)) redirect((data as { redirect_url: string }).redirect_url);
-
-  const client = data.client as { name?: string; client_name?: string };
-  const name = client.name || client.client_name || "An MCP client";
-  const host = describeHost(data.redirect_uri);
+  const where = c.loopback ? "an app on this computer" : c.redirectHost;
+  const insecure = !c.loopback && !c.redirectUri.startsWith("https:");
 
   return (
     <main className="center-page">
       <div className="auth-card wide">
         <div className="row"><Logo /><b>OpenBursar</b></div>
-        <h1>Allow {name} to read your finances?</h1>
+        <h1>Allow {c.clientName} to read your finances?</h1>
         <div className="client-block">
-          <div><b>{name}</b></div>
-          <div className="mt-1">Will return to <span className="host">{host.label}</span></div>
+          <div><b>{c.clientName}</b></div>
+          <div className="mt-1">Will return to <span className="host">{where}</span></div>
           <div className="help mt-1">This name is chosen by the app and isn&rsquo;t verified. Check the address above.</div>
         </div>
-        {host.insecure ? <div className="banner banner-error"><IconWarn /><div className="banner-body"><b>Insecure address.</b><span> This app returns to a non-HTTPS address. Only allow it if you set it up yourself.</span></div></div> : null}
+        {insecure ? <div className="banner banner-error"><IconWarn /><div className="banner-body"><b>Insecure address.</b><span> This app returns to a non-HTTPS address. Only allow it if you set it up yourself.</span></div></div> : null}
         <div className="perm-title">It will be able to</div>
         <ul className="perm-list">
           <li><IconCheck />See balances, transactions and holdings</li>
@@ -65,9 +63,8 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
           <li><IconX />Move money or make payments</li>
           <li><IconX />Add, change or remove bank connections</li>
         </ul>
-        <p className="help">Signed in as {owner.email}</p>
-        <form action={decide} className="btn-pair">
-          <input type="hidden" name="authorization_id" value={id} />
+        <form method="post" action="/authorize" className="btn-pair">
+          <input type="hidden" name="handle" value={c.handle} />
           <button className="btn btn-secondary btn-lg" name="decision" value="deny">Deny</button>
           <button className="btn btn-primary btn-lg" name="decision" value="allow">Allow</button>
         </form>

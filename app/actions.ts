@@ -204,9 +204,3 @@ export async function testQuery(id: string): Promise<{ error?: string; rows?: Re
     return { error: (e as Error).message };
   }
 }
-
-/** PLACEHOLDER until the passkey session lands: clears the session cookie the auth port sets. */
-export async function signOut(): Promise<void> {
-  (await cookies()).delete("__Host-ob_session");
-  redirect("/login");
-}

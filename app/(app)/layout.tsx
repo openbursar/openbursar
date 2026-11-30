@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { getOwner, ownerExists } from "@/lib/owner";
+import { getOwner } from "@/lib/owner";
 import { all, sql } from "@/lib/db";
 import { rememberOrigin } from "@/lib/settings";
 import { providerConfig } from "@/lib/providers";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const owner = await getOwner();
-  if (!owner) redirect((await ownerExists()) ? "/login" : "/setup");
+  if (!owner) redirect("/login");
   // Remember the public origin (webhook URLs, cron fan-out) for code that runs without a request.
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host");
