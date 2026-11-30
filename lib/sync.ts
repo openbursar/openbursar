@@ -104,7 +104,8 @@ export async function syncConnection(id: string, reason: SyncReason): Promise<Sy
   let summary: SyncSummary | undefined;
   try {
     for (let pass = 0; pass < 3; pass++) {
-      const started = Date.now();
+      // First pass: count requests that arrived since the lease was taken (conservative: may cost one extra run).
+      const started = pass === 0 ? now : Date.now();
       summary = await syncOnce(id, reason);
       // Out of passes: leave any newer request recorded rather than clearing it without running it.
       if (pass === 2) break;
