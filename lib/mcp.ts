@@ -25,6 +25,7 @@ const SQL_SCHEMA = `SQLite dialect (Cloudflare D1). Views, all named agent_<name
 - agent_portfolio_value_daily(date, account_id, account, value, cost_basis)
 - agent_investment_transactions(id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account)
 - agent_recurring(id, direction, merchant, description, category, frequency, average_amount, last_amount, first_date, last_date, predicted_next_date, is_active, status, account_id, account)
+- agent_meta(schema_version, app_version, base_currency, timezone)   -- one row: contract version and household settings
 amount: negative = money out. category uses Plaid's primary taxonomy (e.g. FOOD_AND_DRINK, TRANSPORTATION, RENT_AND_UTILITIES). Filter "not is_transfer" for real spending.`;
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
