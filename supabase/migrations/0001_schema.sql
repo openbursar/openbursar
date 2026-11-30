@@ -1,7 +1,13 @@
--- Private schema for data (not exposed by Supabase's Data API).
+-- Open Ledger schema. Tables live in `fin` (not exposed by Supabase's Data API).
 create schema if not exists fin;
--- Agent-facing read-only views.
 create schema if not exists agent;
+
+-- Owners allowed to use this deployment (populated on first login from OWNER_EMAILS).
+create table fin.members (
+  user_id uuid primary key,
+  email text not null unique,
+  created_at timestamptz not null default now()
+);
 
 create table fin.items (
   id uuid primary key default gen_random_uuid(),
@@ -9,21 +15,22 @@ create table fin.items (
   institution_id text,
   institution_name text,
   access_token_enc text not null,
-  products text[] not null default '{}',
   tx_cursor text,
-  status text not null default 'ok',
+  status text not null default 'ok',          -- ok | login_required | error
   error text,
+  sync_lock_until timestamptz,
   last_synced_at timestamptz,
   created_at timestamptz not null default now()
 );
 
 create table fin.accounts (
-  id text primary key,                -- plaid account_id
+  id text primary key,                          -- Plaid account_id
   item_id uuid not null references fin.items(id) on delete cascade,
   name text, official_name text, mask text,
   type text, subtype text, currency text,
   current_balance numeric, available_balance numeric, credit_limit numeric,
-  balance_updated_at timestamptz
+  balance_updated_at timestamptz,
+  hidden boolean not null default false
 );
 
 create table fin.balance_snapshots (
@@ -33,7 +40,7 @@ create table fin.balance_snapshots (
   primary key (account_id, date)
 );
 
--- amount: NEGATIVE = money out of the account, POSITIVE = money in (Plaid's sign flipped).
+-- amount: NEGATIVE = money out, POSITIVE = money in (Plaid's sign flipped).
 create table fin.transactions (
   id text primary key,
   account_id text not null references fin.accounts(id) on delete cascade,
@@ -43,6 +50,7 @@ create table fin.transactions (
   currency text,
   name text,
   merchant_name text,
+  logo_url text,
   category text,
   category_detailed text,
   pending boolean not null default false,
@@ -70,7 +78,7 @@ create table fin.holding_snapshots (
 );
 create index on fin.holding_snapshots (date desc);
 
--- amount: NEGATIVE = cash out of the account (e.g. a buy), POSITIVE = cash in (sell, dividend).
+-- amount: NEGATIVE = cash out of the account (buy, fee), POSITIVE = cash in (sell, dividend).
 create table fin.investment_transactions (
   id text primary key,
   account_id text not null references fin.accounts(id) on delete cascade,
@@ -85,7 +93,7 @@ create table fin.recurring_streams (
   id text primary key,
   item_id uuid not null references fin.items(id) on delete cascade,
   account_id text references fin.accounts(id) on delete cascade,
-  direction text,                     -- outflow | inflow
+  direction text,                               -- outflow | inflow
   description text, merchant_name text, category text, frequency text,
   average_amount numeric, last_amount numeric,
   first_date date, last_date date, predicted_next_date date,
@@ -95,7 +103,7 @@ create table fin.recurring_streams (
 
 create table fin.sync_runs (
   id bigserial primary key,
-  kind text not null,                 -- link | webhook | cron | refresh
+  kind text not null,                           -- link | webhook | cron | refresh
   item_id uuid references fin.items(id) on delete set null,
   started_at timestamptz not null default now(),
   finished_at timestamptz,
@@ -104,36 +112,10 @@ create table fin.sync_runs (
 );
 create index on fin.sync_runs (kind, started_at desc);
 
--- OAuth (single user)
-create table fin.oauth_clients (
-  client_id text primary key,
-  client_name text,
-  redirect_uris text[] not null,
-  created_at timestamptz not null default now()
-);
-create table fin.oauth_codes (
-  code_hash text primary key,
-  client_id text not null references fin.oauth_clients(client_id) on delete cascade,
-  redirect_uri text not null,
-  code_challenge text not null,
-  scope text, resource text,
-  expires_at timestamptz not null,
-  used boolean not null default false
-);
-create table fin.oauth_tokens (
-  token_hash text primary key,
-  kind text not null,                 -- access | refresh
-  client_id text not null references fin.oauth_clients(client_id) on delete cascade,
-  expires_at timestamptz not null,
-  revoked boolean not null default false,
-  created_at timestamptz not null default now()
-);
-create table fin.auth_failures (at timestamptz not null default now());
-create index on fin.auth_failures (at);
-
--- Defense in depth: RLS on everything (no policies => Data API roles see nothing).
+-- Deny-by-default: RLS on, no policies. The app connects as the database owner.
 do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = 'fin' loop
     execute format('alter table fin.%I enable row level security', t.tablename);
   end loop;
 end $$;
+revoke all on schema fin, agent from anon, authenticated;

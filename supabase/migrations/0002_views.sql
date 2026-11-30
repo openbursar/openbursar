@@ -1,3 +1,4 @@
+-- Agent-facing views: the stable read surface for both the dashboard and MCP tools.
 -- Liabilities count negative toward net worth.
 create or replace function fin.signed_balance(t text, v numeric) returns numeric
 language sql immutable as $$ select case when t in ('credit','loan') then -coalesce(v,0) else coalesce(v,0) end $$;
@@ -6,12 +7,12 @@ create or replace view agent.accounts as
 select a.id as account_id, i.institution_name as institution, a.name, a.mask, a.type, a.subtype,
        a.current_balance, a.available_balance, a.credit_limit, a.currency,
        fin.signed_balance(a.type, a.current_balance) as net_worth_contribution,
-       i.status as connection_status, i.last_synced_at
+       a.hidden, i.id as item_id, i.status as connection_status, i.last_synced_at
 from fin.accounts a join fin.items i on i.id = a.item_id;
 
 create or replace view agent.transactions as
 select t.id, t.date, t.authorized_date, t.amount, t.currency,
-       coalesce(t.merchant_name, t.name) as merchant, t.name as description,
+       coalesce(t.merchant_name, t.name) as merchant, t.name as description, t.logo_url,
        t.category, t.category_detailed, t.pending, t.payment_channel,
        t.account_id, a.name as account, a.mask as account_mask, i.institution_name as institution
 from fin.transactions t join fin.accounts a on a.id = t.account_id join fin.items i on i.id = a.item_id;
