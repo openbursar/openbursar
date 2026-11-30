@@ -1,0 +1,154 @@
+name: Docker
+
+on:
+  push:
+    branches: [cloudflare, main]
+    tags: ["v*"]
+    paths: ["Dockerfile", ".dockerignore", "docker-compose.yml", ".github/workflows/docker.yml", "src/**", "lib/**", "migrations/**", "scripts/**", "package*.json"]
+  pull_request:
+    paths: ["Dockerfile", ".dockerignore", "docker-compose.yml", ".github/workflows/docker.yml", "src/**", "lib/**", "migrations/**", "scripts/**", "package*.json"]
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Build amd64 and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: openbursar:ci
+      PASS: ci-docker-passphrase-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,scope=amd64,mode=max
+
+      - name: Image size
+        run: |
+          docker image ls "$IMAGE" --format 'image size: {{.Size}}'
+          docker image inspect "$IMAGE" --format 'bytes: {{.Size}}'
+
+      - name: Start container (non-root, read-only rootfs, only /data writable)
+        run: |
+          docker volume create obdata
+          docker run -d --name ob \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -p 127.0.0.1:3000:3000 -v obdata:/data \
+            -e OWNER_PASSPHRASE="$PASS" -e BASE_URL=http://localhost:3000 -e OB_SYNC=off \
+            "$IMAGE"
+
+      - name: Becomes healthy
+        run: |
+          for i in $(seq 1 40); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' ob)
+            echo "health: $s"
+            [ "$s" = healthy ] && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' ob)" = true ] || { docker logs ob; exit 1; }
+            sleep 3
+          done
+          docker logs ob
+          exit 1
+
+      - name: Non-root, read-only rootfs, only /data writable
+        run: |
+          uid=$(docker exec ob id -u)
+          echo "uid=$uid"
+          [ "$uid" != 0 ]
+          [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' ob)" = true ]
+          if docker exec ob sh -c 'touch /app/should-fail' 2>/dev/null; then echo "rootfs is writable"; exit 1; fi
+          docker exec ob sh -c 'touch /data/ok && rm /data/ok'
+
+      - name: HTTP checks against the container
+        run: |
+          curl -fsS http://127.0.0.1:3000/healthz
+          echo
+          curl -fsS http://127.0.0.1:3000/.well-known/oauth-authorization-server | grep -q 'http://localhost:3000'
+          curl -fsS http://127.0.0.1:3000/.well-known/oauth-protected-resource/api/mcp | grep -q 'localhost:3000'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/api/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{}')
+          [ "$code" = 401 ]
+          curl -fsS http://127.0.0.1:3000/ -o /dev/null -L
+          curl -fsS -I http://127.0.0.1:3000/assets/app.js | head -1
+
+      - name: Backup runs inside the container and the file opens
+        run: |
+          docker exec ob node dist/server.mjs backup /data/backups/ci.db
+          docker exec ob node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/data/backups/ci.db',{readOnly:true});console.log(d.prepare('select count(*) n from d1_migrations').get())"
+
+      - name: Data survives a restart
+        run: |
+          docker restart ob
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' ob)" = healthy ] && exit 0; sleep 3; done
+          docker logs ob; exit 1
+
+      - name: Wrong-owner volume fails with a readable message
+        run: |
+          docker stop ob
+          docker run --rm -v obdata:/data alpine chown -R 4242:4242 /data
+          docker run --name ob-bad -v obdata:/data -e OWNER_PASSPHRASE="$PASS" "$IMAGE" || true
+          docker logs ob-bad 2>&1 | grep -q 'not writable by uid'
+
+      - name: Compose file publishes on loopback only
+        run: |
+          echo "$PASS" > passphrase.txt
+          docker compose config > resolved.yml
+          cat resolved.yml
+          grep -q 'host_ip: 127.0.0.1' resolved.yml
+          ! grep -q 'host_ip: 0.0.0.0' resolved.yml
+          TUNNEL_TOKEN=x docker compose --profile cloudflared config -q
+
+      - name: Logs on failure
+        if: failure()
+        run: docker logs ob || true
+
+  multiarch:
+    name: Build amd64 + arm64${{ github.event_name == 'push' && (github.ref_type == 'tag' || github.ref_name == 'main') && ' and publish' || '' }}
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - id: pub
+        run: |
+          if [ "${{ github.event_name }}" = push ] && { [ "${{ github.ref_type }}" = tag ] || [ "${{ github.ref_name }}" = main ]; } && [ "${{ github.repository_owner }}" != "" ]; then echo "push=true" >> "$GITHUB_OUTPUT"; else echo "push=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.pub.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/openbursar
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=release,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=edge,enable=${{ github.ref_name == 'main' }}
+            type=sha
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ steps.pub.outputs.push == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=multi
+          cache-to: type=gha,scope=multi,mode=max
