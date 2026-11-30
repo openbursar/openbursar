@@ -63,6 +63,23 @@ export type TxFilters = {
   sort?: "date_desc" | "date_asc" | "amount_asc" | "amount_desc"; limit?: number; offset?: number;
 };
 
+function txWhere(sql: ReturnType<typeof db>, f: TxFilters) {
+  const like = (s: string) => `%${s.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
+  return sql`
+    true
+    ${f.start_date ? sql`and date >= ${f.start_date}` : sql``}
+    ${f.end_date ? sql`and date <= ${f.end_date}` : sql``}
+    ${f.account_id ? sql`and account_id = ${f.account_id}` : sql``}
+    ${f.category ? sql`and (category ilike ${f.category} or category_detailed ilike ${f.category})` : sql``}
+    ${f.merchant ? sql`and merchant ilike ${like(f.merchant)}` : sql``}
+    ${f.text ? sql`and (merchant ilike ${like(f.text)} or description ilike ${like(f.text)} or category_detailed ilike ${like(f.text)})` : sql``}
+    ${f.min_amount != null ? sql`and amount >= ${f.min_amount}` : sql``}
+    ${f.max_amount != null ? sql`and amount <= ${f.max_amount}` : sql``}
+    ${f.direction === "out" ? sql`and amount < 0` : f.direction === "in" ? sql`and amount > 0` : sql``}
+    ${f.include_pending === false ? sql`and not pending` : sql``}
+    ${f.exclude_transfers ? sql`and not is_transfer` : sql``}`;
+}
+
 export async function searchTransactions(f: TxFilters) {
   const sql = db();
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 500);
@@ -71,26 +88,21 @@ export async function searchTransactions(f: TxFilters) {
     date_desc: sql`date desc, id`, date_asc: sql`date asc, id`,
     amount_asc: sql`amount asc, date desc`, amount_desc: sql`amount desc, date desc`,
   }[f.sort ?? "date_desc"];
-  const like = (s: string) => `%${s.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
   const rows = await sql`
     select id, date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending,
            payment_channel, note, account_id, account, account_mask, institution
     from agent.transactions
-    where true
-      ${f.start_date ? sql`and date >= ${f.start_date}` : sql``}
-      ${f.end_date ? sql`and date <= ${f.end_date}` : sql``}
-      ${f.account_id ? sql`and account_id = ${f.account_id}` : sql``}
-      ${f.category ? sql`and (category ilike ${f.category} or category_detailed ilike ${f.category})` : sql``}
-      ${f.merchant ? sql`and merchant ilike ${like(f.merchant)}` : sql``}
-      ${f.text ? sql`and (merchant ilike ${like(f.text)} or description ilike ${like(f.text)} or category_detailed ilike ${like(f.text)})` : sql``}
-      ${f.min_amount != null ? sql`and amount >= ${f.min_amount}` : sql``}
-      ${f.max_amount != null ? sql`and amount <= ${f.max_amount}` : sql``}
-      ${f.direction === "out" ? sql`and amount < 0` : f.direction === "in" ? sql`and amount > 0` : sql``}
-      ${f.include_pending === false ? sql`and not pending` : sql``}
-      ${f.exclude_transfers ? sql`and ${NOT_TRANSFER(sql)}` : sql``}
+    where ${txWhere(sql, f)}
     order by ${order}
     limit ${limit + 1} offset ${offset}`;
   return { transactions: rows.slice(0, limit), truncated: rows.length > limit, next_offset: rows.length > limit ? offset + limit : null };
+}
+
+/** Count and net total of the filtered set (Transactions page header). */
+export async function transactionTotals(f: TxFilters) {
+  const sql = db();
+  const [r] = await sql`select count(*)::int as n, round(coalesce(sum(amount), 0), 2) as net from agent.transactions where ${txWhere(sql, f)}`;
+  return { count: Number(r.n), net: Number(r.net) };
 }
 
 export const GROUP_BY = ["category", "category_detailed", "merchant", "month", "week", "account"] as const;
@@ -204,7 +216,7 @@ export async function holdings(o: { group_by?: "position" | "security" | "accoun
     total_value: r2(total),
     total_cost_basis: r2(cost),
     unrealized_gain: r2(total - cost),
-    rows: rows.map((r) => ({ ...r, allocation_pct: total ? r2((Number(r.value ?? 0) / total) * 100) : null })),
+    rows: rows.map((r) => ({ ...(r as Record<string, unknown>), allocation_pct: total ? r2((Number(r.value ?? 0) / total) * 100) : null })) as (Record<string, unknown> & { allocation_pct: number | null })[],
   };
 }
 
@@ -327,4 +339,72 @@ export async function overview() {
       connections: conns.map((c) => ({ id: c.id, provider: c.provider, institution: c.institution_name, status: c.status, last_synced_at: c.last_synced_at, error: c.error })),
     },
   };
+}
+
+// ---------- dashboard helpers ----------
+
+/**
+ * Cumulative spending by day of month: this month vs "typical" = mean cumulative spend by day-of-month
+ * over the last three full months. At month end, typical equals overview.spending.avg_monthly_last_3.
+ */
+export async function spendingPace() {
+  const sql = db();
+  const { today } = await dates();
+  const monthStart = today.slice(0, 8) + "01";
+  const rows = await sql`
+    with months as (
+      select generate_series(date_trunc('month', ${monthStart}::date) - interval '3 months',
+                             date_trunc('month', ${monthStart}::date), interval '1 month')::date as m
+    ),
+    daily as (
+      select date_trunc('month', date)::date as m, extract(day from date)::int as d,
+             sum(case when amount < 0 then -amount else 0 end) as spent
+      from agent.transactions
+      where date >= (select min(m) from months) and date <= ${today} and not is_transfer
+      group by 1, 2
+    ),
+    grid as (select m, d from months cross join generate_series(1, 31) d),
+    cum as (
+      select g.m, g.d, sum(coalesce(dl.spent, 0)) over (partition by g.m order by g.d) as total
+      from grid g left join daily dl on dl.m = g.m and dl.d = g.d
+    )
+    select d,
+           round(avg(total) filter (where m < ${monthStart}::date), 2) as typical,
+           round(max(total) filter (where m = ${monthStart}::date), 2) as current,
+           count(distinct m) filter (where m < ${monthStart}::date and exists (select 1 from daily x where x.m = cum.m)) as months
+    from cum group by d order by d`;
+  const day = Number(today.slice(8, 10));
+  const fullMonths = Number(rows[0]?.months ?? 0);
+  return {
+    today, day,
+    hasTypical: fullMonths >= 1,
+    current: rows.filter((r) => Number(r.d) <= day).map((r) => ({ d: Number(r.d), value: Number(r.current) })),
+    typical: rows.map((r) => ({ d: Number(r.d), value: Number(r.typical) })),
+  };
+}
+
+/** Daily balance per account type for sparklines/deltas over the last `days`. */
+export async function typeSeries(days = 30) {
+  const sql = db();
+  const { daysAgo } = await dates();
+  const rows = await sql`
+    select b.date, b.type, sum(b.current) as total from agent.balance_history b
+    join agent.accounts a using (account_id)
+    where b.date >= ${daysAgo(days)} and not a.hidden and a.in_base_currency
+    group by 1, 2 order by 1`;
+  const out: Record<string, { date: string; value: number }[]> = {};
+  for (const r of rows) (out[String(r.type)] ??= []).push({ date: String(r.date), value: Number(r.total) });
+  return out;
+}
+
+export async function incomeThisMonth() {
+  const { today } = await dates();
+  const [r] = await db()`
+    select round(coalesce(sum(amount), 0), 2) as income from agent.transactions
+    where date >= ${today.slice(0, 8) + "01"} and amount > 0 and not is_transfer`;
+  return Number(r.income);
+}
+
+export async function localToday() {
+  return (await dates()).today;
 }

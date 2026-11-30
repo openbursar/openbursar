@@ -24,6 +24,10 @@ export type Owner = { id: string; email: string };
 
 /** Current signed-in owner, or null. */
 export async function getOwner(): Promise<Owner | null> {
+  // Local UI development without a Supabase project. Never active in production builds.
+  if (process.env.NODE_ENV !== "production" && process.env.DEV_OWNER_BYPASS === "1") {
+    return { id: "00000000-0000-0000-0000-000000000000", email: "dev@localhost" };
+  }
   const sb = await supabaseServer();
   const { data } = await sb.auth.getUser();
   const u = data.user;

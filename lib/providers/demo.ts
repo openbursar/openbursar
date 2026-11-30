@@ -95,7 +95,7 @@ function transactionsFor(date: string): TxIn[] {
 /** Walk balances and prices forward from the epoch; returns per-day series. */
 function simulate(epoch: string, today: string) {
   const balances: { date: string; chk: number; sav: number; cc: number }[] = [];
-  const prices: Record<string, number> = Object.fromEntries(SECURITIES.map(([id, , , , p]) => [id, p * 0.85]));
+  const prices: Record<string, number> = Object.fromEntries(SECURITIES.map(([id, , , type, p]) => [id, type === "cash" ? p : p * 0.85]));
   const priceSeries: { date: string; prices: Record<string, number> }[] = [];
   let chk = 8200, sav = 24000, cc = 1800;
   for (let d = epoch; d <= today; d = addDays(d, 1)) {
@@ -113,7 +113,7 @@ function simulate(epoch: string, today: string) {
 const holdingsAt = (prices: Record<string, number>): HoldingIn[] =>
   SECURITIES.map(([id, , , , start, qty, acct]) => ({
     accountExternalId: acct, securityExternalId: id, quantity: qty, price: r2(prices[id]),
-    value: r2(prices[id] * qty), costBasis: r2(start * 0.8 * qty), currency: "USD",
+    value: r2(prices[id] * qty), costBasis: r2(start * (start === 1 ? 1 : 0.8) * qty), currency: "USD",
   }));
 
 function nextOn(today: string, dom: number) {
