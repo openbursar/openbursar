@@ -28,11 +28,23 @@ export async function getOwner(): Promise<Owner | null> {
   if (process.env.NODE_ENV !== "production" && process.env.DEV_OWNER_BYPASS === "1") {
     return { id: "00000000-0000-0000-0000-000000000000", email: "dev@localhost" };
   }
-  const sb = await supabaseServer();
-  const { data } = await sb.auth.getUser();
+  // Not configured yet (e.g. a fresh deploy before the Supabase integration is linked):
+  // nobody can be signed in; callers fall through to /setup, which explains what's missing.
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL && !process.env.SUPABASE_URL) return null;
+  let data;
+  try {
+    const sb = await supabaseServer();
+    ({ data } = await sb.auth.getUser());
+  } catch {
+    return null;
+  }
   const u = data.user;
   if (!u?.email) return null;
-  if (!(await admitOwner(u))) return null;
+  try {
+    if (!(await admitOwner(u))) return null;
+  } catch {
+    return null; // database not reachable yet
+  }
   return { id: u.id, email: u.email };
 }
 

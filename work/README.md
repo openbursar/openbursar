@@ -10,7 +10,7 @@ Each workstream file has: goal, status, branch, checklist, decisions, open quest
 | 3 | CSV import provider | [csv-import.md](csv-import.md) | subagent | `work/csv-import` | **merged** |
 | 4 | Tests + CI | [tests-ci.md](tests-ci.md) | subagent | `work/tests-ci` | **merged** |
 | 7 | SnapTrade provider (investments, free personal tier) | [snaptrade.md](snaptrade.md) | subagent | `work/snaptrade` | done, ready for review |
-| 8 | SimpleFIN holdings + setup reorder (SimpleFIN+SnapTrade default) | [simplefin-holdings.md](simplefin-holdings.md) | subagent | `work/simplefin-holdings` | in progress |
+| 8 | SimpleFIN holdings + setup reorder (SimpleFIN+SnapTrade default) | [simplefin-holdings.md](simplefin-holdings.md) | subagent | `work/simplefin-holdings` | **merged** |
 | 5 | Agent annotations scope | [annotations.md](annotations.md) | main session | — | ready to start |
 | 6 | First real deploy + verification | [deploy-verification.md](deploy-verification.md) | Don + main session | — | Supabase project `openbursar` created; waiting on repo transfer, `release` branch OK, Supabase↔Vercel link |
 
@@ -33,3 +33,6 @@ Integration branch: `claude/awesome-gates-qw6l8g`. Workstream branches are merge
 - Rules: edit/reorder UI; saved-query Test with param inputs; `agent.transactions` redefined in 0004 (future migrations must build on it)
 - CSV: optional "current balance" for accounts without a balance column; card payments w/o category not marked transfer (rules can); closed CSV accounts count in net worth (hide)
 - Not covered by tests: Plaid network + webhook JWT, Supabase OAuth path, dashboard pages, cron/webhook routes, isOwner/admitOwner
+- Nov 30: SnapTrade + SimpleFIN holdings/onboarding merged (suite: 248 pass, 0 fail, 1 todo). First Vercel deploy (`openbursar-app`):
+  fixed 500s on an unconfigured deploy (getOwner now tolerates missing Supabase/DB env; / → /setup). Saw a Vercel
+  "Security Checkpoint" 403 on API routes after rapid polling — re-test that claude.ai/Plaid aren't challenged.
