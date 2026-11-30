@@ -260,3 +260,23 @@ Optional hardening: add Cloudflare Access (needs a Zero Trust org; Cloudflare as
 - [x] passkey owner login with setup-code claim and reset-owner recovery
 - [x] Plaid SDK on workerd, cron coexisting with OpenNext, CPU/subrequest measurements
 - [ ] Deploy button run on a fork, real-device passkey test, real claude.ai connector test
+
+## Port contract (foundation / data layer / sync core, branch `work/cf-foundation`)
+
+Written early so the auth + MCP port can code against it. Source of truth is the code; this is the summary.
+
+**Env and bindings** (`lib/db.ts`)
+- `type Env = { DB: D1Database; OAUTH_KV: KVNamespace; OWNER_PASSPHRASE: string; RESET_OWNER?: string; ASSETS?; SELF?; BASE_URL?; PLAID_*? }`.
+- `getEnv()` returns the Env everywhere: Next handlers (OpenNext context), `next dev`, tests. In the Worker entry call **`bindEnv(env)` first thing in `fetch()` and `scheduled()`** (it is a module-level cache; bindings are constant per isolate). `tryGetEnv()` returns undefined instead of throwing. `db()` = `getEnv().DB`.
+- D1 helpers (all in `lib/db.ts`): ``sql`...` `` tagged template (fragments nest; values are always bound), `all/first/exec/batch`, `inList(xs)` (one bound JSON param, use instead of `in (?,?,...)`: D1 allows 100 params per statement), `json()`, `readonlyQuery(sql, maxRows, params)` (validator in `lib/sql-sandbox.ts`).
+- Secrets: **one**, `OWNER_PASSPHRASE` (12+ chars, 20+ recommended). `lib/crypto.ts`: `deriveKey("encryption"|"setup-code"|"session"|"cron")` (HKDF-SHA256, salt `openbursar`), `setupCodeMatches(candidate)` (constant time, for the claim form), `encrypt/decrypt`, `safeEqual`, `randomToken`, `sha256hex`. Use `deriveKey("session")` for the cookie HMAC. Env vars: `envVar(name)` in `lib/env.ts`.
+
+**Schema** (`migrations/`, wrangler D1 migrations; apply with `wrangler d1 migrations apply DB`)
+- Auth tables the other agent owns: `fin_owner(user_id pk, created_at)` (single row; replaces the spike's `fin_members`, no email), `fin_passkeys(credential_id pk, user_id -> fin_owner, public_key, counter, transports, device_type, backed_up, label, created_at, last_used_at)`, and `fin_settings(key, value json text, secret_enc, updated_at)` (use `getSetting/setSetting` from `lib/settings.ts`; the spike's `reset_applied` / `setup_fail` keys live here).
+- Money columns are integer cents (`*_cents`); `agent_*` views expose decimal dollars; booleans 0/1; dates `YYYY-MM-DD` text; ids uuid-v4 text.
+
+**Sync** (`lib/sync.ts`)
+- `syncAll(reason, { connectionId? })`, `syncConnection(id, reason)`, `createConnection(providerId, connected)`, `disconnectConnection(id, opts)`, `recentRefresh()` (5-minute cooldown lookup used by the MCP `refresh` tool).
+- `runScheduledSync(env, ctx)`: call from `scheduled()`. Fans out one connection per invocation (self-fetch `POST /api/cron/connection?id=` with `Authorization: Bearer <deriveKey("cron") hex>`; falls back to inline when the origin is unknown). **The Worker entry's session gate must let `/api/cron/*` and `/api/webhooks/*` through** (both authenticate themselves).
+- Background work uses `runInBackground(promise)` (`lib/background.ts`): `ctx.waitUntil` under Workers.
+- Do not edit `lib/queries.ts` signatures; MCP tool bodies call them. `lib/mcp.ts` only needed a 5-line patch for the `refresh` cooldown and imports (see commit log).

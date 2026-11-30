@@ -1,78 +1,137 @@
-import postgres from "postgres";
-import { env } from "./env";
-import { deriveKey } from "./crypto";
+// D1 access. One accessor that works in every runtime this code runs in:
+//   * inside Next request handlers / server components on Workers (OpenNext puts the context on globalThis),
+//   * in `next dev` (initOpenNextCloudflareForDev in next.config.ts),
+//   * in the Worker entry (src/worker.ts calls bindEnv(env) first thing in fetch()/scheduled()),
+//   * in tests and scripts (bindEnv({ DB, ... }) with a local D1 from wrangler's getPlatformProxy).
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { SqlRejected, validateSelect } from "./sql-sandbox";
 
-const g = globalThis as unknown as { _sql?: postgres.Sql; _ro?: postgres.Sql };
-
-// Return DATE as 'YYYY-MM-DD' strings and NUMERIC as JS numbers.
-const types = {
-  date: { to: 1082, from: [1082], serialize: (x: string) => x, parse: (x: string) => x },
-  numeric: { to: 1700, from: [1700], serialize: (x: number) => String(x), parse: (x: string) => Number(x) },
+/** Worker bindings and secrets. Optional entries are plain vars/secrets users may set. */
+export type Env = {
+  DB: D1Database;
+  OAUTH_KV: KVNamespace;
+  /** The one deploy-time secret: setup code (typed once at claim time) and root of the encryption key (HKDF). */
+  OWNER_PASSPHRASE: string;
+  /** Change to any new value to wipe the owner and passkeys (recovery). */
+  RESET_OWNER?: string;
+  /** Static assets binding (OpenNext). */
+  ASSETS?: Fetcher;
+  /** Optional service binding to this same worker; cron fans out through it (see runScheduledSync). */
+  SELF?: Fetcher;
+  /** Public origin override (custom domain). */
+  BASE_URL?: string;
+  PLAID_CLIENT_ID?: string;
+  PLAID_SECRET?: string;
+  PLAID_ENV?: string;
+  PLAID_REDIRECT_URI?: string;
+  PLAID_COUNTRY_CODES?: string;
+  PLAID_LANGUAGE?: string;
 };
 
-// The sandbox returns count(*) etc. as numbers too (bigint strings would render as text in tables).
-const readerTypes = {
-  ...types,
-  bigint: { to: 20, from: [20], serialize: (x: unknown) => String(x), parse: (x: string) => (Number.isSafeInteger(Number(x)) ? Number(x) : x) },
-};
+let bound: Env | undefined;
 
-function connect(urlStr: string, max: number, override?: { user: string; password: string }) {
-  const u = new URL(urlStr);
-  // Strip params postgres.js would forward to the server as runtime settings.
-  for (const p of ["supa", "sslmode", "pgbouncer"]) u.searchParams.delete(p);
-  if (override) {
-    u.username = override.user;
-    u.password = override.password;
+/** Call at the top of fetch()/scheduled() in the Worker entry (and in tests). Bindings are constant per isolate. */
+export function bindEnv(env: Env | Record<string, unknown>) {
+  bound = env as Env;
+}
+
+/** The current Env, or undefined outside any request (e.g. at module scope or in unit tests that need none). */
+export function tryGetEnv(): Env | undefined {
+  if (bound) return bound;
+  try {
+    return getCloudflareContext().env as unknown as Env;
+  } catch {
+    return undefined;
   }
-  const local = ["localhost", "127.0.0.1"].includes(u.hostname);
-  return postgres(u.toString(), {
-    prepare: false, // Supavisor transaction mode
-    max,
-    idle_timeout: 20,
-    ssl: local ? false : "require",
-    types: override ? readerTypes : types,
-    transform: { undefined: null },
-    onnotice: () => {},
-  });
 }
 
-export function db() {
-  g._sql ??= connect(env.databaseUrl, 3);
-  return g._sql as postgres.Sql<{ date: string; numeric: number }>;
+export function getEnv(): Env {
+  const e = tryGetEnv();
+  if (!e) throw new Error("No Cloudflare bindings available. Call bindEnv(env) first, or run under OpenNext / `next dev` / wrangler.");
+  return e;
 }
 
-/** Separate login as the sandboxed agent_reader role (Supavisor user format: "<role>.<project_ref>"). */
-function dbReader() {
-  if (!g._ro) {
-    const u = new URL(env.databaseUrl);
-    const user = decodeURIComponent(u.username);
-    const ref = user.includes(".") ? user.slice(user.indexOf(".") + 1) : "";
-    const password = deriveKey("agent_reader").toString("hex");
-    g._ro = connect(env.databaseUrl, 2, { user: ref ? `agent_reader.${ref}` : "agent_reader", password });
-  }
-  return g._ro;
-}
+export const db = (): D1Database => getEnv().DB;
+
+// ---------- a tiny SQL builder: tagged templates with composable fragments ----------
 
 export type Row = Record<string, unknown>;
 
-/** A typed bind parameter: the value is sent to Postgres as a real bind parameter ($1, $2, ...), never spliced into SQL. */
+/** A SQL fragment with positional (?) parameters. Nest fragments freely; values are always bound, never spliced. */
+export class Sql {
+  constructor(readonly text: string, readonly params: unknown[]) {}
+}
+
+/** Bindable value normalisation: booleans become 0/1, undefined becomes NULL, Date becomes ISO text. */
+export function bindable(v: unknown): string | number | null | ArrayBuffer {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v instanceof Date) return v.toISOString();
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new Error("Cannot bind a non-finite number.");
+    return v;
+  }
+  if (typeof v === "string" || v instanceof ArrayBuffer) return v;
+  throw new Error(`Cannot bind a ${typeof v} (use json() for JSON text, inList() for lists).`);
+}
+
+export function sql(strings: TemplateStringsArray, ...values: unknown[]): Sql {
+  let text = strings[0];
+  const params: unknown[] = [];
+  values.forEach((v, i) => {
+    if (v instanceof Sql) {
+      text += v.text;
+      params.push(...v.params);
+    } else {
+      text += "?";
+      params.push(bindable(v));
+    }
+    text += strings[i + 1];
+  });
+  return new Sql(text, params);
+}
+
+export const empty = new Sql("", []);
+/** Trusted literal SQL (identifiers/keywords chosen by code, never user input). */
+export const raw = (text: string) => new Sql(text, []);
+export const json = (v: unknown): string | null => (v === undefined || v === null ? null : JSON.stringify(v));
+/** `in <list>` of any length with ONE bound parameter (D1 allows at most 100 per statement). Use as: where id in ${inList(ids)} */
+export const inList = (xs: unknown[]) => new Sql("(select value from json_each(?))", [JSON.stringify(xs)]);
+
+export function prepare(q: Sql, d: D1Database = db()): D1PreparedStatement {
+  return d.prepare(q.text).bind(...q.params);
+}
+export async function all<T = Row>(q: Sql): Promise<T[]> {
+  return (await prepare(q).all<T>()).results ?? [];
+}
+export async function first<T = Row>(q: Sql): Promise<T | undefined> {
+  return (await prepare(q).first<T>()) ?? undefined;
+}
+/** Run a write; returns the number of rows changed. */
+export async function exec(q: Sql): Promise<number> {
+  const r = await prepare(q).run();
+  return r.meta?.changes ?? 0;
+}
+/** Statements run as ONE implicit transaction: all commit or none. */
+export async function batch(qs: (Sql | D1PreparedStatement)[]) {
+  const d = db();
+  return d.batch(qs.map((q) => (q instanceof Sql ? prepare(q, d) : q)));
+}
+
+// ---------- read-only agent sandbox ----------
+
+/** A typed bind parameter for saved queries. */
 export type BindParam = { type: "text" | "number" | "date"; value: string | number | null };
-const OID = { text: 25, number: 1700, date: 1082 } as const;
 
 /**
- * Run an agent-supplied SELECT in a read-only sandbox (agent_reader role, agent.* views only).
- * `params` are bound as $1, $2, ... (typed, so `$1` needs no cast); values never touch the SQL text.
+ * Run an agent-supplied SELECT. The query is validated by lib/sql-sandbox.ts (single SELECT over agent_* views),
+ * wrapped in a row-limited subselect, and parameters ($1.. in the SQL) are bound as real parameters.
  */
 export async function readonlyQuery(query: string, maxRows = 500, params: BindParam[] = []): Promise<{ rows: Row[]; truncated: boolean }> {
-  const q = query.trim().replace(/;+\s*$/, "");
-  if (!/^(select|with)\b/i.test(q)) throw new Error("Only a single SELECT (or WITH ... SELECT) statement is allowed.");
-  if (q.includes(";")) throw new Error("Only a single statement is allowed.");
-  const rows = await dbReader().begin("read only", async (tx) => {
-    await tx`set local statement_timeout = '5s'`;
-    await tx`set local search_path = agent`;
-    const bound = params.map((p) => tx.typed(p.value as never, OID[p.type]));
-    return tx.unsafe(`select * from (${q}) as q limit ${maxRows + 1}`, bound as never[]);
-  });
-  const list = rows as unknown as Row[];
+  const v = validateSelect(query, { params: params.length > 0 });
+  if (v.maxParam > params.length) throw new SqlRejected(`The SQL uses $${v.maxParam} but only ${params.length} parameter(s) were supplied.`);
+  const values = params.slice(0, v.maxParam).map((p) => bindable(p.value));
+  const wrapped = `select * from (${v.sql}) as q limit ${Math.max(1, Math.floor(maxRows)) + 1}`;
+  const list = (await db().prepare(wrapped).bind(...values).all<Row>()).results ?? [];
   return { rows: list.slice(0, maxRows), truncated: list.length > maxRows };
 }

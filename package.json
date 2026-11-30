@@ -4,31 +4,39 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/migrate.mjs && next build",
-    "start": "next start",
+    "build": "opennextjs-cloudflare build",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && wrangler d1 migrations apply DB --remote && opennextjs-cloudflare deploy",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv worker-configuration.d.ts",
     "typecheck": "tsc --noEmit",
-    "migrate": "node scripts/migrate.mjs",
     "test": "node scripts/test.mjs all",
     "test:unit": "node scripts/test.mjs unit",
     "test:db": "node scripts/test.mjs db"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.119.2",
-    "jose": "^6.1.0",
+    "@opennextjs/cloudflare": "^1.20.19",
     "next": "16.4.6",
     "plaid": "52.0.0",
-    "postgres": "3.4.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "4.2.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
     "@types/node": "^22",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "wrangler": "^4.169.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OWNER_PASSPHRASE": {
+        "description": "One long random phrase (20+ characters). You type it once to claim this instance, and it also derives the key that encrypts your bank credentials. Save it in your password manager: if you lose it you must reconnect your banks."
+      }
+    }
   }
 }
