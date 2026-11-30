@@ -38,6 +38,11 @@ export interface SqlDb {
   batch<T = unknown>(statements: SqlStmt[]): Promise<SqlResult<T>[]>;
   /** Multi-statement script without parameters. Optional; only scripts/tests use it. */
   exec?(sql: string): Promise<unknown>;
+  /**
+   * Optional: run a (validated) read-only statement somewhere it can be cancelled, rejecting after `timeoutMs`. Present
+   * only on adapters whose engine is synchronous in-process (node:sqlite); D1 does not need it.
+   */
+  readonly?(sql: string, params: unknown[], timeoutMs: number): Promise<Record<string, unknown>[]>;
 }
 
 export interface KvListKey {

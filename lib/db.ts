@@ -125,11 +125,14 @@ export type BindParam = { type: "text" | "number" | "date"; value: string | numb
  * Run an agent-supplied SELECT. The query is validated by lib/sql-sandbox.ts (single SELECT over agent_* views),
  * wrapped in a row-limited subselect, and parameters ($1.. in the SQL) are bound as real parameters.
  */
+const READONLY_TIMEOUT_MS = 5000;
 export async function readonlyQuery(query: string, maxRows = 500, params: BindParam[] = []): Promise<{ rows: Row[]; truncated: boolean }> {
   const v = validateSelect(query, { params: params.length > 0 });
   if (v.maxParam > params.length) throw new SqlRejected(`The SQL uses $${v.maxParam} but only ${params.length} parameter(s) were supplied.`);
   const values = params.slice(0, v.maxParam).map((p) => bindable(p.value));
   const wrapped = `select * from (${v.sql}) as q limit ${Math.max(1, Math.floor(maxRows)) + 1}`;
-  const list = (await db().prepare(wrapped).bind(...values).all<Row>()).results ?? [];
+  const d = db();
+  // A synchronous engine (node:sqlite) runs agent SQL on a killable read-only worker so a heavy query cannot freeze the server.
+  const list = d.readonly ? ((await d.readonly(wrapped, values, READONLY_TIMEOUT_MS)) as Row[]) : ((await d.prepare(wrapped).bind(...values).all<Row>()).results ?? []);
   return { rows: list.slice(0, maxRows), truncated: list.length > maxRows };
 }
