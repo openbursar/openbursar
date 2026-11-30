@@ -14,6 +14,7 @@
     "test": "node scripts/test.mjs all",
     "test:unit": "node scripts/test.mjs unit",
     "test:db": "node scripts/test.mjs db",
+    "test:node": "node scripts/test.mjs node",
     "perf:d1": "node --import tsx tests/perf/d1-cost.ts"
   },
   "dependencies": {
