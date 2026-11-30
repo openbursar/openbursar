@@ -1,7 +1,7 @@
 // Owner-only: save a plugin's `fields` (Settings > Plugins). Secrets are stored encrypted by setPluginConfig.
 import { Hono } from "hono";
 import { jsonError } from "@/lib/http";
-import { findPlugin } from "@/lib/plugin/registry";
+import { getPluginRegistry } from "@/lib/plugin/registry";
 import { setPluginConfig } from "@/lib/plugin/ctx";
 import { body, type WebEnv } from "./ctx";
 
@@ -10,7 +10,7 @@ export const pluginConfigApi = new Hono<WebEnv>();
 /** body: { [fieldKey]: string } ("" clears a value). Only the keys present change. */
 pluginConfigApi.post("/plugins/:id/config", async (c) => {
   if (!c.get("owner")) return jsonError("unauthorized", 401);
-  const p = findPlugin(c.req.param("id"));
+  const p = getPluginRegistry().plugins.find((x) => x.id === c.req.param("id"));
   if (!p) return jsonError("plugin not found", 404);
   const b = await body<Record<string, unknown>>(c);
   const values: Record<string, string> = {};
