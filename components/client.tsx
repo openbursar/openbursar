@@ -76,6 +76,40 @@ async function post(url: string, body: unknown) {
   return j;
 }
 
+const LINK_STATE_KEY = "ob_plaid_link";
+type LinkState = { token: string; connectionId?: string };
+
+/** Open Plaid Link and finish the connection. Used by the button and by the OAuth return page. */
+export async function runPlaidLink(opts: {
+  token: string; connectionId?: string; receivedRedirectUri?: string;
+  onDone: () => void; onError: (msg: string) => void; onClose: () => void;
+}) {
+  await loadPlaid();
+  const handler = window.Plaid!.create({
+    token: opts.token,
+    ...(opts.receivedRedirectUri ? { receivedRedirectUri: opts.receivedRedirectUri } : {}),
+    onSuccess: async (public_token: string, metadata: { institution?: { name?: string; institution_id?: string } }) => {
+      try {
+        await post("/api/connect/plaid/complete", opts.connectionId ? { connection_id: opts.connectionId } : { public_token, institution: metadata.institution });
+        try { sessionStorage.removeItem(LINK_STATE_KEY); } catch { /* ignore */ }
+        opts.onDone();
+      } catch (e) { opts.onError((e as Error).message); }
+      opts.onClose();
+    },
+    onExit: (err: { display_message?: string; error_message?: string } | null) => {
+      if (err) opts.onError(err.display_message ?? err.error_message ?? "Plaid Link closed with an error.");
+      opts.onClose();
+      handler.destroy();
+    },
+  });
+  handler.open();
+}
+
+/** The link token saved before an OAuth bank redirect (read by /plaid/oauth-return). */
+export function savedLinkState(): LinkState | null {
+  try { return JSON.parse(sessionStorage.getItem(LINK_STATE_KEY) ?? "null"); } catch { return null; }
+}
+
 /** Opens Plaid Link (new connection, or update mode with connectionId) and completes it. */
 export function PlaidLinkButton({ connectionId, kind, label, className = "btn btn-primary", onDone }: {
   connectionId?: string; kind?: "bank" | "brokerage"; label: React.ReactNode; className?: string; onDone?: () => void;
@@ -86,25 +120,15 @@ export function PlaidLinkButton({ connectionId, kind, label, className = "btn bt
   const open = async () => {
     setBusy(true); setError(null);
     try {
-      const { token } = await post("/api/connect/plaid/begin", { connection_id: connectionId, options: { kind } });
-      await loadPlaid();
-      const handler = window.Plaid!.create({
-        token,
-        onSuccess: async (public_token: string, metadata: { institution?: { name?: string; institution_id?: string } }) => {
-          try {
-            await post("/api/connect/plaid/complete", connectionId ? { connection_id: connectionId } : { public_token, institution: metadata.institution });
-            onDone?.();
-            router.refresh();
-          } catch (e) { setError((e as Error).message); }
-          setBusy(false);
-        },
-        onExit: (err: { display_message?: string; error_message?: string } | null) => {
-          if (err) setError(err.display_message ?? err.error_message ?? "Plaid Link closed with an error.");
-          setBusy(false);
-          handler.destroy();
-        },
+      const { token, redirectUri } = await post("/api/connect/plaid/begin", { connection_id: connectionId, options: { kind } });
+      // OAuth banks leave this page and come back to /plaid/oauth-return; that page needs the same link token.
+      if (redirectUri) { try { sessionStorage.setItem(LINK_STATE_KEY, JSON.stringify({ token, connectionId })); } catch { /* ignore */ } }
+      await runPlaidLink({
+        token, connectionId,
+        onDone: () => { onDone?.(); router.refresh(); },
+        onError: setError,
+        onClose: () => setBusy(false),
       });
-      handler.open();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

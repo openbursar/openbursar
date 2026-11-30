@@ -118,27 +118,40 @@ export const plaidProvider: Provider<PlaidConfig> = {
   },
 
   async begin(ctx, input) {
+    // OAuth banks (Chase, Bank of America, ...) send the user back to this page in Production. Plaid rejects the
+    // link token if the URI isn't registered under Developers → API → Allowed redirect URIs, so fall back to no
+    // redirect (non-OAuth banks keep working) and surface the registration step in Setup.
+    const redirectUri = envVar("PLAID_REDIRECT_URI") ?? (ctx.baseUrl.startsWith("https://") ? `${ctx.baseUrl}/plaid/oauth-return` : undefined);
     const base: LinkTokenCreateRequest = {
       user: { client_user_id: "owner" },
       client_name: "OpenBursar",
       country_codes: countryCodes(),
       language: envVar("PLAID_LANGUAGE") ?? "en",
       webhook: `${ctx.baseUrl}/api/webhooks/plaid`,
-      ...(envVar("PLAID_REDIRECT_URI") ? { redirect_uri: envVar("PLAID_REDIRECT_URI") } : {}),
     };
+    const brokerage = input.options?.kind === "brokerage";
+    const request: LinkTokenCreateRequest = input.connection?.secret
+      // Update mode: repair the login of an existing connection (reuses the same Item; no new Trial slot).
+      ? { ...base, access_token: input.connection.secret }
+      : {
+          ...base,
+          products: [brokerage ? Products.Investments : Products.Transactions],
+          optional_products: [brokerage ? Products.Transactions : Products.Investments],
+          transactions: { days_requested: 730 },
+        };
+    const create = (r: LinkTokenCreateRequest) => client(ctx.config).linkTokenCreate(r);
     try {
-      if (input.connection?.secret) {
-        // Update mode: repair the login of an existing connection.
-        const { data } = await client(ctx.config).linkTokenCreate({ ...base, access_token: input.connection.secret });
-        return { token: data.link_token };
+      if (redirectUri) {
+        try {
+          const { data } = await create({ ...request, redirect_uri: redirectUri });
+          return { token: data.link_token, redirectUri };
+        } catch (e) {
+          const d = errData(e);
+          const redirectProblem = d?.error_code === "INVALID_FIELD" && /redirect/i.test(`${d.error_message ?? ""}`);
+          if (!redirectProblem) throw e;
+        }
       }
-      const brokerage = input.options?.kind === "brokerage";
-      const { data } = await client(ctx.config).linkTokenCreate({
-        ...base,
-        products: [brokerage ? Products.Investments : Products.Transactions],
-        optional_products: [brokerage ? Products.Transactions : Products.Investments],
-        transactions: { days_requested: 730 },
-      });
+      const { data } = await create(request);
       return { token: data.link_token };
     } catch (e) {
       throw toProviderError(e);
