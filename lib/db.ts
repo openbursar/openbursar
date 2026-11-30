@@ -49,15 +49,23 @@ function dbReader() {
 
 export type Row = Record<string, unknown>;
 
-/** Run an agent-supplied SELECT in a read-only sandbox (agent_reader role, agent.* views only). */
-export async function readonlyQuery(query: string, maxRows = 500): Promise<{ rows: Row[]; truncated: boolean }> {
+/** A typed bind parameter: the value is sent to Postgres as a real bind parameter ($1, $2, ...), never spliced into SQL. */
+export type BindParam = { type: "text" | "number" | "date"; value: string | number | null };
+const OID = { text: 25, number: 1700, date: 1082 } as const;
+
+/**
+ * Run an agent-supplied SELECT in a read-only sandbox (agent_reader role, agent.* views only).
+ * `params` are bound as $1, $2, ... (typed, so `$1` needs no cast); values never touch the SQL text.
+ */
+export async function readonlyQuery(query: string, maxRows = 500, params: BindParam[] = []): Promise<{ rows: Row[]; truncated: boolean }> {
   const q = query.trim().replace(/;+\s*$/, "");
   if (!/^(select|with)\b/i.test(q)) throw new Error("Only a single SELECT (or WITH ... SELECT) statement is allowed.");
   if (q.includes(";")) throw new Error("Only a single statement is allowed.");
   const rows = await dbReader().begin("read only", async (tx) => {
     await tx`set local statement_timeout = '5s'`;
     await tx`set local search_path = agent`;
-    return tx.unsafe(`select * from (${q}) as q limit ${maxRows + 1}`);
+    const bound = params.map((p) => tx.typed(p.value as never, OID[p.type]));
+    return tx.unsafe(`select * from (${q}) as q limit ${maxRows + 1}`, bound as never[]);
   });
   const list = rows as unknown as Row[];
   return { rows: list.slice(0, maxRows), truncated: list.length > maxRows };

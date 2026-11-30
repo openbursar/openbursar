@@ -18,7 +18,7 @@ async function handle(req: Request): Promise<Response> {
     });
   }
   // Stateless: a fresh server + transport per request (works on serverless).
-  const server = buildServer();
+  const server = await buildServer();
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   const res = await transport.handleRequest(req);

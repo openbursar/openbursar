@@ -7,7 +7,12 @@ import { getSetting, prefs } from "@/lib/settings";
 import { getOwner, supabaseServer } from "@/lib/supabase/server";
 import { dataChecks } from "@/lib/setup";
 import { initials, mask, money, plainDate, relativeTime } from "@/lib/format";
-import { addDemo, removeConnection, revokeClient, savePrefs, setTheme, signOut, syncConnectionNow, toggleAccountHidden } from "@/app/actions";
+import { addDemo, deleteQuery, deleteRule, removeConnection, revokeClient, savePrefs, setRuleEnabled, setTheme, signOut, syncConnectionNow, toggleAccountHidden } from "@/app/actions";
+import { listRules } from "@/lib/rules";
+import { listSavedQueries } from "@/lib/saved-queries";
+import { categoryLabel } from "@/lib/categories";
+import { AddRuleForm, ReapplyButton } from "@/components/rules-forms";
+import { QueryForm, QueryTest } from "@/components/query-forms";
 import { ActionButton, CopyField, MoreMenu, PlaidLinkButton, SyncPoller, ThemeSwitch } from "@/components/client";
 import { PlaidKeysForm } from "@/components/setup-forms";
 import { PageHead } from "@/components/ui";
@@ -20,11 +25,12 @@ const STATUS: Record<string, [string, string]> = {
 
 export default async function SettingsPage() {
   const owner = (await getOwner())!;
-  const [conns, { accounts }, data, p, lastCron, lastHook, theme] = await Promise.all([
+  const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries] = await Promise.all([
     q.connections(), q.listAccounts({ includeHidden: true }), dataChecks(), prefs(),
     db()`select started_at, ok from fin.sync_runs where kind = 'cron' order by started_at desc limit 1`,
     db()`select started_at from fin.sync_runs where kind = 'webhook' order by started_at desc limit 1`,
     cookies().then((c) => c.get("theme")?.value),
+    listRules(), listSavedQueries(),
   ]);
   const mcp = await getSetting<{ at: string }>("mcp_last_used");
   let grants: { client: { client_id?: string; id?: string; name?: string; client_name?: string; redirect_uris?: string[] }; granted_at: string }[] = [];
@@ -110,6 +116,68 @@ export default async function SettingsPage() {
                 </div>
               );
             })}
+        </section>
+
+        <section className="card card-flush" id="rules">
+          <div className="card-head card-head-row">
+            <h2 className="card-title">Rules</h2>
+            <ReapplyButton />
+          </div>
+          <p className="help" style={{ padding: "0 16px 8px" }}>Categorize transactions automatically. Rules run on every sync and when you change them. Your own category choices always win; the first matching rule (top to bottom) wins over the bank&rsquo;s category.</p>
+          {rules.length === 0 ? <p className="help" style={{ padding: "8px 16px 12px" }}>No rules yet. Add one below.</p> : null}
+          {rules.map((r) => {
+            const bits = [
+              r.match.merchant_contains ? `merchant contains “${r.match.merchant_contains}”` : null,
+              r.match.description_contains ? `description contains “${r.match.description_contains}”` : null,
+              r.match.amount_min != null || r.match.amount_max != null ? `amount ${r.match.amount_min != null ? money(r.match.amount_min, { currency: p.baseCurrency }) : "any"} to ${r.match.amount_max != null ? money(r.match.amount_max, { currency: p.baseCurrency }) : "any"}` : null,
+              r.match.account_id ? "one account" : null,
+              r.match.provider_category ? `bank category ${categoryLabel(r.match.provider_category)}` : null,
+            ].filter(Boolean).join(" · ");
+            const does = [r.action.category ? `→ ${categoryLabel(r.action.category)}` : null, r.action.is_transfer === true ? "mark as transfer" : r.action.is_transfer === false ? "not a transfer" : null].filter(Boolean).join(", ");
+            return (
+              <div key={r.id} className={`rule-row ${r.enabled ? "" : "is-off"}`}>
+                <span className="acct-main">
+                  <span className="acct-name">{r.name}{!r.enabled ? <span className="badge badge-neutral">Off</span> : null}</span>
+                  <span className="acct-sub">{bits} {does}</span>
+                </span>
+                <span className="muted num" title="Transactions this rule's conditions match">{r.matches} {r.matches === 1 ? "match" : "matches"}</span>
+                <ActionButton action={setRuleEnabled.bind(null, r.id, !r.enabled)} className="btn btn-ghost btn-sm">{r.enabled ? "Disable" : "Enable"}</ActionButton>
+                <ActionButton action={deleteRule.bind(null, r.id)} className="btn btn-ghost btn-sm"
+                  confirm={{ title: `Delete “${r.name}”?`, body: "Transactions it categorized go back to the bank's category (or your own choice, if you set one).", cta: "Delete rule" }}>Delete</ActionButton>
+              </div>
+            );
+          })}
+          <AddRuleForm />
+        </section>
+
+        <section className="card card-flush" id="queries">
+          <div className="card-head card-head-row"><h2 className="card-title">Saved queries</h2></div>
+          <p className="help" style={{ padding: "0 16px 8px" }}>Read-only SQL over the <code>agent</code> views, with optional parameters. A query can be offered to AI apps as a tool (<code>q_&lt;slug&gt;</code>) and shown as a table on the Overview. Queries run in the same read-only sandbox as the <code>query_sql</code> tool.</p>
+          {queries.length === 0 ? <p className="help" style={{ padding: "8px 16px 12px" }}>No saved queries yet.</p> : null}
+          {queries.map((q) => (
+            <div key={q.id} className="query-item">
+              <div className="query-row">
+                <span className="acct-main">
+                  <span className="acct-name">{q.title}
+                    {q.expose_as_tool ? <span className="badge badge-outline">Tool</span> : null}
+                    {q.show_on_dashboard ? <span className="badge badge-outline">Overview</span> : null}
+                  </span>
+                  <span className="acct-sub"><code>q_{q.slug}</code>{q.params.length ? ` · ${q.params.map((x) => x.name).join(", ")}` : ""}{q.description ? ` · ${q.description}` : ""}</span>
+                </span>
+                <QueryTest id={q.id} currency={p.baseCurrency} />
+                <ActionButton action={deleteQuery.bind(null, q.id)} className="btn btn-ghost btn-sm"
+                  confirm={{ title: `Delete “${q.title}”?`, body: "AI apps lose the tool and the Overview card disappears.", cta: "Delete query" }}>Delete</ActionButton>
+              </div>
+              <details className="query-edit">
+                <summary className="btn-link" style={{ padding: "0 16px 10px", display: "block" }}>Edit</summary>
+                <QueryForm value={{ id: q.id, slug: q.slug, title: q.title, description: q.description, sql: q.sql, params: q.params, expose_as_tool: q.expose_as_tool, show_on_dashboard: q.show_on_dashboard }} />
+              </details>
+            </div>
+          ))}
+          <details className="query-new" style={{ borderTop: queries.length ? "1px solid var(--border)" : undefined }}>
+            <summary className="btn-link" style={{ padding: "12px 16px", display: "block" }}>New query</summary>
+            <QueryForm />
+          </details>
         </section>
 
         <section className="card" id="sources">

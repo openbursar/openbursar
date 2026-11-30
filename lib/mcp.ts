@@ -4,6 +4,7 @@ import { db, readonlyQuery } from "./db";
 import { syncAll } from "./sync";
 import * as q from "./queries";
 import { localDate, prefs } from "./settings";
+import { listSavedQueries, runSavedQuery, type QueryParam } from "./saved-queries";
 
 const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card and brokerage data (via Plaid).
 - Start with \`overview\` for a snapshot; then drill down with the other tools.
@@ -32,7 +33,7 @@ const RO = { readOnlyHint: true, openWorldHint: false } as const;
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data) }] });
 const local = async (offsetDays = 0) => localDate((await prefs()).timezone, offsetDays);
 
-export function buildServer() {
+export async function buildServer() {
   const server = new McpServer({ name: "openbursar", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 
   server.registerTool("overview", {
@@ -151,5 +152,49 @@ export function buildServer() {
     }
   });
 
+  await registerSavedQueries(server);
   return server;
+}
+
+const paramSchema = (p: QueryParam) => {
+  let t: z.ZodType = p.type === "number" ? z.number() : p.type === "date" ? date : z.string().max(500);
+  const hint = p.type === "date" && p.default != null && !/^\d{4}-/.test(String(p.default)) ? ` (default: ${String(p.default).replace(/_/g, " ")})` : p.default != null ? ` (default: ${p.default})` : "";
+  t = t.describe(`${p.description ?? p.name}${hint}`);
+  return p.required && p.default == null ? t : t.optional();
+};
+
+/** Saved queries (owner-defined, read-only SQL) become tools q_<slug>; list_saved_queries describes them. */
+async function registerSavedQueries(server: McpServer) {
+  let queries: Awaited<ReturnType<typeof listSavedQueries>> = [];
+  try {
+    queries = (await listSavedQueries()).filter((q) => q.expose_as_tool);
+  } catch {
+    return; // table missing (migration not applied yet): built-in tools still work
+  }
+  server.registerTool("list_saved_queries", {
+    title: "List saved queries",
+    description: "The owner's saved, parameterized read-only queries that are exposed as tools (named q_<slug>), with their parameters and SQL. Call a q_ tool to run one; adapt the SQL with query_sql for variations.",
+    inputSchema: {},
+    annotations: RO,
+  }, async () => json({
+    queries: queries.map((q) => ({ tool: `q_${q.slug}`, title: q.title, description: q.description, params: q.params, sql: q.sql, show_on_dashboard: q.show_on_dashboard })),
+  }));
+  for (const q of queries) {
+    try {
+      server.registerTool(`q_${q.slug}`, {
+        title: q.title,
+        description: `${q.description || q.title} (Saved query; read-only, max 500 rows.)`,
+        inputSchema: Object.fromEntries(q.params.map((p) => [p.name, paramSchema(p)])),
+        annotations: RO,
+      }, async (args: Record<string, unknown>) => {
+        try {
+          return json(await runSavedQuery(q, args));
+        } catch (e) {
+          return { isError: true, content: [{ type: "text" as const, text: `Query error: ${(e as Error).message}` }] };
+        }
+      });
+    } catch (e) {
+      console.error(`saved query ${q.slug} not registered:`, (e as Error).message);
+    }
+  }
 }
