@@ -183,12 +183,12 @@ export default async function SettingsPage() {
 
         <section className="card" id="sources">
           <div className="card-head"><h2 className="card-title">Data sources</h2></div>
-          <h3 className="label">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
-          <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : "Add your Plaid keys to connect real banks."} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">going to Production</a>.</p>
-          <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
-          <h3 className="label mt-6">SimpleFIN</h3>
-          <p className="help mb-2">A no-approval alternative to Plaid: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days, and it can&rsquo;t track holdings.</p>
+          <h3 className="label">SimpleFIN</h3>
+          <p className="help mb-2">Recommended for banks and cards, no approval needed: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days. A few brokerages also report holdings.</p>
           <SimplefinConnect />
+          <h3 className="label mt-6">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
+          <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : "The all-in-one alternative, with 24 months of history and categories. Needs a Plaid developer account and Production approval for real banks."} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">going to Production</a>.</p>
+          <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
           <h3 className="label mt-6">CSV import</h3>
           <p className="help">Import a bank, card or app export (Mint, YNAB, Quicken). Re-importing an overlapping file skips transactions you already have.</p>
           <div className="mt-2"><Link className="btn btn-secondary" href="/settings/import">Import CSV</Link></div>
