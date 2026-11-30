@@ -10,6 +10,9 @@ import { ProviderError, type Ctx, type Provider, type SyncReason } from "./types
 // Register providers here. Extensions will be able to add to this list (see DESIGN.md).
 export const PROVIDERS: Provider<any>[] = [plaidProvider, simplefinProvider, csvProvider, demoProvider, snaptradeProvider]; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** Where a `redirect` provider's begin() sends the user back to (the owner must still be signed in). */
+export const connectCallbackUrl = (origin: string, providerId: string) => `${origin.replace(/\/+$/, "")}/api/connect/${encodeURIComponent(providerId)}/callback`;
+
 export function getProvider(id: string): Provider<unknown> {
   const p = PROVIDERS.find((x) => x.id === id);
   if (!p) throw new ProviderError(`Unknown provider "${id}"`);

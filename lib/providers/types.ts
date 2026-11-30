@@ -1,6 +1,7 @@
 // The provider contract. A provider FETCHES and NORMALIZES; it never touches the database.
 // Core (lib/sync.ts) owns leases, id mapping, upserts, snapshots and the sync log.
 import type { z } from "zod";
+import type { ConfigField } from "../plugin";
 
 export type SyncReason = "connect" | "webhook" | "cron" | "refresh";
 
@@ -79,7 +80,8 @@ export type ConnRef = { externalId: string; secret?: string | null; cursor: unkn
 
 export type ConnectKind =
   | { kind: "widget" }     // provider JS widget (Plaid Link); begin() returns a token
-  | { kind: "token" }      // user pastes a setup token (SimpleFIN)
+  | { kind: "token" }      // the user fills in `fields` (a setup token, an API key, addresses); posted to complete()
+  | { kind: "redirect" }   // begin() returns { redirectUri }; the browser goes there and returns to the callback
   | { kind: "upload"; accept: string[] }
   | { kind: "none" };      // demo, manual
 
@@ -89,6 +91,12 @@ export interface Provider<Config = unknown> {
   description: string;
   capabilities: { transactions: boolean; holdings: boolean; webhooks: boolean; historyDays?: number };
   connect: ConnectKind;
+  /**
+   * The connect form for kinds `token` and `redirect`, rendered by core (no island needed). Same shape as plugin
+   * `fields`. `token`: the values are posted as the payload of complete(), keyed by field key. `redirect`: they are
+   * posted as `options` of begin(). Providers without `fields` keep their own UI (Plaid, SnapTrade).
+   */
+  fields?: ConfigField[];
   /** Zod schema for keys the user enters in the setup wizard (stored encrypted). Omit if none needed. */
   configSchema?: z.ZodType<Config>;
   /** Load config from env (overrides stored config). */
@@ -96,6 +104,8 @@ export interface Provider<Config = unknown> {
   /** Check that config works (e.g. API keys valid). Throw a ProviderError with a helpful message. */
   validateConfig?(config: Config): Promise<void>;
 
+  /** `redirect` kind: return { token, redirectUri }. The user comes back to connectCallbackUrl(ctx.baseUrl, id) with the
+   *  query parameters the provider appends; core passes them as the payload of complete(). */
   begin?(ctx: Ctx<Config>, input: { connection?: ConnRef; options?: Record<string, unknown> }): Promise<{ token: string; redirectUri?: string }>;
   complete(ctx: Ctx<Config>, payload: Record<string, unknown>): Promise<Connected>;
   sync(ctx: Ctx<Config>, conn: ConnRef): Promise<SyncBatch>;

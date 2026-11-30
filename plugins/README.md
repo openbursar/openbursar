@@ -88,8 +88,12 @@ anything else the same request does.
 fields: [
   { key: "api_key", label: "API key", secret: true, required: true, help: "From the provider's dashboard." },
   { key: "region", label: "Region" },
+  { key: "addresses", label: "Addresses", multiline: true, help: "One per line." },
 ],
 ```
+
+`multiline: true` shows a text box for several values; you get one string with newlines (`value.split("\n")`). A
+secret field cannot be multiline.
 
 `secret: true` fields are stored encrypted and never shown again. Read them as `ctx.config.api_key`. The form on
 the Settings page that edits them comes with the data-driven connect UI; until then use the environment variables
