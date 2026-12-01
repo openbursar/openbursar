@@ -1,7 +1,10 @@
 # OpenBursar — UI design spec
 
 Status: proposal for v0.1 / v0.2. Companion to `DESIGN.md`.
-Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. Its `<style>` block is a working copy of the tokens and core component CSS below; lift it.
+
+**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Section 2 already matches the code on `main`. Sections 1 and 4 to 6 still describe the earlier sidebar-and-cards layout, and section 9 is the original build plan; they will be rewritten as the Statement PRs land.
+
+Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. It predates Regalia and the Statement style, so take tokens from section 2, not from its `<style>` block.
 
 **Contents:** 1 Direction · 2 Tokens · 3 Numbers · 4 Layout · 5 Pages · 6 Components · 7 Charts · 8 Accessibility · 9 Build order · 10 Open questions
 
@@ -46,12 +49,19 @@ Dark mode follows the OS and can be forced either way with `data-theme` on `<htm
 What the tokens are for:
 
 - **Neutrals** (`--bg`, `--surface`, `--surface-2`, `--surface-3`, `--border`, `--border-strong`, `--text`, `--text-2`, `--text-3`) are purple-tinted, not grey.
-- **Accent** (`--accent`, `--accent-hover`, `--accent-solid`, `--accent-soft`, `--on-accent`) is the Regalia purple: links, focus ring, selection, primary buttons.
+- **Accent** (`--accent`, `--accent-hover`, `--accent-solid`, `--accent-soft`, `--on-accent`) is the Regalia purple: links, selection, primary buttons.
 - **Semantic pairs** (`--positive`, `--negative`, `--warning`, each with a `-soft` background) colour text and icons only.
 - **New in Regalia:**
   - `--gold`, `--gold-text`, `--gold-soft`, `--on-gold`: the accent for something the owner should act on, such as unreviewed transactions. Never a status colour. `--gold-text` is the variant that is readable as text; `--gold` alone is too light for text on the light page.
   - `--info`, `--info-soft`: teal, for neutral information.
   - `--warning-mark`: the warning colour for non-text marks, such as the left rule of a notice in the Statement style. Text and icons keep `--warning`.
+- **Statement structure** (added by Statement A, [PR #9](https://github.com/openbursar/openbursar/pull/9)). The Statement style builds pages from rules and type instead of cards:
+  - `--rs`: the strong rule, under a masthead or above a total. Ink in light mode, gold in dark.
+  - `--hair`, `--hair-2`: hairline rules between rows (`--hair`) and between columns or groups (`--hair-2`, a little stronger).
+  - `--ps`: the "printed shadow" colour. `--shadow-overlay` is now a hard 3px offset in this colour, used only on things that float (popover, tooltip, toast, dialog).
+  - `--sel`: the background of a selected row, a light tint of the accent.
+  - `--focus`: the focus ring, ink in light mode and gold in dark. Every `:focus-visible` element gets a 2px outline in this colour, 2px out, square.
+- **Shape:** `--r-sm`, `--r-md` and `--r-lg` are all 0, so corners are square. `--r-full` (999px) is unchanged.
 - **Charts** (`--chart-1` … `--chart-8`, `--chart-other`, `--chart-grid`, `--chart-axis`): see the chart palette below.
 
 ```css
@@ -69,7 +79,9 @@ What the tokens are for:
   --chart-1:#8a45c6; --chart-2:#f47230; --chart-3:#00b894; --chart-4:#f2a600;
   --chart-5:#ee7fac; --chart-6:#008a17; --chart-7:#257de0; --chart-8:#ec4647;
   --chart-other:#a79db3; --chart-grid:#ece6f3; --chart-axis:#cfc6da;
-  --shadow-overlay:0 2px 4px rgba(45,16,69,.08), 0 12px 32px rgba(45,16,69,.18);
+  --rs:var(--text); --hair:color-mix(in srgb, var(--border-strong) 38%, var(--bg)); --hair-2:color-mix(in srgb, var(--border-strong) 70%, var(--bg));
+  --ps:var(--text); --sel:color-mix(in srgb, var(--accent) 8%, var(--bg)); --focus:var(--text);
+  --shadow-overlay:3px 3px 0 var(--ps);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -86,7 +98,9 @@ What the tokens are for:
     --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
     --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
     --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c;
-    --shadow-overlay:0 0 0 1px rgba(241,236,247,.08), 0 12px 32px rgba(0,0,0,.55);
+    --rs:var(--gold); --hair:color-mix(in srgb, var(--border-strong) 48%, var(--bg)); --hair-2:var(--border-strong);
+    --ps:color-mix(in srgb, #000 60%, var(--bg)); --sel:color-mix(in srgb, var(--accent) 14%, var(--bg)); --focus:var(--gold);
+    --shadow-overlay:3px 3px 0 var(--ps);
   }
 }
 [data-theme="dark"] {
@@ -103,12 +117,15 @@ What the tokens are for:
   --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
   --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
   --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c;
-  --shadow-overlay:0 0 0 1px rgba(241,236,247,.08), 0 12px 32px rgba(0,0,0,.55);
+  --rs:var(--gold); --hair:color-mix(in srgb, var(--border-strong) 48%, var(--bg)); --hair-2:var(--border-strong);
+  --ps:color-mix(in srgb, #000 60%, var(--bg)); --sel:color-mix(in srgb, var(--accent) 14%, var(--bg)); --focus:var(--gold);
+  --shadow-overlay:3px 3px 0 var(--ps);
 }
 :root {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-full:999px;
+  --r-sm:0; --r-md:0; --r-lg:0; --r-full:999px;
   --dur-fast:120ms; --dur-base:180ms; --ease:cubic-bezier(.2,0,0,1);
 }
 ```
@@ -117,23 +134,25 @@ The dark block is written out twice, once inside the media query and once under 
 
 ### Type scale
 
-Font: the system UI stack (`--font-sans`), with no web font downloaded. The approved type pairing (Fraunces for page titles, Source Sans 3 for everything else) arrives with the Statement style, after Phase 0; this section will be updated then.
+Fonts: **Fraunces** for display (`--font-display`: page titles and the large figures) and **Source Sans 3** for everything else (`--font-sans`). Both are self-hosted from `public/fonts` (Latin subset, OFL 1.1, licence files beside them), declared with `@font-face` at the top of `src/client/globals.css`, and the two upright files (Fraunces roman, Source Sans 3) are preloaded in `src/web/layout.tsx`. No request goes to a font CDN. If a font fails to load, the stacks fall back to system serif and sans faces.
+
+The Statement style is landing in stages. This table follows the code as it is on `main`; later Statement PRs change it, and this section changes with them.
 
 | Token / class | Size / line | Weight | Use |
 |---|---|---|---|
-| `hero` | 48 / 52 (40 / 44 under 600px) | 600, tracking −0.025em | Net worth. One per page. |
-| `figure` | 28 / 32 | 600, −0.02em | Headline number of a secondary card |
+| `hero` | 48 / 52 (40 / 44 under 600px) | Fraunces 400, −0.025em, `opsz` 144 | Net worth. One per page. |
+| `figure` | 28 / 32 | Fraunces 400, −0.02em, `opsz` 48 | Headline number of a secondary card |
 | `tile-value` | 22 / 28 | 600, −0.015em | Stat tiles |
-| `h1` | 20 / 28 | 600, −0.01em | Page title |
+| `h1` | 28 / 1.15 | Fraunces 500, −0.015em, `opsz` 96 | Page title (`.page-head h1`) |
 | `title` | 14 / 20 | 600 | Card titles, dialog titles |
-| `body` | 14 / 20 | 400 | Default |
+| `body` | 15 / 1.45 | 400, lining figures | Default |
 | `row` | 13 / 20 | 400 (500 for amounts and names) | Table and list rows, buttons, nav |
 | `caption` | 12 / 16 | 400–500 | Card labels, secondary lines, chips, legends |
 | `micro` | 11 / 16 | 400–500 | Axis ticks, badges, direct chart labels |
 
-Rules: sentence case everywhere, no all-caps labels. Two weights do nearly all the work (400, 600); 500 for emphasis inside rows. Form inputs are 16px on touch devices (`@media (pointer: coarse)`) so iOS does not zoom.
+Rules: sentence case everywhere, no all-caps labels. Body text and the Fraunces figures are 400, the page title is 500, row emphasis is 500, and stat tiles and card titles are 600. Form inputs are 16px on touch devices (`@media (pointer: coarse)`) so iOS does not zoom.
 
-**Figures:** `.num { font-variant-numeric: tabular-nums; white-space: nowrap; }` goes on every number that sits in a column, a list, a delta, or an axis. The three display sizes (hero, figure, tile-value) keep proportional figures — tabular digits look gappy at 28px and up, and those numbers do not align with anything.
+**Figures:** `.num { font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }` goes on every number that sits in a column, a list, a delta, or an axis. The three display sizes (hero, figure, tile-value) keep proportional (lining) figures — tabular digits look gappy at 28px and up, and those numbers do not align with anything.
 
 ### Chart palette
 
@@ -826,7 +845,7 @@ Re-check with a contrast tool whenever a token changes.
 
 **Not colour alone:** every +/− has a sign; every delta has an arrow; every status has a shape and words; every chart series has a legend entry and a table row; pending has a text badge.
 
-**Focus:** `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }` globally; `outline-offset: -2px` on rows and other edge-to-edge targets so the ring is not clipped. Never remove an outline without replacing it. Focus order follows DOM order; the sidebar comes first, preceded by a "Skip to content" link that is visible on focus.
+**Focus:** `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 0; }` globally (ink in light mode, gold in dark); `outline-offset: -2px` on rows and other edge-to-edge targets so the ring is not clipped. Never remove an outline without replacing it. Focus order follows DOM order; the sidebar comes first, preceded by a "Skip to content" link that is visible on focus.
 
 **Keyboard — transactions table:**
 - v0.1 (rows are not interactive): a plain `<table>` with `<th scope="col">`. Sort headers, filters and pagination are ordinary links and form controls in tab order. Nothing else is needed, and adding `role="grid"` to a read-only table makes it worse for screen readers.
@@ -859,7 +878,7 @@ The v0.1 scope in `DESIGN.md` is Overview, Transactions, Settings, plus Login, c
 
 | # | Build | Notes | Rough effort |
 |---|---|---|---|
-| 1 | `tokens.css`, `base.css`, Inter via `next/font`, theme cookie → `data-theme` | Copy from the mockup. Everything after this looks right by default. | 0.5 d |
+| 1 | `tokens.css`, `base.css`, self-hosted Fraunces and Source Sans 3 (`@font-face`), theme cookie → `data-theme` | Copy from the mockup. Everything after this looks right by default. | 0.5 d |
 | 2 | `lib/format.ts` + unit tests | `money`, `moneyWhole`, `moneyCompact`, `delta`, `percent`, `plainDate`, `relativeTime`, `dateRange`. The most reused code in the UI; test the minus sign, zero, foreign currency and the UTC date case. | 0.5 d |
 | 3 | App shell: sidebar, tab bar, page header, icons | Static links to the five routes; Spending and Investments can render an "Arrives in v0.2" empty state. | 0.5 d |
 | 4 | Primitives: Button, Input, Badge, Card, Banner, SegmentedControl, EmptyState | CSS Modules, no logic. | 1 d |
