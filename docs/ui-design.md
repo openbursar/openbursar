@@ -260,14 +260,14 @@ Statement B ([PR #13](https://github.com/openbursar/openbursar/pull/13)) replace
 ```
 wider than 720px                                                         720px and below
 ┌────────────────────────────────────────────────────────────────────┐   ┌───────────────────────────┐
-│ [B] OpenBursar                  ■ SANDBOX   ■ SYNCED 9:41 AM       │   │ [B] OpenBursar   ■ SYNCED │
-│ ══════════════════════════════════════════════════════════════════ │   │ ═════════════════════════ │
-│ OVERVIEW  TRANSACTIONS  SPENDING  INVESTMENTS  │  IMPORT  SETTINGS │   │                           │
+│ [B] OpenBursar                  ■ SANDBOX   ■ SYNCED 9:41 AM       │   │ [B] OpenBursar            │
+│ ══════════════════════════════════════════════════════════════════ │   │ ■ SYNCED 9:41 AM          │
+│ OVERVIEW  TRANSACTIONS  SPENDING  INVESTMENTS  │  IMPORT  SETTINGS │   │ ═════════════════════════ │
 │ ────────────────────────────────────────────────────────────────── │   │ page, one column          │
 │                                                                    │   │ …                         │
 │ page content, at most 1008px wide, centred                         │   ├───────────────────────────┤
-│                                                                    │   │                           │
 │                                                                    │   │  ⌂    ≡    ▮    ↗    ✲    │
+│                                                                    │   │ OVER TRAN SPEN INVE SETT  │
 └────────────────────────────────────────────────────────────────────┘   └───────────────────────────┘
                                                                          tab bar: sticky, 56px + safe area
 ```
