@@ -4,7 +4,7 @@
 // Both setters take at most MAX_BATCH items, reject duplicate ids, report ids that do not exist in `unknown` (skipped),
 // and return `previous` (the values just before the write) so the UI can offer undo. Every write of one call is one
 // db.batch (one transaction).
-import { all, batch, first, inList, sql } from "./db";
+import { all, batch, first, inList, sql, type Sql } from "./db";
 import { TO_REVIEW, TX_FLAT } from "./queries";
 
 export const MAX_BATCH = 100;
@@ -36,9 +36,17 @@ export async function setTransactionCategories(items: { id: string; key: string 
   const unknown = ids.filter((id) => !prior.has(id));
   const rows = items.filter((i) => prior.has(i.id)).map((i) => ({ id: i.id, key: i.key }));
   if (rows.length) {
-    await batch([sql`update fin_transactions set category_user = o.k
+    const stmts: Sql[] = [];
+    if (keys.length) {
+      // Re-check inside the batch so a concurrent deleteCategory cannot leave a dangling category_user.
+      stmts.push(sql`insert into fin_categories (key, label, kind, slot, position, builtin)
+        select 'k1_guard', '', 'spend', 0, 0, 0
+        where exists (select 1 from json_each(${JSON.stringify(keys)}) k where not exists (select 1 from fin_categories c where c.key = k.value))`);
+    }
+    stmts.push(sql`update fin_transactions set category_user = o.k
       from (select json_extract(value, '$.id') as id, json_extract(value, '$.key') as k from json_each(${JSON.stringify(rows)})) o
-      where o.id = fin_transactions.id`]);
+      where o.id = fin_transactions.id`);
+    await batch(stmts);
   }
   return { updated: rows.length, unknown, previous: rows.map((r) => ({ id: r.id, key: prior.get(r.id) ?? null })) };
 }
