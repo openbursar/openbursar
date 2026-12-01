@@ -61,7 +61,7 @@ export function createWeb() {
 
   // ---- pages ----
   const toLogin = (c: C) => c.redirect(`/login?next=${encodeURIComponent(c.req.path + new URL(c.req.url).search)}`);
-  /** A page inside the app frame (sidebar + tab bar). */
+  /** A page inside the app frame (masthead + nav row, tab bar on phone). */
   const appPage = (title: string, Page: (c: C) => Promise<Child | Response>) => async (c: C) => {
     if (!c.get("owner")) return toLogin(c);
     const page = await Page(c);
