@@ -2,7 +2,7 @@
 
 **Let the AI you already use read your finances.**
 
-OpenBursar keeps your bank, card and brokerage accounts in a database you own, and gives your AI assistant a read-only connector to it. Your assistant can read your accounts but can't change them or move money; only you make changes, from your own dashboard. One click puts it on your own Cloudflare account, and then there's nothing to run: no server, no Docker and no database to look after.
+OpenBursar keeps your bank, card and brokerage accounts in a database you own, and gives your AI assistant a read-only connector to it. Your assistant can read your accounts but can't change them or move money; only you make changes, from your own dashboard. A short setup puts it on your own Cloudflare account, which runs it and keeps it online for you.
 
 - **Ask your assistant.** OpenBursar is a remote MCP server with sign-in and a consent page. Personal agents such as Claude Duet, dots in ChatGPT and Muse, as well as Claude, ChatGPT and other MCP clients, can answer questions like *"how much did we spend on restaurants this quarter vs last?"* or *"what's my allocation?"*
 - **Or read it yourself.** A private dashboard shows net worth over time, spending, transactions and holdings, from the same numbers.
