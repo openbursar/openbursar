@@ -1,6 +1,6 @@
 # Importing CSV files
 
-Use CSV import for history and accounts no bank connection covers: a bank export, an old Mint, YNAB or Quicken export, a card statement download. Go to **Settings → Data sources → Import CSV**.
+Use CSV import for history and accounts no bank connection covers: a bank export, an old Mint, YNAB or Quicken export, a card statement download. Go to **Settings → Data sources**, find **CSV import**, and click **Import CSV**.
 
 The file is read by your own Worker. Nothing is sent to any third party.
 

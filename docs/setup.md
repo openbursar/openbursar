@@ -1,80 +1,108 @@
-# Setup
+# Set up OpenBursar on Cloudflare
 
-You need a [Cloudflare](https://dash.cloudflare.com/sign-up) account, a GitHub account and a data provider (below). The Workers Free plan works. Workers Paid ($5/month) is recommended: free Workers have a tight CPU limit per request and a 3 MiB bundle limit, and a first full history import or a cold dashboard load can run into them.
+This guide takes you from the **Deploy to Cloudflare** button to a working site that your AI assistant can read. It takes about 10 minutes, plus whatever your data source needs (Plaid's Sandbox works straight away).
+
+## What you need first
+
+- A [Cloudflare account](https://dash.cloudflare.com/sign-up). The Workers Free plan works. Workers Paid ($5/month) gives more headroom: the free plan has a tight CPU limit per request, and a first full history import or a cold dashboard load can run into it.
+- A GitHub account. Cloudflare copies OpenBursar into it.
+- A password manager, for your passphrase.
+- A phone or computer that can hold a passkey (Face ID, Touch ID, Windows Hello, or a password manager that stores passkeys).
 
 ## 1. Deploy
 
-Click **Deploy to Cloudflare** in the README (or open `https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar`). Cloudflare will:
+1. Click **Deploy to Cloudflare** in the [README](../README.md), or open `https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar`.
+2. Cloudflare asks for one secret, **`OWNER_PASSPHRASE`**. Choose one long random phrase: at least 12 characters, ideally 20 or more. Save it in your password manager now. It is your setup code (you type it once, to claim the site) and the root of the key that encrypts your bank credentials.
+3. Start the deploy. Cloudflare then:
+   - copies the repository into your GitHub account,
+   - creates a D1 database (`DB`) and a KV namespace (`OAUTH_KV`) and connects them to the Worker,
+   - sets up Workers Builds, so every push to your copy redeploys it. The build command is `npm run build`; the deploy command is `npm run deploy`, which deploys the Worker and applies database migrations.
 
-- copy the repo into your GitHub account,
-- create the D1 database (`DB`) and KV namespace (`OAUTH_KV`) and bind them to the Worker,
-- set up Workers Builds, so each push to your copy redeploys it. Build command: `npm run build`. Deploy command: `npm run deploy`, which deploys the Worker and applies the D1 migrations.
+> **Want your own domain?** Add it before you create your passkey in step 2. Passkeys are tied to the site's address, so moving later means claiming the site again and reconnecting your AI assistant.
 
-It asks for one secret, **`OWNER_PASSPHRASE`**: 12 or more characters, ideally 20+. Choose something long and random and store it in your password manager. It is your setup code (you type it once to claim the site) and the root of the key that encrypts your provider credentials.
-
-When the build finishes, open your Worker's URL, `https://openbursar.<your-subdomain>.workers.dev`. It sends you to **/setup**, which checks each step for you.
-
-> Passkeys are tied to the site's address. If you want a custom domain, add it before you create your passkey; changing the address later means new passkeys and re-adding Claude.
+**What you should see now:** a finished build, and a Worker URL such as `https://openbursar.<your-subdomain>.workers.dev`.
 
 ## 2. Claim the site
 
-On first visit, enter your setup code (`OWNER_PASSPHRASE`) and create a passkey. Face ID, Touch ID, Windows Hello or your password manager signs you in from then on. You can add more passkeys, or remove one, in **Settings → Security**. The last passkey can't be removed.
+1. Open your Worker's URL. Because nobody owns the site yet, it shows a sign-in page that asks for your setup code.
+2. Enter your `OWNER_PASSPHRASE` and create a passkey when your browser asks.
 
-The setup code only works until the site is claimed. After that, signing in needs a passkey.
+After that, your passkey signs you in. You can add more passkeys, or remove one, in **Settings → Security**; the last one can't be removed. The setup code stops working once the site is claimed. Wrong codes are limited to 5 tries every 15 minutes, counted for everyone together, so claim your site soon after deploying.
 
-**Lost your passkey?** In the Cloudflare dashboard, open Workers & Pages → your Worker → Settings → Variables and Secrets, and add or change the secret `RESET_OWNER` to any new value. Reload the site and claim it again with your setup code. Your accounts and history are kept, but every signed-in session and connected AI app is signed out. Setting the same value again does nothing.
+**What you should see now:** the Overview page with a setup checklist. The first four steps (secret, database, encryption key, sign-in) are already ticked.
 
-Optional hardening: put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) in front of the site. Leave `/api/mcp`, `/authorize`, `/token`, `/register`, `/.well-known/*` and `/api/webhooks/*` reachable so Claude and your provider can still call them.
+**Lost your passkey?** In the Cloudflare dashboard, open **Workers & Pages →** your Worker **→ Settings → Variables and Secrets**, and add or change the secret `RESET_OWNER` to any new value. Then open your site straight away and claim it again with your setup code: the reset happens on the first page load, and until you claim it, anyone who knows your setup code could. (If you think your passphrase leaked, change `OWNER_PASSPHRASE` first.) Your accounts, history and stored credentials are kept. Passkeys, dashboard sessions and connected AI apps are removed, so approve each assistant again. `MCP_TOKEN` is not affected. Setting the same value again does nothing.
 
 ## 3. Choose a data source
 
-On the setup page, pick one:
+The setup checklist offers:
 
-- **Plaid (default)**: banks, cards and brokerages in one, with up to 24 months of history and categories. Create a free account at [dashboard.plaid.com](https://dashboard.plaid.com), copy `client_id` and the **Sandbox** secret from **Developers → Keys**, paste them in the setup page and click **Test and save keys**. The keys are validated and stored encrypted in your database. Sandbox works right away. For real accounts you need Production access; the free Trial plan covers up to 10 connected institutions, for the life of the account. Details: [plaid.md](plaid.md).
-- **SimpleFIN + SnapTrade**: no approval needed. SimpleFIN is about $15/year and covers banks and cards ([simplefin.md](simplefin.md)); SnapTrade Personal is free and covers brokerages ([snaptrade.md](snaptrade.md)). The setup page links to **Settings → Data sources**, where you paste each one's token or keys.
-- **CSV import**: for exports from a bank, Mint, YNAB or Quicken. See [csv-import.md](csv-import.md).
-- **Demo data**: a fictional household with 13 months of history. Remove it from Settings whenever you like.
+- **Plaid (default):** banks, cards and brokerages in one, with up to 24 months of history and categories. Paste your keys from [dashboard.plaid.com](https://dashboard.plaid.com) and click **Test and save keys**. Sandbox works right away; real accounts need Plaid's approval. See [plaid.md](plaid.md).
+- **SimpleFIN + SnapTrade:** no approval needed. SimpleFIN costs about $15/year and covers banks and cards ([simplefin.md](simplefin.md)); SnapTrade Personal is free and covers brokerages ([snaptrade.md](snaptrade.md)). You paste each one's token or keys in **Settings → Data sources**.
+- **CSV import:** for exports from a bank, Mint, YNAB or Quicken. See [csv-import.md](csv-import.md).
+- **Demo data:** a fictional household with 13 months of history, to try everything before you connect a bank. Remove it in Settings whenever you like.
 
 ## 4. Connect an account
 
-- **Plaid Sandbox**: click **add a test bank instantly**, or use Plaid Link with `user_good` / `pass_good`.
-- **Plaid Production**: paste your Production secret on the setup page or in **Settings → Data sources**. No redeploy needed. Then connect your real accounts.
-  - Banks that sign in on their own site (Chase, Bank of America, …) need a redirect URI. In Plaid, open **Developers → API → Allowed redirect URIs** and add `https://<your-site>/plaid/oauth-return`. The setup page shows the exact value to copy.
-- **SimpleFIN**: paste the setup token from the SimpleFIN Bridge. SnapTrade is connected from **Settings → Data sources**.
+- **Plaid Sandbox:** click **add a test bank instantly**, or use **Connect a bank or card** with `user_good` / `pass_good`.
+- **Plaid Production:** paste your Production secret on the setup page or in **Settings → Data sources**. No redeploy is needed. Banks that sign you in on their own site (Chase, Bank of America, and others) need the redirect address `https://<your-site>/plaid/oauth-return` registered in Plaid; the setup page shows it with a copy button. Details in [plaid.md](plaid.md#production).
+- **SimpleFIN:** paste the setup token from the SimpleFIN Bridge. Connect SnapTrade in **Settings → Data sources**.
 
-Your data syncs daily (a Cron Trigger runs at 11:17 UTC) and when Plaid sends a webhook.
+Your data then syncs once a day (a Cron Trigger at 11:17 UTC) and whenever Plaid reports new data.
 
-## 5. Connect Claude
+**What you should see now:** your accounts on the Overview page, and the "connect your first account" step ticked.
 
-Add `https://<your-site>/api/mcp` as a custom connector in claude.ai, then approve it with your passkey. See [connect-claude.md](connect-claude.md). Nothing to configure on the Cloudflare side.
+## 5. Connect your AI assistant
+
+Add `https://<your-site>/api/mcp` to your AI assistant as a custom connector and approve it with your passkey. Steps for Claude, ChatGPT, Claude Code, Gemini CLI, VS Code and others are in [connect-your-assistant.md](connect-your-assistant.md). There is nothing to configure on the Cloudflare side.
+
+## Optional: put Cloudflare Access in front
+
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) can add a second sign-in in front of the dashboard. If you use it, leave these paths open, because your AI assistant, your data provider and the daily sync call them without a browser session:
+
+- `/api/mcp`, `/token`, `/register` and `/.well-known/*` (your AI assistant),
+- `/api/webhooks/*` (Plaid),
+- `/api/cron/*` (the daily sync calls your own site; if this is blocked, the sync quietly falls back to running in one request, which can hit Cloudflare's per-request limits when you have many connections),
+- `/healthz` (optional, for uptime checks).
+
+Most of these check their own credentials: `/api/mcp` needs an OAuth token or `MCP_TOKEN`, `/token` needs a valid authorization code, `/api/webhooks/*` needs Plaid's signature, and `/api/cron/*` needs a token derived from `OWNER_PASSPHRASE`. `/register`, `/.well-known/*` and `/healthz` are public by design and show no financial data. Keep everything else, including `/login` and `/authorize`, behind Access: the consent page opens in your own browser, which is already signed in to Access.
 
 ## Updates
 
-Your copy was created from the upstream repo. Pull updates from its `release` branch: on GitHub use **Sync fork**, or open a pull request from `openbursar/openbursar` `release` into your copy. Merging triggers a build, and `npm run deploy` applies any new migrations. Your data is untouched.
+Your copy was created from the upstream repository. To update, pull from its `release` branch: on GitHub, click **Sync fork**, or open a pull request from `openbursar/openbursar` `release` into your copy. Merging starts a build, and `npm run deploy` applies any new migrations. Your data is untouched.
 
-## Optional environment variables
+## Environment variables
 
-Set these under Workers & Pages → your Worker → Settings → Variables and Secrets, then redeploy.
+Set these under **Workers & Pages →** your Worker **→ Settings → Variables and Secrets**. Cloudflare deploys a new version of the Worker when you save; if it doesn't, trigger a deploy from the dashboard.
 
-| name | purpose |
+| Name | Purpose |
 |---|---|
-| `OWNER_PASSPHRASE` | Required. Setup code and encryption root (see below). |
-| `RESET_OWNER` | Recovery: a new value wipes the owner and passkeys so you can claim again. |
-| `MCP_TOKEN` | Static bearer token (16+ characters) for Claude Code or scripts, without OAuth. |
-| `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Set Plaid keys through env instead of the app. These override saved keys. |
-| `PLAID_REDIRECT_URI` | Override the OAuth return URL (defaults to `<your-site>/plaid/oauth-return`). Register it in Plaid too. |
+| `OWNER_PASSPHRASE` | Required. Setup code and encryption root (see below). At least 12 characters. |
+| `RESET_OWNER` | Recovery: a new value removes the owner and passkeys so you can claim the site again. |
+| `MCP_TOKEN` | A fixed bearer token (16+ characters) for scripts and clients without OAuth. See [connect-your-assistant.md](connect-your-assistant.md#without-oauth-a-static-token). |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Set Plaid keys here instead of in the app. Used only when both the client ID and the secret are set; they then override saved keys. |
+| `PLAID_REDIRECT_URI` | Override the bank sign-in return address (default `https://<your-site>/plaid/oauth-return`). Register it in Plaid too. |
 | `PLAID_COUNTRY_CODES` | Defaults to `US`. |
-| `BASE_URL` | Your public origin, if it can't be detected (webhooks, MCP URL). Defaults to the address the app is served from. |
+| `PLAID_LANGUAGE` | Language for Plaid Link. Defaults to `en`. |
+| `BASE_URL` | Your public address. Recommended once you've settled on one. Without it, the site uses the address of your last dashboard visit for webhooks and the daily sync. |
 
 ## Important: the passphrase
 
-Provider keys and bank tokens are encrypted with keys derived from `OWNER_PASSPHRASE`. If you change it, everyone is signed out, and stored provider credentials can't be decrypted. Re-enter your provider keys and reconnect your accounts; your history is kept. Changing it does not by itself reset your passkeys; use `RESET_OWNER` for that.
+Provider keys and bank tokens are encrypted with keys derived from `OWNER_PASSPHRASE`. If you change it:
+
+- every dashboard session is signed out,
+- stored provider credentials can't be decrypted, so re-enter your provider keys and reconnect your accounts (your history is kept),
+- your passkeys still work,
+- connected AI apps and `MCP_TOKEN` keep working. To cut them off, revoke them in **Settings → AI access (MCP)** and change `MCP_TOKEN`,
+- nothing is re-encrypted, so a database export made earlier can still be read with the old passphrase, and putting the old passphrase back restores access.
+
+If you are changing it because it may have leaked, also rotate your keys at Plaid, SimpleFIN and SnapTrade. To reset your passkeys, use `RESET_OWNER` instead.
 
 ## Local development
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # set OWNER_PASSPHRASE
-npm run migrate:local
-npm run preview
+cp .dev.vars.example .dev.vars   # set OWNER_PASSPHRASE to any 12+ character string
+npm run migrate:local            # apply migrations to a local D1
+npm run dev                      # build the client bundle and run in the local Workers runtime
 ```
