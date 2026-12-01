@@ -13,6 +13,7 @@ import { createConnection, disconnectConnection, recentRefresh, syncAll } from "
 import { providerCtx, ProviderError } from "@/lib/providers";
 import { createSandboxItem, plaidProvider } from "@/lib/providers/plaid";
 import { demoProvider } from "@/lib/providers/demo";
+import { listCategories } from "@/lib/categories";
 import { applyRulesToAll, deleteRuleRow, insertRule, parseRule, setRuleEnabledRow } from "@/lib/rules";
 import { deleteSavedQuery, getSavedQuery, runSavedQuery, saveQuery as storeQuery, validateQueryInput } from "@/lib/saved-queries";
 import { UUID_RE } from "@/lib/http";
@@ -130,7 +131,7 @@ actions.post("/rules", async (c) => {
         amount_min: num(f.amount_min), amount_max: num(f.amount_max),
       },
       action: { category: String(f.category ?? "") || undefined, is_transfer: t === "yes" ? true : t === "no" ? false : undefined },
-    });
+    }, await listCategories());
     await insertRule(r);
     await applyRulesToAll();
   } catch (e) {

@@ -7,7 +7,7 @@ import { localDate, prefs } from "./settings";
 import { listSavedQueries, runSavedQuery, type QueryParam } from "./saved-queries";
 import { getPluginRegistry, runPluginTool } from "./plugin/registry";
 
-const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card and brokerage data (via Plaid).
+const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card and brokerage data.
 - Start with \`overview\` for a snapshot; then drill down with the other tools.
 - Sign convention everywhere: NEGATIVE amount = money out, POSITIVE = money in. Summaries also give \`spent\` and \`received\` as positive magnitudes.
 - Dates are YYYY-MM-DD. Balance/holdings history only exists from the day the account was first connected (see overview.data.history_since).
@@ -16,7 +16,7 @@ const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card a
 - Data refreshes automatically; call \`refresh\` only if the user needs up-to-the-minute data.
 - For questions the tools don't cover, use \`query_sql\` against the agent_* views (SQLite dialect).`;
 
-const SQL_SCHEMA = `SQLite dialect (Cloudflare D1). Views, all named agent_<name>:
+const SQL_SCHEMA = `SQLite dialect. Views, all named agent_<name>:
 - agent_accounts(account_id, institution, name, mask, type, subtype, current_balance, available_balance, credit_limit, currency, net_worth_contribution, hidden, in_base_currency, connection_id, provider, connection_status, last_synced_at)
 - agent_transactions(id, date, authorized_date, amount, currency, merchant, description, logo_url, category, category_detailed, is_transfer, pending, payment_channel, note, account_id, account, account_mask, institution)
 - agent_balance_history(date, account_id, account, type, currency, current, available, net_worth_contribution)
@@ -26,8 +26,9 @@ const SQL_SCHEMA = `SQLite dialect (Cloudflare D1). Views, all named agent_<name
 - agent_portfolio_value_daily(date, account_id, account, value, cost_basis)
 - agent_investment_transactions(id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account)
 - agent_recurring(id, direction, merchant, description, category, frequency, average_amount, last_amount, first_date, last_date, predicted_next_date, is_active, status, account_id, account)
+- agent_categories(key, label, kind, builtin)   -- every category key an agent_transactions.category can hold; kind is spend, income or transfer
 - agent_meta(schema_version, app_version, base_currency, timezone)   -- one row: contract version and household settings
-amount: negative = money out. category uses Plaid's primary taxonomy (e.g. FOOD_AND_DRINK, TRANSPORTATION, RENT_AND_UTILITIES). Filter "not is_transfer" for real spending.`;
+amount: negative = money out. category is a category key: the built-in keys (e.g. FOOD_AND_DRINK, TRANSPORTATION, RENT_AND_UTILITIES) plus any the owner defined, all listed in agent_categories. Filter "not is_transfer" for real spending.`;
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const interval = z.enum(["day", "week", "month"]);
@@ -56,7 +57,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("search_transactions", {
     title: "Search transactions",
-    description: "Find transactions. All filters optional and combinable. amount < 0 is money out. `text` matches merchant, description and detailed category. `category` matches the Plaid category (e.g. FOOD_AND_DRINK or FOOD_AND_DRINK_RESTAURANT). Paginate with offset/next_offset.",
+    description: "Find transactions. All filters optional and combinable. amount < 0 is money out. `text` matches merchant, description and detailed category. `category` matches the category key (e.g. FOOD_AND_DRINK) or the provider's detailed category (e.g. FOOD_AND_DRINK_RESTAURANT). Paginate with offset/next_offset.",
     inputSchema: {
       start_date: date.optional(), end_date: date.optional(), account_id: z.string().optional(),
       category: z.string().optional(), merchant: z.string().optional(), text: z.string().optional(),
@@ -122,7 +123,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("find_recurring", {
     title: "Recurring charges and income",
-    description: "Subscriptions, bills and income streams detected by Plaid, with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total.",
+    description: "Subscriptions, bills and income streams detected by the data provider, with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total.",
     inputSchema: { direction: z.enum(["outflow", "inflow"]).optional(), active_only: z.boolean().optional() },
     annotations: RO,
   }, async (a) => json(await q.recurring(a)));
