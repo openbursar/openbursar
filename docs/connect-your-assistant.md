@@ -19,6 +19,7 @@ OpenBursar is an MCP server. Any AI assistant that can connect to a remote MCP s
 - Your OpenBursar site, claimed with a passkey, with at least one account connected. The demo data works too.
 - The device that holds your passkey.
 - An AI assistant that supports remote MCP servers (see [the list below](#2-add-it-to-your-assistant)).
+- An assistant you trust with your whole financial history. Once you approve it, it can read all your balances, transactions and holdings, and what it reads goes to that company's servers under your account's privacy settings there. Use a personal account, not a work or school workspace whose admins can see your chats.
 
 > **Running OpenBursar in Docker on your own machine?** Web and mobile assistants connect from their company's cloud, so they need a public HTTPS address. On `http://localhost:3000`, use a desktop or terminal agent on the same machine instead; see [local-mcp.md](local-mcp.md).
 
@@ -41,6 +42,8 @@ These steps were checked against each vendor's documentation on 1 December 2026.
 ### Personal agents
 
 These agents work in the background on your behalf. Each runs on an assistant account you already have, so you connect OpenBursar to that account first.
+
+> **Before you connect a personal agent:** it can read your finances whenever one of its tasks needs to, without asking you each time. OpenBursar is read-only and can't move money, but the same agent may also be connected to email, messaging, or apps that pay or buy things. Transaction descriptions and merchant names are written by other people, and a crafted one could try to slip the agent instructions. Think twice before giving one unattended agent both OpenBursar and tools that can send messages or spend money, and revoke OpenBursar (see [Revoke access](#revoke-access)) when you no longer want the agent to have it.
 
 #### Claude Duet
 
@@ -76,7 +79,7 @@ For a service that isn't in Muse's connector list, you ask Muse to set up a cust
 2. Follow Muse's prompts. When OpenBursar's consent page opens, approve it (step 3).
 3. Ask Muse a question about your money.
 
-Muse keeps a custom connector's details in its Secure Credentials Store. Meta doesn't review custom connectors or how they use your information, so it's up to you to trust the service; here, that service is your own site.
+Muse keeps a custom connector's details in its Secure Credentials Store. Meta doesn't review custom connectors. What Muse reads from OpenBursar is processed on Meta's servers under your Meta account's settings.
 
 ### Claude and ChatGPT
 
@@ -169,9 +172,9 @@ Your assistant opens your OpenBursar site in a browser.
 
 1. Sign in with your passkey if asked.
 2. Read the consent page. It asks "Allow *app name* to read your finances?" and says where it **Will return to**: a web address such as `claude.ai` or `chatgpt.com` for a web assistant, or "an app on this computer" for a terminal or editor agent.
-3. If that matches the assistant you just added, click **Allow**.
+3. The app chooses its own name, and OpenBursar can't verify it, so go by the **Will return to** line. If that matches the assistant you just added, click **Allow**.
 
-> **Only approve a connection you started in the last minute or two.** For a web assistant, the address must be that assistant's own, such as `claude.ai` or `chatgpt.com`. For a terminal or editor agent, the page can only say "an app on this computer", not which program; if you didn't just start one, click **Deny**. Also click **Deny** for an address you don't recognize or an "Insecure address" warning.
+> **Only approve a connection you started in the last minute or two.** For a web assistant, the address must be that assistant's own, such as `claude.ai` or `chatgpt.com`; if it says "an app on this computer" instead, click **Deny**. For a terminal or editor agent, the page can only say "an app on this computer", not which program; if you didn't just start one, click **Deny**. Also click **Deny** for an address you don't recognize or an "Insecure address" warning.
 
 **What you should see now:** your assistant shows the connector as connected. In OpenBursar, **Settings → AI access (MCP)** lists the app under **Connected apps**.
 
@@ -200,15 +203,15 @@ The connector is read-only. It can't move money, and its `refresh` tool can only
 
 For scripts, agent frameworks and clients that can't do OAuth, you can use a fixed token instead.
 
-1. Generate a random token, for example with `openssl rand -base64 32`. (It must be at least 16 characters; a shorter one is ignored.) In the Cloudflare dashboard, open **Workers & Pages →** your Worker **→ Settings → Variables and Secrets** and add it as a secret named `MCP_TOKEN`.
-2. Send it with every request as the header `Authorization: Bearer <MCP_TOKEN>`. For example, with Claude Code:
+1. Generate a random token, for example with `openssl rand -base64 32`. (It must be at least 16 characters; a shorter one is ignored.) In the Cloudflare dashboard, open **Workers & Pages →** your Worker **→ Settings → Variables and Secrets** and add it as a **Secret** (not a plain-text variable) named `MCP_TOKEN`.
+2. Send it with every request as the header `Authorization: Bearer <MCP_TOKEN>`, only over `https://` (or to `localhost` on your own computer). For example, with Claude Code:
 
    ```bash
    claude mcp add --transport http openbursar https://<your-site>/api/mcp \
      --header "Authorization: Bearer $MCP_TOKEN"
    ```
 
-Anyone who has the token can read all your data and start syncs. It doesn't appear under Connected apps, and it isn't removed by `RESET_OWNER` or a passphrase change. To cut it off, change or delete the secret. Keep it out of shared scripts and screenshots.
+Anyone who has the token can read all your data and start syncs. It doesn't appear under Connected apps, and it isn't removed by `RESET_OWNER` or a passphrase change. To cut it off, change or delete the secret. Keep it out of shared scripts, screenshots, and any file you commit to GitHub, such as `.env` or an MCP config file. For an assistant that can sign in with OAuth, use that instead: you can then revoke it on its own.
 
 ## If something goes wrong
 
