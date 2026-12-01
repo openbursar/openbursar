@@ -22,7 +22,7 @@ import { AiAccessSection, SecuritySection } from "../../ui/auth-sections";
 
 
 const STATUS: Record<string, [string, string]> = {
-  ok: ["status-dot ok", "Synced"], needs_reauth: ["status-dot warn", "Sign-in required"], error: ["status-dot warn", "Sync failing"],
+  ok: ["badge badge-pos", "Synced"], needs_reauth: ["badge badge-warn", "Sign-in required"], error: ["badge badge-neg", "Sync failing"],
 };
 
 function disconnectBody(provider: string): string {
@@ -63,7 +63,7 @@ export async function SettingsPage(c: C) {
           {active.map((c) => {
             const accts = accounts.filter((a) => a.connection_id === c.id);
             const isSyncing = data.conns.find((x) => x.id === c.id)?.syncing;
-            const [dot, label] = isSyncing ? ["spinner", "Syncing…"] : STATUS[String(c.status)] ?? STATUS.ok;
+            const [statusCls, label] = STATUS[String(c.status)] ?? STATUS.ok;
             const name = String(c.institution_name ?? c.provider);
             return (
               <div key={String(c.id)}>
@@ -73,7 +73,9 @@ export async function SettingsPage(c: C) {
                     <span className="acct-name">{name}{c.provider === "demo" ? <span className="badge badge-neutral">Demo</span> : null}</span>
                     <span className="acct-sub">{accts.length} {accts.length === 1 ? "account" : "accounts"} · {providerName(String(c.provider))}</span>
                   </span>
-                  <span className="sync"><span className={dot} />{label}{c.status === "ok" && !isSyncing ? ` ${relativeTime(c.last_synced_at as string)}` : ""}</span>
+                  {isSyncing
+                    ? <span className="sync"><span className="spinner" />Syncing…</span>
+                    : <span className={statusCls}>{label}{c.status === "ok" ? ` ${relativeTime(c.last_synced_at as string)}` : ""}</span>}
                   {c.status === "needs_reauth" && c.provider === "plaid" ? <PlaidLinkButton connectionId={String(c.id)} label="Reconnect" className="btn btn-secondary btn-sm" /> : null}
                   <MoreMenu label={`Actions for ${name}`}>
                     <ActionButton url={`/actions/connections/${c.id}/sync`} className="" label="Sync now" />
@@ -178,7 +180,7 @@ export async function SettingsPage(c: C) {
             <ProviderConnectForm provider={p} />
           </div>)}
           <h3 className="label mt-6">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
-          <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : "The all-in-one alternative, with 24 months of history and categories. Needs a Plaid developer account and Production approval for real banks."} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">going to Production</a>.</p>
+          <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : <>The all-in-one alternative, with 24 months of history and categories. Needs a free Plaid account; for real banks, apply for Plaid's free <a className="card-link" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noreferrer">Trial plan</a> (US and Canada, up to 10 bank connections). Approval is usually quick.</>} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">the Plaid guide</a>.</p>
           <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
           <h3 className="label mt-6">CSV import</h3>
           <p className="help">Import a bank, card or app export (Mint, YNAB, Quicken). Re-importing an overlapping file skips transactions you already have.</p>

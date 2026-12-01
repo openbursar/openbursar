@@ -78,7 +78,7 @@ export const ConnectForm = island("ConnectForm", function ConnectForm({ provider
             {f.type === "boolean" ? null : f.multiline
               ? <textarea id={id} name={f.key} className="input mono" rows={3} value={values[f.key] ?? ""} onInput={(e) => set((e.target as HTMLTextAreaElement).value)}
                   autoComplete="off" spellCheck={false} required={f.required} aria-invalid={error ? true : undefined}
-                  style={{ height: "auto", padding: "6px 10px", resize: "vertical" }} />
+                  style={{ resize: "vertical" }} />
               : <input id={id} name={f.key} className="input mono" type={f.secret ? "password" : "text"} placeholder={f.secret && saved.includes(f.key) ? "saved" : undefined} disabled={locked.includes(f.key)} value={values[f.key] ?? ""} onInput={(e) => set((e.target as HTMLInputElement).value)}
                   autoComplete="off" spellCheck={false} required={f.required} aria-invalid={error ? true : undefined} />}
             {f.help || f.secret ? <span className="help">{f.help}{f.help && f.secret ? " " : ""}{f.secret ? "Stored encrypted." : ""}</span> : null}
