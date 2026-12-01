@@ -1,3 +1,13 @@
+---
+slug: "cloudflare"
+title: "Set up OpenBursar on Cloudflare"
+time: "About 10 minutes"
+cost: "Workers Free plan works; Workers Paid is $5/month"
+needs: "Cloudflare and GitHub accounts, a password manager, a device with a passkey"
+outcome: "Your own site, claimed with a passkey, with a data source chosen"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # Set up OpenBursar on Cloudflare
 
 This guide takes you from the **Deploy to Cloudflare** button to a working site that your AI assistant can read. It takes about 10 minutes, plus whatever your data source needs (Plaid's Sandbox works straight away).

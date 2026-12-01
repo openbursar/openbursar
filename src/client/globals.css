@@ -1,47 +1,53 @@
-/* ---------- tokens (identical to docs/ui-design.md §2) ---------- */
+/* ---------- tokens: Regalia v1.0 (design brief 01) ---------- */
 :root, [data-theme="light"] {
   color-scheme: light;
-  --bg:#f5f6f7; --surface:#ffffff; --surface-2:#eff1f3; --surface-3:#e4e7ea;
-  --border:#e2e5e9; --border-strong:#8d949e;
-  --text:#15181c; --text-2:#565d68; --text-3:#666d78;
-  --accent:#1f5fd0; --accent-hover:#184fb3; --accent-solid:#1f5fd0; --accent-soft:#e8f0fd; --on-accent:#ffffff;
-  --positive:#0b6e2a; --positive-soft:#e5f4ea;
-  --negative:#c12a2f; --negative-soft:#fceaea;
-  --warning:#8a5300;  --warning-soft:#fdf3dc;
-  --chart-1:#257de0; --chart-2:#f47230; --chart-3:#00b894; --chart-4:#f2a600;
-  --chart-5:#ee7fac; --chart-6:#008a17; --chart-7:#6a4ce2; --chart-8:#ec4647;
-  --chart-other:#9aa1ab; --chart-grid:#e9ebee; --chart-axis:#c5c9cf;
-  --shadow-overlay:0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.12);
+  --bg:#f7f4fb; --surface:#ffffff; --surface-2:#f3eef9; --surface-3:#eae2f3;
+  --border:#e1dbea; --border-strong:#8c809a;
+  --text:#20142d; --text-2:#5b4f69; --text-3:#6f637c;
+  --accent:#8035bb; --accent-hover:#662298; --accent-solid:#662298; --accent-soft:#f2e8fd; --on-accent:#ffffff;
+  --positive:#016d3c; --positive-soft:#d8f8e2;
+  --negative:#b71824; --negative-soft:#fee9e8;
+  --warning:#925003; --warning-soft:#feecce;
+  --gold:#daa932; --gold-text:#775300; --gold-soft:#fbeec9; --on-gold:#20142d;
+  --info:#007176; --info-soft:#d8f5f6; --warning-mark:#e78c08;
+  --chart-1:#8a45c6; --chart-2:#f47230; --chart-3:#00b894; --chart-4:#f2a600;
+  --chart-5:#ee7fac; --chart-6:#008a17; --chart-7:#257de0; --chart-8:#ec4647;
+  --chart-other:#a79db3; --chart-grid:#ece6f3; --chart-axis:#cfc6da;
+  --shadow-overlay:0 2px 4px rgba(45,16,69,.08), 0 12px 32px rgba(45,16,69,.18);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg:#0d0f12; --surface:#15181c; --surface-2:#1c2026; --surface-3:#252a31;
-    --border:#262b32; --border-strong:#6b7480;
-    --text:#eceef1; --text-2:#a3aab5; --text-3:#858d98;
-    --accent:#6aa5ff; --accent-hover:#8ab8ff; --accent-solid:#2f6ad8; --accent-soft:#162844; --on-accent:#ffffff;
-    --positive:#56c271; --positive-soft:#12281a;
-    --negative:#f37a7c; --negative-soft:#331517;
-    --warning:#f0b54a;  --warning-soft:#2e2410;
-    --chart-1:#338ced; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
-    --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#9887ef; --chart-8:#eb6263;
-    --chart-other:#6b7480; --chart-grid:#23272e; --chart-axis:#3a414b;
-    --shadow-overlay:0 0 0 1px rgba(255,255,255,.06), 0 8px 24px rgba(0,0,0,.5);
+    --bg:#120a1a; --surface:#1d1228; --surface-2:#281a35; --surface-3:#352545;
+    --border:#372946; --border-strong:#735e89;
+    --text:#f1ecf7; --text-2:#baaec9; --text-3:#9c8fac;
+    --accent:#b987eb; --accent-hover:#d1b0f4; --accent-solid:#9a56d4; --accent-soft:#3a1c54; --on-accent:#ffffff;
+    --positive:#61da92; --positive-soft:#0f2e1b;
+    --negative:#fb817f; --negative-soft:#451819;
+    --warning:#fab45f; --warning-soft:#3b260c;
+    --gold:#e7bf57; --gold-text:#ebc669; --gold-soft:#392c0c; --on-gold:#1c0f2b;
+    --info:#6bcac9; --info-soft:#042f32; --warning-mark:#f8a13f;
+    --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
+    --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
+    --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c;
+    --shadow-overlay:0 0 0 1px rgba(241,236,247,.08), 0 12px 32px rgba(0,0,0,.55);
   }
 }
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg:#0d0f12; --surface:#15181c; --surface-2:#1c2026; --surface-3:#252a31;
-  --border:#262b32; --border-strong:#6b7480;
-  --text:#eceef1; --text-2:#a3aab5; --text-3:#858d98;
-  --accent:#6aa5ff; --accent-hover:#8ab8ff; --accent-solid:#2f6ad8; --accent-soft:#162844; --on-accent:#ffffff;
-  --positive:#56c271; --positive-soft:#12281a;
-  --negative:#f37a7c; --negative-soft:#331517;
-  --warning:#f0b54a;  --warning-soft:#2e2410;
-  --chart-1:#338ced; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
-  --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#9887ef; --chart-8:#eb6263;
-  --chart-other:#6b7480; --chart-grid:#23272e; --chart-axis:#3a414b;
-  --shadow-overlay:0 0 0 1px rgba(255,255,255,.06), 0 8px 24px rgba(0,0,0,.5);
+  --bg:#120a1a; --surface:#1d1228; --surface-2:#281a35; --surface-3:#352545;
+  --border:#372946; --border-strong:#735e89;
+  --text:#f1ecf7; --text-2:#baaec9; --text-3:#9c8fac;
+  --accent:#b987eb; --accent-hover:#d1b0f4; --accent-solid:#9a56d4; --accent-soft:#3a1c54; --on-accent:#ffffff;
+  --positive:#61da92; --positive-soft:#0f2e1b;
+  --negative:#fb817f; --negative-soft:#451819;
+  --warning:#fab45f; --warning-soft:#3b260c;
+  --gold:#e7bf57; --gold-text:#ebc669; --gold-soft:#392c0c; --on-gold:#1c0f2b;
+  --info:#6bcac9; --info-soft:#042f32; --warning-mark:#f8a13f;
+  --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
+  --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
+  --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c;
+  --shadow-overlay:0 0 0 1px rgba(241,236,247,.08), 0 12px 32px rgba(0,0,0,.55);
 }
 :root {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -133,7 +139,7 @@ button { font:inherit; color:inherit; }
 .segmented { display:inline-flex; padding:2px; gap:2px; background:var(--surface-2); border-radius:var(--r-md); }
 .segmented button { height:24px; min-width:32px; padding:0 8px; border:0; background:none; border-radius:var(--r-sm); font-size:12px; font-weight:500; color:var(--text-2); cursor:pointer; }
 .segmented button:hover { color:var(--text); }
-.segmented button[aria-pressed="true"] { background:var(--surface); color:var(--text); box-shadow:0 0 0 1px var(--border), 0 1px 2px rgba(16,24,40,.06); }
+.segmented button[aria-pressed="true"] { background:var(--surface); color:var(--text); box-shadow:0 0 0 1px var(--border), 0 1px 2px rgba(45,16,69,.06); }
 
 /* ---------- charts: SVG geometry in a 0–100 box, text as HTML ---------- */
 .chart { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; row-gap:6px; padding-right:6px; border-radius:var(--r-md); }

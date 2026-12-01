@@ -1,3 +1,13 @@
+---
+slug: "simplefin"
+title: "SimpleFIN"
+time: "About 10 minutes"
+cost: "About $15/year, paid to SimpleFIN"
+needs: "A SimpleFIN Bridge account"
+outcome: "Bank and card transactions syncing daily, about 90 days back"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # SimpleFIN
 
 SimpleFIN is a small open protocol for sharing read-only bank data. The [SimpleFIN Bridge](https://beta-bridge.simplefin.org) is the service that logs in to your banks and speaks that protocol. OpenBursar uses it as a data source that needs no developer account and no approval, which makes it the quickest way to get real transactions flowing. (For investments, pair it with SnapTrade.)

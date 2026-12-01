@@ -1,3 +1,13 @@
+---
+slug: "snaptrade"
+title: "SnapTrade (investments)"
+time: "About 10 minutes"
+cost: "SnapTrade Personal is free"
+needs: "A SnapTrade Personal account with two-factor authentication"
+outcome: "Brokerage holdings and activity syncing daily"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # SnapTrade (investments)
 
 [SnapTrade](https://snaptrade.com/personal) connects to brokerages (Fidelity, Schwab, Robinhood, Interactive Brokers, Vanguard, Wealthsimple and many more; see their [supported brokerages](https://support.snaptrade.com/brokerages)) and exposes accounts, positions and activity through one API. OpenBursar uses it to get **investment accounts, holdings and investment activity** without needing Plaid approval. It pairs with [SimpleFIN](simplefin.md), which covers bank accounts and cards: SimpleFIN for banks, SnapTrade for brokerages.

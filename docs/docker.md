@@ -1,3 +1,13 @@
+---
+slug: "docker"
+title: "Running OpenBursar in Docker"
+time: "2 minutes on localhost; 15 with Tailscale; 30 or more for a public address"
+cost: "Free, plus your hardware; a public address needs a domain"
+needs: "Docker with Compose"
+outcome: "OpenBursar on your own machine, with one database file"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # Running OpenBursar in Docker
 
 OpenBursar runs as one small container with one database file. You pick how far to take it. Each step takes more
