@@ -7,12 +7,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openNodeSqlite } from "../../lib/runtime/node-sqlite";
 import { migrate } from "../../lib/runtime/migrate";
-import { readonlyQuery } from "../../lib/db";
+import { batch, readonlyQuery } from "../../lib/db";
 import { CATEGORIES, categoryColor, categoryLabel } from "../../lib/categories";
 import {
-  categoryLookup, createCategory, deleteCategory, listCategories, reorderCategories, updateCategory, MAX_CUSTOM_CATEGORIES,
+  categoryLookup, createCategory, deleteCategory, deleteCategoryStatements, listCategories, reorderCategories, updateCategory, MAX_CUSTOM_CATEGORIES,
 } from "../../lib/categories";
-import { applyRulesToAll, insertRule, listRules, parseRule } from "../../lib/rules";
+import { applyRulesAllSql, applyRulesToAll, insertRule, listRules, parseRule } from "../../lib/rules";
 import { AGENT_VIEWS } from "../../lib/sql-sandbox";
 
 before(async () => { await startDb(); await resetData(); await seedDemo(); });
@@ -166,6 +166,10 @@ describe("create, update, reorder, delete", () => {
     await assert.rejects(() => createCategory({ label: "   " }), /1 to 40/);
     await assert.rejects(() => createCategory({ label: "x".repeat(41) }), /1 to 40/);
     await assert.rejects(() => createCategory({ label: "bad\u0007bell" }), /control/);
+    // Bidi controls and zero-width characters, both ends of every range.
+    for (const [lo, hi] of [[0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2069], [0xfeff, 0xfeff]]) {
+      for (const cp of new Set([lo, hi])) await assert.rejects(() => createCategory({ label: `Ab${String.fromCodePoint(cp)}cd` }), /control/, `U+${cp.toString(16)}`);
+    }
     await assert.rejects(() => createCategory({ label: "!!!" }), /letters or digits/);
     await assert.rejects(() => createCategory({ label: "Fine", kind: "weird" as never }), /Kind/);
     await assert.rejects(() => createCategory({ label: "Food-and-Drink!" }), /already used by another category/, "a key that collides with a built-in key is rejected");
@@ -177,12 +181,20 @@ describe("create, update, reorder, delete", () => {
     await assert.rejects(() => createCategory({ label: "One too many" }), /At most 50/);
     assert.equal((await listCategories()).filter((c) => !c.builtin).length, 50);
   });
+
+  test("the cap is enforced by the INSERT: 50 rows written directly, then createCategory is refused and moves nothing", async () => {
+    for (let i = 1; i <= MAX_CUSTOM_CATEGORIES; i++) await W`insert into fin_categories (key, label, kind, slot, position, builtin) values (${`DIRECT_${i}`}, ${`Direct ${i}`}, 'spend', 0, ${100 + i}, 0)`;
+    const before = JSON.stringify(await T`select key, position from fin_categories order by key`);
+    await assert.rejects(() => createCategory({ label: "Fifty one" }), /At most 50/);
+    assert.equal(JSON.stringify(await T`select key, position from fin_categories order by key`), before, "no row inserted and no position shifted");
+  });
 });
 
 describe("rules and custom categories", () => {
   test("a rule can target a custom category; applying it sets agent_transactions.category to the custom key", async () => {
+    const builtinOnly = await listCategories();
     const pets = await createCategory({ label: "Pets" });
-    assert.throws(() => parseRule({ match: { merchant_contains: "whole foods" }, action: { category: pets.key } }), /Pick a category/, "unknown without the list");
+    assert.throws(() => parseRule({ match: { merchant_contains: "whole foods" }, action: { category: pets.key } }, builtinOnly), /Pick a category/, "unknown without the new category in the list");
     const r = parseRule({ match: { merchant_contains: "whole foods" }, action: { category: pets.key } }, await listCategories());
     assert.match(r.name, /Pets$/, "the rule name uses the custom label");
     await insertRule(r);
@@ -241,6 +253,49 @@ describe("deleteCategory", () => {
     await assert.rejects(() => deleteCategory(c.key, { reassignTo: c.key }), /different category/);
     await assert.rejects(() => deleteCategory(c.key, { reassignTo: "NOPE" }), /does not exist/);
     assert.ok((await listCategories()).some((x) => x.key === c.key));
+  });
+
+  test("a reassignTo that vanishes between validation and the batch fails the whole batch", async () => {
+    const { doomed, t1 } = await fixture();
+    const target = await createCategory({ label: "Target" });
+    const snapshot = async () => JSON.stringify({
+      cats: await T`select key, label, kind, slot, position from fin_categories order by key`,
+      users: await T`select id, category_user from fin_transactions where category_user is not null order by id`,
+      rules: await T`select id, action from fin_rules order by id`,
+      tx: await T`select id, category_rule from fin_transactions order by id`,
+    });
+    const { stmts } = deleteCategoryStatements(doomed.key, target.key); // built while the target still exists
+    await W`delete from fin_categories where key = ${target.key}`; // ...then it vanishes
+    const before = await snapshot();
+    await assert.rejects(() => batch(stmts));
+    assert.equal(await snapshot(), before, "nothing moved, nothing deleted");
+    assert.equal((await T`select category_user from fin_transactions where id = ${t1}`)[0].category_user, doomed.key);
+  });
+
+  test("rules are re-applied inside the same batch: a failing recompute rolls the whole delete back", async () => {
+    const { doomed, t1 } = await fixture();
+    const before = JSON.stringify({ cats: await T`select key from fin_categories order by key`, rules: await T`select id, action from fin_rules order by id`, tx: await T`select id, category_rule from fin_transactions order by id` });
+    await W`create trigger k1_force_recompute_failure before update of category_rule on fin_transactions begin select raise(abort, 'forced recompute failure'); end`;
+    try {
+      await assert.rejects(() => deleteCategory(doomed.key, { reassignTo: "TRAVEL" }), /forced recompute failure/);
+      await assert.rejects(() => deleteCategory(doomed.key), /forced recompute failure/);
+    } finally { await W`drop trigger k1_force_recompute_failure`; }
+    assert.equal(JSON.stringify({ cats: await T`select key from fin_categories order by key`, rules: await T`select id, action from fin_rules order by id`, tx: await T`select id, category_rule from fin_transactions order by id` }), before);
+    assert.equal((await T`select category_user from fin_transactions where id = ${t1}`)[0].category_user, doomed.key);
+  });
+
+  test("the in-statement recompute (applyRulesAllSql) matches applyRulesToAll, and no row keeps the deleted key", async () => {
+    const { doomed } = await fixture();
+    await insertRule(parseRule({ name: "amt", match: { merchant_contains: "amazon", amount_min: -50.005, amount_max: -10 }, action: { category: "ENTERTAINMENT" }, priority: 5 }, await listCategories()));
+    await insertRule(parseRule({ name: "xfer", match: { merchant_contains: "payment thank you" }, action: { is_transfer: true } }, await listCategories()));
+    const snap = async () => JSON.stringify(await T`select id, category_rule, is_transfer_rule from fin_transactions order by id`);
+    await applyRulesToAll();
+    const viaJs = await snap();
+    await W`update fin_transactions set category_rule = null, is_transfer_rule = null`;
+    await batch([applyRulesAllSql()]);
+    assert.equal(await snap(), viaJs);
+    await deleteCategory(doomed.key, { reassignTo: "ENTERTAINMENT" });
+    assert.equal(Number((await T`select count(*) as n from fin_transactions where category_rule = ${doomed.key} or category_user = ${doomed.key}`)[0].n), 0);
   });
 
   test("a failure in the middle of the batch leaves categories, transactions and rules unchanged", async () => {

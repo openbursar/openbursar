@@ -72,6 +72,8 @@ describe("setTransactionCategories", () => {
     await assert.rejects(() => setTransactionCategories([{ id: a, key: "TRAVEL" }, { id: a, key: "MEDICAL" }]), /Duplicate/);
     await assert.rejects(() => setTransactionsReviewed(Array.from({ length: 101 }, (_, i) => `x${i}`), true), /At most 100/);
     await assert.rejects(() => setTransactionsReviewed([a, a], true), /Duplicate/);
+    for (const bad of ["false", "true", 0, 1, null, undefined]) await assert.rejects(() => setTransactionsReviewed([a], bad as never), /true or false/, String(bad));
+    assert.equal(await reviewedAt("t1"), null, "a non-boolean never writes");
   });
 
   test("an unknown category key is rejected before any write", async () => {
@@ -135,6 +137,19 @@ describe("review count and filter", () => {
     assert.equal(await countUnreviewed(), 4);
   });
 
+  test("coalesce semantics: a provider transfer that a rule flips back (is_transfer = 1, is_transfer_rule = 0) is to review", async () => {
+    const id = await createConnection("fake", { externalId: "fake-1", institution: "Fake Bank", secret: "tok" });
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("plain", -10), tx("xback", -70, { isTransfer: true }), tx("xstay", -80, { isTransfer: true })] } });
+    await syncConnection(id, "connect");
+    await W`update fin_transactions set is_transfer_rule = 0 where external_id = 'xback'`;
+    const row = (await T`select is_transfer, is_transfer_rule from fin_transactions where external_id = 'xback'`)[0];
+    assert.equal(Number(row.is_transfer), 1, "provider flag is stored as a transfer");
+    assert.equal(Number(row.is_transfer_rule), 0);
+    const ids = (await searchTransactions({ reviewed: false, include_pending: true, limit: 500 })).transactions.map((t) => String(t.id)).sort();
+    assert.deepEqual(ids, (await Promise.all(["plain", "xback"].map(idOf))).sort(), "xback is to review, xstay is not");
+    assert.equal(await countUnreviewed(), 2);
+  });
+
   test("reviewed_at is on owner rows only when asked for", async () => {
     await seedSmall();
     const plain = (await searchTransactions({ limit: 1 })).transactions[0];
@@ -163,7 +178,8 @@ describe("agent surface", () => {
     assert.deepEqual(names, [
       "find_recurring", "get_holdings", "get_investment_activity", "get_net_worth", "get_portfolio_history", "list_accounts",
       "list_saved_queries", "overview", "query_sql", "refresh", "search_transactions", "spending_summary",
-    ].sort().concat(names.filter((n) => n.startsWith("q_"))).sort());
+      "q_largest_merchants", "q_monthly_category_spend", // seeded by migrations/0003_seed_queries.sql
+    ].sort());
     for (const n of names) assert.doesNotMatch(n, /^(set|update|delete|create|review|mark)_|_(set|update|delete|create)$/, n);
     const readOnly = result.tools.filter((t: { name: string; annotations?: { readOnlyHint?: boolean } }) => t.name !== "refresh");
     assert.ok(readOnly.every((t: { annotations?: { readOnlyHint?: boolean } }) => t.annotations?.readOnlyHint === true));

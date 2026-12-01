@@ -20,11 +20,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Validate user input into a clean match/action pair. Throws a readable error. Pure: `categories` is the set of keys an
- * action may assign (every category from listCategories(), custom ones included); it defaults to the 17 built-ins.
+ * action may assign (every category from listCategories(), custom ones included); it is REQUIRED so a caller cannot
+ * silently validate against a stale built-in list.
  * provider_category conditions stay built-in only, because providers only ever emit built-in keys.
  */
-export function parseRule(input: { name?: string; match: RuleMatch; action: RuleAction; priority?: number }, categories?: readonly { key: string; label: string }[]) {
-  const labels = new Map(categories ? categories.map((c) => [c.key, c.label]) : Object.entries(CATEGORIES).map(([k, v]) => [k, v.label]));
+export function parseRule(input: { name?: string; match: RuleMatch; action: RuleAction; priority?: number }, categories: readonly { key: string; label: string }[]) {
+  const labels = new Map(categories.map((c) => [c.key, c.label]));
   const name = (input.name ?? "").trim();
   const m = input.match;
   const match: RuleMatch = {};
@@ -120,8 +121,27 @@ export async function compiledRules(): Promise<string> {
  * written, so the statement's change count is the number of transactions that changed.
  */
 export function applyRulesSql(rulesJson: string, scope: Sql): Sql {
+  return applyRulesFrom(sql`select key, value from json_each(${rulesJson})`, scope);
+}
+
+/**
+ * The same recompute over the WHOLE table, but with the enabled rules read from fin_rules inside the statement itself
+ * (same ordering and the same {m, c, x} shape as compiledRules). Lets a caller append it to a batch so a rule rewrite
+ * and the recompute commit or roll back together. Amounts are converted to cents like JS Math.round(n * 100).
+ */
+export function applyRulesAllSql(): Sql {
+  const cents = (k: string) => `(case when json_type(match,'$.${k}') in ('integer','real') then (cast(json_extract(match,'$.${k}') * 100 + 0.5 as integer)
+      - (json_extract(match,'$.${k}') * 100 + 0.5 < cast(json_extract(match,'$.${k}') * 100 + 0.5 as integer))) end)`;
+  return applyRulesFrom(sql`select row_number() over (order by priority, created_at, id) as key,
+      json_object('m', json_set(match, '$.amount_min', ${raw(cents("amount_min"))}, '$.amount_max', ${raw(cents("amount_max"))}),
+        'c', case when json_type(action,'$.category') = 'text' and json_extract(action,'$.category') <> '' then json_extract(action,'$.category') end,
+        'x', case json_type(action,'$.is_transfer') when 'true' then 1 when 'false' then 0 end) as value
+    from fin_rules where enabled = 1`, sql`true`);
+}
+
+function applyRulesFrom(rulesSource: Sql, scope: Sql): Sql {
   return sql`
-    with rules as (select key, value from json_each(${rulesJson})),
+    with rules as (${rulesSource}),
     calc as (
       select t.id,
         (select json_extract(r.value,'$.c') from rules r

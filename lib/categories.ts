@@ -40,7 +40,7 @@ export function categoryColor(key: string | null | undefined): string | null {
 // changes) is placed LAST within its kind's group (so a custom spend category sits after "Uncategorized"; the owner can
 // move it with reorderCategories). reorderCategories must keep the kinds grouped in that order.
 import { all, batch, first, sql, type Sql } from "./db";
-import { applyRulesToAll } from "./rules";
+import { applyRulesAllSql } from "./rules";
 
 export type CategoryKind = "spend" | "income" | "transfer";
 export type Category = { key: string; label: string; kind: CategoryKind; slot: number | null; builtin: boolean; position: number };
@@ -77,7 +77,8 @@ function cleanLabel(raw: unknown): string {
   if (typeof raw !== "string") throw new Error("A category needs a name.");
   const label = raw.trim();
   if (label.length < 1 || label.length > 40) throw new Error("A category name must be 1 to 40 characters.");
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(label)) throw new Error("A category name cannot contain control characters.");
+  // Control characters, plus invisible bidi controls and zero-width characters that could disguise a label.
+  if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(label)) throw new Error("A category name cannot contain control characters.");
   return label;
 }
 
@@ -127,14 +128,18 @@ export async function createCategory(input: { label: string; kind?: CategoryKind
   assertKind(kind);
   const slot = slotFor(kind, input.slot, 0);
   const cats = await listCategories();
-  if (cats.filter((c) => !c.builtin).length >= MAX_CUSTOM_CATEGORIES) throw new Error(`At most ${MAX_CUSTOM_CATEGORIES} custom categories.`);
   assertLabelFree(cats, label);
   const key = categoryKeyFromLabel(label);
   if (cats.some((c) => c.key === key)) throw new Error(`The key ${key} (from "${label}") is already used by another category.`);
-  await batch([
-    shiftAfter(kind),
-    sql`insert into fin_categories (key, label, kind, slot, position, builtin) values (${key}, ${label}, ${kind}, ${slot}, ${endOf(kind)}, 0)`,
+  // The cap is enforced by the statements themselves (no read-then-write race): both the shift and the insert are
+  // conditional on fewer than MAX_CUSTOM_CATEGORIES custom rows, and 0 rows inserted means the cap was reached.
+  const underCap = sql`(select count(*) from fin_categories where builtin = 0) < ${MAX_CUSTOM_CATEGORIES}`;
+  const res = await batch([
+    sql`${shiftAfter(kind)} and ${underCap}`,
+    sql`insert into fin_categories (key, label, kind, slot, position, builtin)
+      select ${key}, ${label}, ${kind}, ${slot}, ${endOf(kind)}, 0 where ${underCap}`,
   ]);
+  if (Number(res[1]?.meta?.changes ?? 0) === 0) throw new Error(`At most ${MAX_CUSTOM_CATEGORIES} custom categories.`);
   return (await getCategory(key))!;
 }
 
@@ -164,6 +169,8 @@ export async function updateCategory(key: string, patch: { label?: string; kind?
 
 /** `keys` must list every category exactly once, with kinds grouped spend, income, transfer. */
 export async function reorderCategories(keys: string[]): Promise<void> {
+  // Accepted for a single-owner app: `cats` is read outside the write transaction, so a category created or deleted by
+  // a concurrent tab can make this list stale. The write then leaves some positions equal and ordering falls back to key.
   const cats = await listCategories();
   if (!Array.isArray(keys) || keys.length !== cats.length || new Set(keys).size !== keys.length) throw new Error("Reorder needs every category exactly once.");
   const byKey = new Map(cats.map((c) => [c.key, c]));
@@ -180,9 +187,43 @@ export async function reorderCategories(keys: string[]): Promise<void> {
 }
 
 /**
+ * The statements deleteCategory runs as ONE batch (exported so a test can run them after the target has vanished).
+ * With a `to`, the first statement deliberately violates fin_categories' label check when `to` no longer exists, which
+ * fails the whole batch; the reassigning updates are also guarded by the same existence test. The last statement
+ * re-applies every rule to every transaction, reading the already-rewritten fin_rules inside the transaction.
+ * `txIndex` / `ruleIndexes` say which result entries hold the transaction and rule change counts.
+ */
+export function deleteCategoryStatements(key: string, to: string | null): { stmts: Sql[]; txIndex: number; ruleIndexes: number[] } {
+  const stmts: Sql[] = [];
+  const ruleIndexes: number[] = [];
+  const targetExists = sql`exists (select 1 from fin_categories where key = ${to})`;
+  if (to !== null) {
+    stmts.push(sql`insert into fin_categories (key, label, kind, slot, position, builtin)
+      select 'K1_GUARD', '', 'spend', 0, 0, 0 where not ${targetExists}`);
+  }
+  const txIndex = stmts.length;
+  stmts.push(to !== null
+    ? sql`update fin_transactions set category_user = ${to} where category_user = ${key} and ${targetExists}`
+    : sql`update fin_transactions set category_user = null where category_user = ${key}`);
+  ruleIndexes.push(stmts.length);
+  if (to !== null) {
+    stmts.push(sql`update fin_rules set action = json_set(action, '$.category', ${to}) where json_extract(action, '$.category') = ${key} and ${targetExists}`);
+  } else {
+    stmts.push(sql`delete from fin_rules where json_extract(action, '$.category') = ${key} and json_extract(action, '$.is_transfer') is null`);
+    ruleIndexes.push(stmts.length);
+    stmts.push(sql`update fin_rules set action = json_remove(action, '$.category') where json_extract(action, '$.category') = ${key}`);
+  }
+  stmts.push(sql`delete from fin_categories where key = ${key} and builtin = 0`);
+  stmts.push(applyRulesAllSql());
+  return { stmts, txIndex, ruleIndexes };
+}
+
+/**
  * Delete a custom category. In ONE batch (one transaction): manual choices (category_user) and rules pointing at it move
  * to `reassignTo`, or, without it, manual choices are cleared and the category is removed from rules (a rule left with
- * no action is deleted). Then rules are re-applied. Returns how many transactions and rules were changed.
+ * no action is deleted). Then rules are re-applied, in the same batch. Returns how many transactions and rules changed.
+ * The pre-reads below are not transactional with the batch (accepted for a single-owner app); the existence of
+ * `reassignTo` is re-checked inside the batch.
  */
 export async function deleteCategory(key: string, opts: { reassignTo?: string | null } = {}): Promise<{ transactions: number; rules: number }> {
   const cat = await getCategory(key);
@@ -193,17 +234,8 @@ export async function deleteCategory(key: string, opts: { reassignTo?: string | 
     if (to === key) throw new Error("Pick a different category to move things to.");
     if (!(await getCategory(to))) throw new Error("The category to move things to does not exist.");
   }
-  const stmts: Sql[] = [sql`update fin_transactions set category_user = ${to} where category_user = ${key}`];
-  if (to !== null) {
-    stmts.push(sql`update fin_rules set action = json_set(action, '$.category', ${to}) where json_extract(action, '$.category') = ${key}`);
-  } else {
-    stmts.push(sql`delete from fin_rules where json_extract(action, '$.category') = ${key} and json_extract(action, '$.is_transfer') is null`);
-    stmts.push(sql`update fin_rules set action = json_remove(action, '$.category') where json_extract(action, '$.category') = ${key}`);
-  }
-  stmts.push(sql`delete from fin_categories where key = ${key} and builtin = 0`);
+  const { stmts, txIndex, ruleIndexes } = deleteCategoryStatements(key, to);
   const res = await batch(stmts);
   const changes = (i: number) => Number(res[i]?.meta?.changes ?? 0);
-  const counts = { transactions: changes(0), rules: to !== null ? changes(1) : changes(1) + changes(2) };
-  await applyRulesToAll();
-  return counts;
+  return { transactions: changes(txIndex), rules: ruleIndexes.reduce((n, i) => n + changes(i), 0) };
 }

@@ -29,6 +29,8 @@ export async function setTransactionCategories(items: { id: string; key: string 
     if (bad.length) throw new Error(`Unknown category: ${bad[0].slice(0, 60)}`);
   }
   if (!ids.length) return { updated: 0, unknown: [], previous: [] };
+  // `found` / `previous` are read outside the write transaction (accepted for a single-owner app): with two tabs open an
+  // undo built from `previous` can be stale and restore an older value.
   const found = await all<{ id: string; category_user: string | null }>(sql`select id, category_user from fin_transactions where id in ${inList(ids)}`);
   const prior = new Map(found.map((r) => [r.id, r.category_user]));
   const unknown = ids.filter((id) => !prior.has(id));
@@ -45,8 +47,11 @@ export async function setTransactionCategories(items: { id: string; key: string 
 export async function setTransactionsReviewed(ids: string[], reviewed: boolean):
   Promise<{ updated: number; unknown: string[]; previous: { id: string; reviewed_at: string | null }[] }> {
   if (!Array.isArray(ids)) throw new Error("Expected a list of transaction ids.");
+  if (typeof reviewed !== "boolean") throw new Error("Reviewed must be true or false.");
   checkIds(ids);
   if (!ids.length) return { updated: 0, unknown: [], previous: [] };
+  // `found` / `previous` are read outside the write transaction (accepted for a single-owner app): with two tabs open an
+  // undo built from `previous` can be stale and restore an older value.
   const found = await all<{ id: string; reviewed_at: string | null }>(sql`select id, reviewed_at from fin_transactions where id in ${inList(ids)}`);
   const have = new Set(found.map((r) => r.id));
   const unknown = ids.filter((id) => !have.has(id));

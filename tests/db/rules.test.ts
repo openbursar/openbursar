@@ -4,6 +4,9 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { applyRulesToAll, deleteRuleRow, insertRule, listRules, parseRule, setRuleEnabledRow } from "../../lib/rules";
 import { syncAll } from "../../lib/sync";
+import { CATEGORIES } from "../../lib/categories";
+
+const BUILTIN = Object.entries(CATEGORIES).map(([key, v]) => ({ key, label: v.label }));
 
 let wholeFoodsId = "";
 before(async () => { await startDb(); await resetData(); await seedDemo(); });
@@ -19,9 +22,9 @@ describe("rules", () => {
   });
 
   test("lower priority number wins; category_user is never overwritten; provider transfer flag is never overwritten", async () => {
-    await insertRule(parseRule({ match: { merchant_contains: "whole foods" }, action: { category: "PERSONAL_CARE" } }));
-    await insertRule(parseRule({ name: "higher-priority", match: { merchant_contains: "whole" }, action: { category: "HOME_IMPROVEMENT" }, priority: 50 }));
-    await insertRule(parseRule({ name: "untransfer", match: { merchant_contains: "payment thank you" }, action: { is_transfer: false } }));
+    await insertRule(parseRule({ match: { merchant_contains: "whole foods" }, action: { category: "PERSONAL_CARE" } }, BUILTIN));
+    await insertRule(parseRule({ name: "higher-priority", match: { merchant_contains: "whole" }, action: { category: "HOME_IMPROVEMENT" }, priority: 50 }, BUILTIN));
+    await insertRule(parseRule({ name: "untransfer", match: { merchant_contains: "payment thank you" }, action: { is_transfer: false } }, BUILTIN));
     const changed = await applyRulesToAll();
     assert.ok(changed > 0);
     const total = Number((await T`select count(*) as n from fin_transactions where merchant = 'Whole Foods'`)[0].n);
@@ -50,7 +53,7 @@ describe("rules", () => {
   });
 
   test("amount range is compared in cents on the signed amount", async () => {
-    await insertRule(parseRule({ name: "amz", match: { merchant_contains: "amazon", amount_min: -50, amount_max: -10 }, action: { category: "ENTERTAINMENT" } }));
+    await insertRule(parseRule({ name: "amz", match: { merchant_contains: "amazon", amount_min: -50, amount_max: -10 }, action: { category: "ENTERTAINMENT" } }, BUILTIN));
     await applyRulesToAll();
     const inRange = Number((await T`select count(*) as n from fin_transactions where merchant = 'Amazon' and amount_cents between -5000 and -1000`)[0].n);
     const got = Number((await T`select count(*) as n from fin_transactions where category_rule = 'ENTERTAINMENT'`)[0].n);
@@ -69,7 +72,7 @@ describe("rules", () => {
   });
 
   test("an empty match is rejected (never 'everything'), and an empty-match row in the table matches nothing", async () => {
-    assert.throws(() => parseRule({ match: {}, action: { category: "FOOD_AND_DRINK" } }), /at least one condition/);
+    assert.throws(() => parseRule({ match: {}, action: { category: "FOOD_AND_DRINK" } }, BUILTIN), /at least one condition/);
     await W`insert into fin_rules (id, name, match, action) values (${crypto.randomUUID()}, 'sneaky', '{}', '{"category":"TRAVEL"}')`;
     const before = await count("transactions", "category_rule = 'TRAVEL'");
     await applyRulesToAll();
@@ -78,7 +81,7 @@ describe("rules", () => {
 
   test("account_id and provider_category conditions", async () => {
     const acct = String((await T`select id from fin_accounts where external_id = 'chk' limit 1`)[0].id);
-    await insertRule(parseRule({ name: "acct-cat", match: { account_id: acct.toUpperCase(), provider_category: "FOOD_AND_DRINK" }, action: { category: "TRAVEL" }, priority: 10 }));
+    await insertRule(parseRule({ name: "acct-cat", match: { account_id: acct.toUpperCase(), provider_category: "FOOD_AND_DRINK" }, action: { category: "TRAVEL" }, priority: 10 }, BUILTIN));
     await applyRulesToAll();
     const expected = Number((await T`select count(*) as n from fin_transactions where account_id = ${acct} and category_provider = 'FOOD_AND_DRINK'`)[0].n);
     assert.equal(await count("transactions", `category_rule = 'TRAVEL' and account_id = '${acct}'`), expected);
