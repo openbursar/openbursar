@@ -49,7 +49,7 @@ they stuck to their Owns/Touches lists.
 Cloudflare-first, Plaid default; passkeys (no Google OAuth); keep the Plaid SDK; Hono over Next; Docker + local MCP
 (stdio and localhost token); plugins vendored or from separate repos via P1, no npm-dependency plugins; custom
 categories yes; plain tokens for headless categorizers yes; RentCast (not Zillow scraping) for home values; MIT.
-Owner wants `openbursar.dev` (not yet bought); passkeys are bound to the hostname, so moving the site needs a
+Domain: `openbursar.app` (Don, 2026-12-01). Passkeys are bound to the hostname, so moving the site needs a
 `RESET_OWNER` re-claim.
 
 ## Open items / gotchas
