@@ -133,10 +133,10 @@ export function CategoryChip({ category }: { category: string | null }) {
 
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: Child }) {
   return (
-    <div className="card empty">
+    <div className="empty">
       <h2>{title}</h2>
       {body ? <p>{body}</p> : null}
-      {action}
+      {action ? <div className="empty-act">{action}</div> : null}
     </div>
   );
 }
