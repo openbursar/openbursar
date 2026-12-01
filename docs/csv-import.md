@@ -1,3 +1,13 @@
+---
+slug: "csv"
+title: "Importing CSV files"
+time: "About 5 minutes per file"
+cost: "Free"
+needs: "A CSV export from your bank or another app"
+outcome: "History and accounts that no bank connection covers"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # Importing CSV files
 
 Use CSV import for history and accounts no bank connection covers: a bank export, an old Mint, YNAB or Quicken export, a card statement download. Go to **Settings → Data sources**, find **CSV import**, and click **Import CSV**.
