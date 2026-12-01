@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getEnv } from "../../lib/db";
+import { setBenchmarkEnabled } from "../../lib/benchmark";
 import { createConnection } from "../../lib/sync";
 import { createScheduler, backupDatabase, runBackupCommand, STALE_MS } from "../../lib/runtime/scheduler";
 import { createWaitUntil } from "../../lib/runtime/wait-until";
@@ -16,9 +17,15 @@ import { openNodeSqlite } from "../../lib/runtime/node-sqlite";
 import { baseBatch, deferred, makeFake } from "../helpers/fake-provider";
 
 const H = 3_600_000, DAY = 24 * H;
-before(startDb);
-beforeEach(resetData);
-after(closeDb);
+// The scheduler tests must never reach the network: the benchmark refresh runs inside a sync and would call FRED.
+const realFetch = globalThis.fetch;
+const fetched: string[] = [];
+before(async () => {
+  globalThis.fetch = (async (u: string | URL | Request) => { fetched.push(String(u)); throw new Error("network disabled in scheduler tests"); }) as typeof fetch;
+  await startDb();
+});
+beforeEach(async () => { await resetData(); await setBenchmarkEnabled(false); }); // benchmark off: no FRED call; the fetch stub is the backstop
+after(async () => { globalThis.fetch = realFetch; await closeDb(); });
 
 const cronRuns = async () => Number((await T`select count(*) as n from fin_sync_runs where kind = 'cron'`)[0].n);
 function make(over: { enabled?: boolean } = {}) {
@@ -166,4 +173,8 @@ describe("backup", () => {
     assert.throws(() => backupDatabase(file, out), /already exists/);
     assert.equal(runBackupCommand([], { OB_DB_PATH: path.join(dir, "missing.db") }), 1);
   });
+});
+
+test("guard: no scheduler test attempted a real fetch to fred.stlouisfed.org", () => {
+  assert.deepEqual(fetched.filter((u) => u.includes("fred.stlouisfed.org")), []);
 });
