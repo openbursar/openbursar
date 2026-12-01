@@ -1,3 +1,13 @@
+---
+slug: "assistant"
+title: "Connect your AI assistant"
+time: "About 3 minutes"
+cost: "Nothing extra from OpenBursar"
+needs: "A claimed site with at least one account (demo data works), your passkey device, an assistant that supports remote MCP"
+outcome: "Your assistant answering questions from your own data"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # Connect your AI assistant
 
 OpenBursar is an MCP server. Any AI assistant that can connect to a remote MCP server with OAuth can read your data through it, after you approve it once with your passkey. This page shows how, with short steps for several assistants.
