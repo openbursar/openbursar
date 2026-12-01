@@ -6,6 +6,7 @@ import {
 } from "plaid/legacy";
 import { z } from "zod";
 import { safeEqual, sha256hex } from "../crypto";
+import { looksLikeTransfer } from "../transfers";
 import { ProviderError, type AccountIn, type Ctx, type Provider, type RecurringIn, type SyncBatch, type TxIn } from "./types";
 
 const configSchema = z.object({
@@ -56,9 +57,23 @@ export function toProviderError(e: unknown): ProviderError {
   return new ProviderError(`${d.error_code}: ${d.display_message ?? d.error_message ?? ""}`.trim(), d.error_code, REAUTH.has(d.error_code), HINTS[d.error_code]);
 }
 
+export type IsTransferOpts = {
+  merchant?: string | null;
+  description?: string | null;
+};
+
 /** Transfers between own accounts and credit-card payments aren't spending. */
-export const isTransfer = (primary?: string | null, detailed?: string | null) =>
-  primary === "TRANSFER_IN" || primary === "TRANSFER_OUT" || detailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+export function isTransfer(primary?: string | null, detailed?: string | null, opts?: IsTransferOpts): boolean {
+  if (!opts) {
+    return primary === "TRANSFER_IN" || primary === "TRANSFER_OUT" || detailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+  }
+  return looksLikeTransfer({
+    category: primary,
+    categoryDetailed: detailed,
+    merchant: opts.merchant,
+    description: opts.description,
+  });
+}
 
 export const accountIn = (a: Pick<PlaidAccount, "account_id" | "name" | "official_name" | "mask" | "type" | "subtype" | "balances">): AccountIn => ({
   externalId: a.account_id, name: a.name, officialName: a.official_name ?? null, mask: a.mask ?? null,
@@ -74,7 +89,8 @@ export const txIn = (t: Transaction): TxIn => {
     externalId: t.transaction_id, accountExternalId: t.account_id, date: t.date, authorizedDate: t.authorized_date ?? null,
     amount: -t.amount, currency: t.iso_currency_code ?? t.unofficial_currency_code ?? null,
     description: t.name, merchant: t.merchant_name ?? null, logoUrl: t.logo_url ?? null, website: t.website ?? null,
-    category: primary, categoryDetailed: detailed, isTransfer: isTransfer(primary, detailed),
+    category: primary, categoryDetailed: detailed,
+    isTransfer: isTransfer(primary, detailed, { merchant: t.merchant_name, description: t.name }),
     pending: t.pending, paymentChannel: t.payment_channel ?? null,
   };
 };
