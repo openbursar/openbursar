@@ -1,6 +1,6 @@
 # Extensibility build progress
 
-Plan: docs/extensibility.md §12. Each milestone = branch `ext/*` off `cloudflare`, implemented by a Sonnet agent in its own worktree (/home/user/ob-<name>), verified and merged locally by the lead, then pushed (auto-deploys).
+Plan: docs/extensibility.md §12. Each milestone = branch `ext/*` off `main`, in its own worktree, opened as a PR into `main` and merged by the OpenBursar Lead. (Until 2026-11-30: off `cloudflare`, merged locally and pushed, which auto-deployed.)
 
 Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A2, S1, C4a → A3, F1a → F1b → F1c → Z1 → K1 → C1 → …
 

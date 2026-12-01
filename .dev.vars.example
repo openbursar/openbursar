@@ -1,4 +1,4 @@
-# Copy to .dev.vars for `wrangler dev` / `npm run preview`. On Cloudflare these are Worker secrets
+# Copy to .dev.vars for `npm run dev` (wrangler dev). On Cloudflare these are Worker secrets
 # (the Deploy button prompts for OWNER_PASSPHRASE).
 #
 # One secret. It is the setup code you type once to claim the instance AND the root of the encryption key

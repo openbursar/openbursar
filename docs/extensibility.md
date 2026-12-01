@@ -541,7 +541,7 @@ documented as unusable. Compose profiles: `cloudflared` (`TUNNEL_TOKEN`) and `ta
 
 ### 12.1 Rules for implementing agents
 
-- One milestone = one branch off `cloudflare` = one pull request. Start only when every dependency is merged.
+- One milestone = one branch off `main` = one pull request into `main` (until 2026-11-30 this was `cloudflare`). Start only when every dependency is merged.
 - **Migration numbers are pre-assigned** below. Use exactly that file name; never renumber. Never edit an existing
   migration. A migration that touches a view must keep `tests/db/contract.test.ts` green.
 - "Owns" = files the milestone creates or may rewrite. "Touches" = shared files where only the described edit is
