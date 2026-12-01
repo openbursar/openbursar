@@ -516,7 +516,7 @@ describe("external plugin sources (P1)", () => {
         (err: Error) => assertSingleLineNamedError(err, "no_stream_big") && /max download size/.test(err.message),
       );
 
-      // 3. Fetch timeout via AbortSignal.timeout
+      // 3. Fetch timeout aborts the signal passed to fetch
       let seenSignal: AbortSignal | undefined;
       const slowFetch = (_url: string, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
@@ -956,6 +956,41 @@ describe("external plugin sources (P1)", () => {
       assert.equal(cancelled, true);
     } finally {
       clearTimeout(timer);
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("the fetch timeout keeps the event loop alive while a fetch only settles on abort", () => {
+    // In a bare process, a fetch that waits on nothing but the abort signal must still time out and reject.
+    // With an unref'd timer (AbortSignal.timeout) node exits first: exit code 13 (unsettled top-level await), no output.
+    const { base, pluginsDir } = makeWorkspace();
+    try {
+      const script = `
+        const { generatePlugins } = await import(${JSON.stringify(pathToFileURL(path.join(root, "scripts/gen-plugins.mjs")).href)});
+        const pendingFetch = (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+          });
+        try {
+          await generatePlugins({
+            pluginsDir: ${JSON.stringify(pluginsDir)},
+            envSources: "pending=github:owner/repo#${SHA_A}",
+            fetchTimeoutMs: 25,
+            fetch: pendingFetch,
+          });
+          console.log("RESOLVED");
+        } catch (e) {
+          console.log("REJECTED " + e.message);
+        }
+      `;
+      const res = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+        cwd: base,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      assert.equal(res.status, 0, `child exited with ${res.status}; stdout=${res.stdout} stderr=${res.stderr}`);
+      assert.match(res.stdout, /^REJECTED Plugin "pending".*OB_PLUGIN_SOURCES:pending.*failed to fetch .*timeout/m);
+    } finally {
       rmSync(base, { recursive: true, force: true });
     }
   });
