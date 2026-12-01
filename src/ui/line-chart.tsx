@@ -4,8 +4,8 @@ import { moneyAxis, moneyWhole, monthTick, plainDate } from "@/lib/format";
 
 export type Pt = { date: string; value: number };
 
-export function LineChart({ series, compare, label, height = 220, fromZero = false, currency = "USD", xDays = false, xTicks = 6 }: {
-  series: Pt[]; compare?: { name: string; points: Pt[] }; label: string; height?: number; fromZero?: boolean; currency?: string; xDays?: boolean; xTicks?: number;
+export function LineChart({ series, compare, label, height = 180, fromZero = false, currency = "USD", xDays = false, xTicks = 6, tone = "series" }: {
+  series: Pt[]; compare?: { name: string; points: Pt[] }; label: string; height?: number; fromZero?: boolean; currency?: string; xDays?: boolean; xTicks?: number; tone?: "series" | "ink";
 }) {
   const all = [...series.map((p) => p.value), ...(compare?.points.map((p) => p.value) ?? [])];
   const { ticks, lo, hi } = niceTicks(Math.min(...all), Math.max(...all), { fromZero });
@@ -26,21 +26,24 @@ export function LineChart({ series, compare, label, height = 220, fromZero = fal
   const aria = first && end ? `${label}: from ${moneyWhole(first.value, { currency })} on ${plainDate(first.date)} to ${moneyWhole(end.value, { currency })} on ${plainDate(end.date)}` : label;
 
   return (
-    <figure className="chart" tabIndex={0} role="img" aria-label={aria} data-chart={JSON.stringify(data)} data-keys={JSON.stringify(keys)}>
-      <div className={`chart-y ${Math.abs(hi) >= 10_000 ? "narrow" : ""}`} style={{ height }}>
+    <figure className={tone === "ink" ? "chart chart-ink" : "chart"} style={{ "--chart-h": `${height}px` } as Record<string, string>} tabIndex={0} role="img" aria-label={aria} data-chart={JSON.stringify(data)} data-keys={JSON.stringify(keys)}>
+      <div className={`chart-y ${Math.abs(hi) >= 10_000 ? "narrow" : ""}`}>
         {ticks.map((t) => <span key={t} style={{ top: `${y(t)}%` }}>{moneyAxis(t, hi, currency)}</span>)}
       </div>
-      <div className="chart-plot" style={{ height }}>
+      <div className="chart-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <g className="gridlines">
             {ticks.map((t) => <line key={t} x1="0" x2="100" y1={y(t)} y2={y(t)} className={t === 0 && fromZero ? "zero" : ""} />)}
           </g>
           {compare ? <path className="line line-muted" d={path(compare.points)} /> : null}
-          {!compare && series.length > 1 ? <path className="area" d={`${path(series)}L${x(series.length - 1)} 100L0 100Z`} /> : null}
           {series.length > 1 ? <path className="line" d={path(series)} /> : null}
         </svg>
-        {last ? <span className="end-dot" style={{ left: `${x(series.length - 1)}%`, top: `${y(last.value)}%` }} /> : null}
-        {series.length <= 14 ? series.slice(0, -1).map((p, i) => <span key={p.date} className="end-dot" style={{ left: `${x(i)}%`, top: `${y(p.value)}%`, width: 5, height: 5, margin: "-2.5px 0 0 -2.5px" }} />) : null}
+        {last ? (
+          <>
+            <span className="end-dot" style={{ left: `${x(series.length - 1)}%`, top: `${y(last.value)}%` }} />
+            <span className="direct" style={{ left: `${x(series.length - 1)}%`, top: `${y(last.value)}%` }}>{moneyWhole(last.value, { currency })}</span>
+          </>
+        ) : null}
         <span className="crosshair" hidden />
         <span className="hover-dot" hidden />
         <div className="tooltip" hidden />

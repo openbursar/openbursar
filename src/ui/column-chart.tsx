@@ -1,0 +1,73 @@
+// Server-rendered grouped column chart for monthly income vs spending (Statement D1).
+import { niceTicks, toPct } from "@/lib/charts";
+import { moneyAxis, moneyWhole } from "@/lib/format";
+
+export type ColumnGroup = { label: string; income: number; spending: number };
+
+export function ColumnChart({
+  groups,
+  currency = "USD",
+  label,
+  height = 180,
+}: {
+  groups: ColumnGroup[];
+  currency?: string;
+  label: string;
+  height?: number;
+}) {
+  const maxVal = Math.max(0, ...groups.flatMap((g) => [g.income, g.spending]));
+  const { ticks, lo, hi } = niceTicks(0, maxVal, { fromZero: true });
+  const y = (v: number) => 100 - toPct(v, lo, hi);
+  const totalIn = groups.reduce((s, g) => s + g.income, 0);
+  const totalOut = groups.reduce((s, g) => s + g.spending, 0);
+  const aria = groups.length
+    ? `${label}: ${groups.length} periods, total income ${moneyWhole(totalIn, { currency })}, total spending ${moneyWhole(totalOut, { currency })}`
+    : label;
+
+  return (
+    <figure className="col-chart" style={{ "--chart-h": `${height}px` } as Record<string, string>}>
+      <div className="legend">
+        <span><i className="col-key col-key-in" aria-hidden="true" />Income</span>
+        <span><i className="col-key col-key-out" aria-hidden="true" />Spending</span>
+      </div>
+      <div className="chart" role="img" aria-label={aria}>
+        <div className={`chart-y ${Math.abs(hi) >= 10_000 ? "narrow" : ""}`}>
+          {ticks.map((t) => <span key={t} style={{ top: `${y(t)}%` }}>{moneyAxis(t, hi, currency)}</span>)}
+        </div>
+        <div className="chart-plot col-plot">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <g className="gridlines">
+              {ticks.filter((t) => t > 0).map((t) => <line key={t} x1="0" x2="100" y1={y(t)} y2={y(t)} />)}
+            </g>
+          </svg>
+          <div className="col-groups" style={{ gridTemplateColumns: `repeat(${Math.max(groups.length, 1)}, minmax(0, 1fr))` }}>
+            {groups.map((g) => (
+              <div key={g.label} className="col-group">
+                <div className="col-bar col-bar-in" style={{ height: `${toPct(g.income, lo, hi)}%` }} title={`Income: ${moneyWhole(g.income, { currency })}`} />
+                <div className="col-bar col-bar-out" style={{ height: `${toPct(g.spending, lo, hi)}%` }} title={`Spending: ${moneyWhole(g.spending, { currency })}`} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="col-x" style={{ gridTemplateColumns: `repeat(${Math.max(groups.length, 1)}, minmax(0, 1fr))` }}>
+          {groups.map((g) => <span key={g.label}>{g.label}</span>)}
+        </div>
+      </div>
+      <table className="sr-only">
+        <caption>{label}</caption>
+        <thead>
+          <tr><th>Period</th><th>Income</th><th>Spending</th></tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.label}>
+              <td>{g.label}</td>
+              <td>{moneyWhole(g.income, { currency })}</td>
+              <td>{moneyWhole(g.spending, { currency })}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}

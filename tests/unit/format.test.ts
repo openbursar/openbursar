@@ -6,7 +6,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-  dayHeader, initials, longDate, mask, money, moneyAxis, moneyWhole, monthTick, percent, plainDate, relativeTime, toneOf,
+  dayHeader, initials, longDate, mask, money, moneyAxis, moneyParts, moneyWhole, monthTick, percent, plainDate, relativeTime, toneOf,
 } from "../../lib/format";
 
 const M = "−"; // U+2212 MINUS SIGN
@@ -49,6 +49,93 @@ describe("money", () => {
   });
   test("with no base given, the amount's own currency is treated as the base", () => {
     assert.equal(money(10, { currency: "EUR" }), "€10.00");
+  });
+  test("matches previous money() implementation byte-for-byte across all inputs", () => {
+    const oldFmt = (n: number, currency: string, digits: number) =>
+      new Intl.NumberFormat("en-US", {
+        style: "currency", currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: digits, maximumFractionDigits: digits,
+      }).format(Math.abs(n));
+    const oldWithCode = (abs: string, currency: string, base: string) =>
+      currency === base ? abs : `${abs.replace(/[^\d.,]/g, "")} ${currency}`;
+    const oldMoney = (n: number | null | undefined, opts: { currency?: string | null; base?: string; sign?: "auto" | "always" } = {}) => {
+      if (n == null || Number.isNaN(n)) return "—";
+      const currency = opts.currency ?? opts.base ?? "USD";
+      const s = oldWithCode(oldFmt(n, currency, 2), currency, opts.base ?? currency);
+      if (n < 0 && Math.abs(n) >= 0.005) return M + s;
+      return (opts.sign === "always" && n > 0 ? "+" : "") + s;
+    };
+
+    const cases: Array<[number | null | undefined, { currency?: string | null; base?: string; sign?: "auto" | "always" }]> = [
+      [1234.56, {}],
+      [-1234.56, {}],
+      [0, {}],
+      [-0, {}],
+      [0, { sign: "always" }],
+      [-0, { sign: "always" }],
+      [null, {}],
+      [undefined, {}],
+      [Number.NaN, {}],
+      [9876543210.12, {}],
+      [-9876543210.12, { sign: "always" }],
+      [1.005, {}],
+      [-1.005, {}],
+      [0.125, {}],
+      [-0.004, {}],
+      [0.004, { sign: "always" }],
+      [42, { sign: "always" }],
+      [42, { sign: "auto" }],
+      [-42, { sign: "always" }],
+      [-42, { sign: "auto" }],
+      [1204.5, { currency: "EUR" }],
+      [1204.5, { currency: "EUR", base: "USD" }],
+      [-1204.5, { currency: "EUR", base: "USD", sign: "always" }],
+      [1204.5, { currency: "EUR", base: "EUR" }],
+      [50, { currency: "GBP", base: "USD", sign: "always" }],
+      [50, { currency: "GBP", base: "GBP" }],
+      [1204, { currency: "JPY" }],
+      [-1204, { currency: "JPY", base: "USD", sign: "auto" }],
+      [1204, { currency: "KRW" }],
+      [-1204, { currency: "KRW", base: "USD", sign: "always" }],
+      [100, { currency: null, base: "EUR" }],
+    ];
+    for (const [n, opts] of cases) {
+      assert.equal(money(n, opts), oldMoney(n, opts), `mismatch for n=${String(n)} opts=${JSON.stringify(opts)}`);
+    }
+  });
+});
+
+describe("moneyParts", () => {
+  const join = (p: ReturnType<typeof moneyParts>) => p.sign + p.whole + p.cents + (p.code ? ` ${p.code}` : "");
+  test("splits USD positive, negative, sign: always, and zero", () => {
+    assert.deepEqual(moneyParts(1234.42), { sign: "", whole: "$1,234", cents: ".42", code: "" });
+    assert.deepEqual(moneyParts(-42.18), { sign: M, whole: "$42", cents: ".18", code: "" });
+    assert.deepEqual(moneyParts(3120, { sign: "always" }), { sign: "+", whole: "$3,120", cents: ".00", code: "" });
+    assert.deepEqual(moneyParts(0), { sign: "", whole: "$0", cents: ".00", code: "" });
+    assert.deepEqual(moneyParts(0, { sign: "always" }), { sign: "", whole: "$0", cents: ".00", code: "" });
+  });
+  test("zero-decimal currencies (JPY, KRW) have empty cents", () => {
+    assert.deepEqual(moneyParts(1204, { currency: "JPY" }), { sign: "", whole: "¥1,204", cents: "", code: "" });
+    assert.deepEqual(moneyParts(1204, { currency: "KRW" }), { sign: "", whole: "₩1,204", cents: "", code: "" });
+  });
+  test("non-base currency sets code and omits symbol", () => {
+    assert.deepEqual(moneyParts(-1204.5, { currency: "EUR", base: "USD" }), { sign: M, whole: "1,204", cents: ".50", code: "EUR" });
+    assert.equal(join(moneyParts(-1204.5, { currency: "EUR", base: "USD" })), money(-1204.5, { currency: "EUR", base: "USD" }));
+  });
+  test("null returns em dash in whole and empty parts", () => {
+    assert.deepEqual(moneyParts(null), { sign: "", whole: "—", cents: "", code: "" });
+    assert.equal(join(moneyParts(null)), money(null));
+  });
+  test("joining parts equals money() across cases", () => {
+    for (const [n, opts] of [
+      [1234.42, {}],
+      [-1912.85, {}],
+      [50, { sign: "always" as const }],
+      [0, { sign: "always" as const }],
+      [50, { currency: "GBP", base: "USD", sign: "always" as const }],
+      [null, {}],
+    ] as const) {
+      assert.equal(join(moneyParts(n, opts)), money(n, opts));
+    }
   });
 });
 

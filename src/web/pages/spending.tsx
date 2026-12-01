@@ -34,8 +34,8 @@ export async function SpendingPage(c: C) {
       <div className="grid">
         <div className="tiles span-12">
           <StatTile label={`Spent, last ${days} days`} value={moneyWhole(spent, { currency: cur })} />
-          <section className="card tile"><div className="tile-label">vs. previous {days} days</div>
-            {change != null ? <div className="mt-1"><Delta text={`${moneyWhole(Math.abs(change), { currency: cur })} (${percent(prevSpent ? (change / prevSpent) * 100 : null)})`} tone={toneOf(change, false)} dir={change < 0 ? "down" : "up"} /></div> : <div className="tile-value">—</div>}</section>
+          <div className="tile"><div className="tile-label">vs. previous {days} days</div>
+            {change != null ? <div className="mt-1"><Delta text={`${moneyWhole(Math.abs(change), { currency: cur })} (${percent(prevSpent ? (change / prevSpent) * 100 : null)})`} tone={toneOf(change, false)} dir={change < 0 ? "down" : "up"} /></div> : <div className="tile-value">—</div>}</div>
           <StatTile label="Daily average" value={moneyWhole(spent / days, { currency: cur })} />
           <StatTile label="Recurring per month" value={moneyWhole(Math.abs(Number(rec.monthly_outflow ?? 0)), { currency: cur })} />
         </div>
