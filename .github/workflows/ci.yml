@@ -31,6 +31,9 @@ jobs:
       - name: Tests (unit, D1 database, query_sql sandbox, schema conventions)
         run: npm test
 
+      - name: Docs links, anchors and UI labels
+        run: npm run check:docs
+
       - name: Build (client bundle)
         run: npm run build
 
