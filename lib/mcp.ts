@@ -73,7 +73,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("spending_summary", {
     title: "Spending summary",
-    description: "Totals grouped by category, category_detailed, merchant, month, week or account over a date range. Each group has spent and received (positive magnitudes), net (signed) and a transaction count. Excludes transfers/card payments by default. Set compare_previous to also get the preceding period of equal length. Totals leave out hidden accounts and accounts in other currencies (these are listed separately).",
+    description: "Totals grouped by category, category_detailed, merchant, month, week or account over a date range. Each group has spent and received (positive magnitudes), net (signed) and a transaction count. Excludes transfers/card payments by default. Set compare_previous to also get the preceding period of equal length. Totals leave out hidden accounts and accounts in other currencies.",
     inputSchema: {
       start_date: date.optional().describe("Default: 30 days ago"), end_date: date.optional().describe("Default: today"),
       group_by: z.enum(q.GROUP_BY).default("category"),
@@ -123,7 +123,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("find_recurring", {
     title: "Recurring charges and income",
-    description: "Subscriptions, bills and income streams detected by the data provider, with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total. Totals leave out hidden accounts and accounts in other currencies (these are listed separately).",
+    description: "Subscriptions, bills and income streams detected by the data provider, with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total. Totals leave out hidden accounts and accounts in other currencies.",
     inputSchema: { direction: z.enum(["outflow", "inflow"]).optional(), active_only: z.boolean().optional() },
     annotations: RO,
   }, async (a) => json(await q.recurring(a)));
