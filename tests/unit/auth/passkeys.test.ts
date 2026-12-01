@@ -230,3 +230,85 @@ describe("passkey sign-in, sessions, management", () => {
     assert.equal(await removePasskey(h.db as never, ids[1]), false);
   });
 });
+
+describe("browser timezone capture on passkey verify", () => {
+  const readTz = async (h: Harness) => {
+    const row = await h.db.prepare("select value from fin_settings where key = 'timezone'").first<{ value: string | null }>();
+    return row?.value ? JSON.parse(row.value) : undefined;
+  };
+
+  it("successful first registration stores timezone once and subsequent login does not overwrite", async () => {
+    const h = await startWorker();
+    const auth = new VirtualAuthenticator(ORIGIN, RPID);
+    try {
+      const c = h.client();
+      const o = await c.req("/auth/register/options", { json: { setupCode: PASSPHRASE } });
+      assert.equal(o.status, 200);
+      const reg = await c.req("/auth/register/verify", {
+        json: { label: "Laptop", response: auth.create(o.json), timezone: "America/New_York" },
+      });
+      assert.equal(reg.status, 200);
+      assert.deepEqual(reg.json, { ok: true, claimed: true });
+      assert.equal(await readTz(h), "America/New_York");
+
+      const lo = await c.req("/auth/login/options", { json: {} });
+      const logRes = await c.req("/auth/login/verify", {
+        json: { response: auth.get(lo.json), timezone: "Europe/London" },
+      });
+      assert.equal(logRes.status, 200);
+      assert.equal(await readTz(h), "America/New_York");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("failed login stores nothing; invalid timezone on successful login leaves setting unset; valid login captures once", async () => {
+    const h = await startWorker();
+    const auth = new VirtualAuthenticator(ORIGIN, RPID);
+    try {
+      const r = await claim(h.client(), auth);
+      assert.equal(r.status, 200);
+      assert.equal(await readTz(h), undefined);
+
+      // Failed login (bad assertion for wrong origin) with valid timezone stores nothing.
+      const cFail = h.client();
+      const loFail = await cFail.req("/auth/login/options", { json: {} });
+      const badLogin = await cFail.req("/auth/login/verify", {
+        json: { response: auth.get(loFail.json, "https://evil.example"), timezone: "America/New_York" },
+      });
+      assert.equal(badLogin.status, 401);
+      assert.equal(await readTz(h), undefined);
+
+      // Successful login with invalid timezone leaves setting unset and response unchanged.
+      const cBadTz = h.client();
+      const loBadTz = await cBadTz.req("/auth/login/options", { json: {} });
+      const okBadTz = await cBadTz.req("/auth/login/verify", {
+        json: { response: auth.get(loBadTz.json), timezone: "Not/AZone" },
+      });
+      assert.equal(okBadTz.status, 200);
+      assert.deepEqual(okBadTz.json, { ok: true });
+      assert.ok(cBadTz.jar.has(SESSION_COOKIE));
+      assert.equal(await readTz(h), undefined);
+
+      // Successful login with valid timezone captures it once.
+      const cOk = h.client();
+      const loOk = await cOk.req("/auth/login/options", { json: {} });
+      const okTz = await cOk.req("/auth/login/verify", {
+        json: { response: auth.get(loOk.json), timezone: "America/Chicago" },
+      });
+      assert.equal(okTz.status, 200);
+      assert.equal(await readTz(h), "America/Chicago");
+
+      // Subsequent login with another valid timezone does not overwrite.
+      const cNext = h.client();
+      const loNext = await cNext.req("/auth/login/options", { json: {} });
+      const nextTz = await cNext.req("/auth/login/verify", {
+        json: { response: auth.get(loNext.json), timezone: "Asia/Tokyo" },
+      });
+      assert.equal(nextTz.status, 200);
+      assert.equal(await readTz(h), "America/Chicago");
+    } finally {
+      await h.dispose();
+    }
+  });
+});

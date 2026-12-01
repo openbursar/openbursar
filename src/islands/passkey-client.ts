@@ -19,22 +19,26 @@ export function explain(e: unknown): string {
   return err?.message || "Something went wrong. Try again.";
 }
 
+function browserTimezone(): string | undefined {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
+}
+
 /** First run: prove the setup code, create the first passkey. Resolves when the owner session cookie is set. */
 export async function claimOwner(setupCode: string, label?: string): Promise<void> {
   const optionsJSON = await post("/auth/register/options", { setupCode });
   const response = await startRegistration({ optionsJSON });
-  await post("/auth/register/verify", { response, label });
+  await post("/auth/register/verify", { response, label, timezone: browserTimezone() });
 }
 
 /** Add another passkey to a signed-in owner. */
 export async function addPasskey(label?: string): Promise<void> {
   const optionsJSON = await post("/auth/register/options", {});
   const response = await startRegistration({ optionsJSON });
-  await post("/auth/register/verify", { response, label });
+  await post("/auth/register/verify", { response, label, timezone: browserTimezone() });
 }
 
 export async function signInWithPasskey(): Promise<void> {
   const optionsJSON = await post("/auth/login/options", {});
   const response = await startAuthentication({ optionsJSON });
-  await post("/auth/login/verify", { response });
+  await post("/auth/login/verify", { response, timezone: browserTimezone() });
 }
