@@ -1,7 +1,7 @@
 import type { Child } from "hono/jsx";
 // Server-rendered UI primitives (ui-design §6).
 import { categoryColor, categoryLabel } from "@/lib/categories";
-import { money, relativeTime, type Tone } from "@/lib/format";
+import { money, type Tone } from "@/lib/format";
 import { IconBars, IconChevron, IconDown, IconGear, IconHome, IconList, IconMore, IconTrend, IconUp, IconWarn } from "./icons";
 
 type NavItem = { href: string; label: string; Icon?: (p: { size?: number; className?: string }) => Child };
@@ -190,29 +190,97 @@ export function StatTile({ label, value, delta, series }: { label: string; value
 
 export type ConnStatus = { status: string; last_synced_at: Date | string | null; syncing?: boolean };
 
-/** Masthead status line (D11): a 6px square plus small-caps text (written in normal case, uppercased by CSS). */
-export function SyncStatus({ conns, sandbox }: { conns: ConnStatus[]; sandbox?: boolean }) {
-  const env = sandbox ? <span className="ms-env">Sandbox</span> : null;
-  let line: Child;
-  if (!conns.length) {
-    line = <span className="ms ms-none">Not connected</span>;
-  } else {
-    const reauth = conns.filter((c) => c.status === "needs_reauth").length;
-    const failing = conns.filter((c) => c.status === "error").length;
-    const bad = reauth + failing;
-    const plural = (n: number) => (n === 1 ? "1 connection" : `${n} connections`);
-    const times = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0));
-    const oldest = Math.min(...times);
-    const newest = Math.max(...times);
-    let warn = "";
-    if (reauth && failing) warn = `${bad} connections need attention`;
-    else if (reauth) warn = `${plural(reauth)} ${reauth === 1 ? "needs" : "need"} sign-in`;
-    else if (failing) warn = `${plural(failing)} failing to sync`;
-    if (conns.some((c) => c.syncing)) line = <span className="ms ms-busy">Syncing</span>;
-    else if (bad) line = <a href="/settings" className="ms ms-warn">{warn}</a>;
-    else if (oldest === 0) line = <span className="ms ms-stale">Never synced</span>;
-    else if ((Date.now() - oldest) / 3_600_000 > 24) line = <span className="ms ms-stale">Last sync {relativeTime(new Date(oldest))}</span>;
-    else line = <span className="ms ms-ok">Synced {relativeTime(new Date(newest))}</span>;
+export type SyncLine = {
+  kind: "none" | "busy" | "warn" | "stale" | "ok";
+  text: string;
+  time?: { label: string; datetime: string; title: string };
+};
+
+const DAY_MS = 86_400_000;
+
+function localYmd(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+function partsMap(fmt: Intl.DateTimeFormat, d: Date): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of fmt.formatToParts(d)) out[p.type] = p.value;
+  return out;
+}
+
+function formatClock(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone, hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(d).replace(/\s+/g, " ");
+}
+
+function formatDayMonth(d: Date, timeZone: string): string {
+  const p = partsMap(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "short" }), d);
+  return `${p.day} ${p.month}`;
+}
+
+function formatSyncTitle(d: Date, timeZone: string): string {
+  const p = partsMap(new Intl.DateTimeFormat("en-US", {
+    timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short",
+  }), d);
+  return `${p.weekday} ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod} ${p.timeZoneName}`;
+}
+
+/** Pure D16 formatter for the masthead sync line (clock time in the household timezone, oldest connection). */
+export function formatSyncLine(conns: ConnStatus[], timezone = "UTC", now = Date.now()): SyncLine {
+  if (!conns.length) return { kind: "none", text: "Not connected" };
+
+  const reauth = conns.filter((c) => c.status === "needs_reauth").length;
+  const failing = conns.filter((c) => c.status === "error").length;
+  const bad = reauth + failing;
+  const plural = (n: number) => (n === 1 ? "1 connection" : `${n} connections`);
+
+  if (conns.some((c) => c.syncing)) return { kind: "busy", text: "Syncing" };
+  if (bad) {
+    const warn = reauth && failing
+      ? `${bad} connections need attention`
+      : reauth
+        ? `${plural(reauth)} ${reauth === 1 ? "needs" : "need"} sign-in`
+        : `${plural(failing)} failing to sync`;
+    return { kind: "warn", text: warn };
   }
+
+  const times = conns.map((c) => {
+    const t = c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0;
+    return Number.isFinite(t) ? t : 0;
+  });
+  const oldest = Math.min(...times);
+  if (oldest === 0) return { kind: "stale", text: "Never synced" };
+
+  const d = new Date(oldest);
+  const datetime = d.toISOString();
+  const title = formatSyncTitle(d, timezone);
+  if (now - oldest > DAY_MS) {
+    return { kind: "stale", text: "Last sync", time: { label: formatDayMonth(d, timezone), datetime, title } };
+  }
+
+  const today = localYmd(new Date(now), timezone);
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+  const syncDay = localYmd(d, timezone);
+  if (syncDay === today) {
+    return { kind: "ok", text: "Synced", time: { label: formatClock(d, timezone), datetime, title } };
+  }
+  if (syncDay === yesterday) {
+    return { kind: "ok", text: "Synced yesterday", time: { label: formatClock(d, timezone), datetime, title } };
+  }
+  return { kind: "stale", text: "Last sync", time: { label: formatDayMonth(d, timezone), datetime, title } };
+}
+
+/** Masthead status line (D11/D16): a 6px square plus small-caps text (written in normal case, uppercased by CSS). */
+export function SyncStatus({ conns, sandbox, timezone = "UTC", now }: { conns: ConnStatus[]; sandbox?: boolean; timezone?: string; now?: number }) {
+  const env = sandbox ? <span className="ms-env">Sandbox</span> : null;
+  const s = formatSyncLine(conns, timezone, now);
+  const body = s.time
+    ? <>{s.text} <time datetime={s.time.datetime} title={s.time.title}>{s.time.label}</time></>
+    : s.text;
+  const line = s.kind === "warn"
+    ? <a href="/settings" className="ms ms-warn">{body}</a>
+    : <span className={`ms ms-${s.kind}`}>{body}</span>;
   return <span className="mast-st">{env}{line}</span>;
 }
