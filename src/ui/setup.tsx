@@ -101,7 +101,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
     });
   }
 
-  const firstOpen = steps.find((s) => s.required && !s.done);
+  const firstOpen = steps.find((s) => !s.done);
   const state = (s: Step): State => (s.done ? "done" : s.failed ? "fail" : s === firstOpen ? "current" : !s.required ? "optional" : "todo");
   const expanded = (s: Step) => !s.done && (s.failed || s === firstOpen || (!firstOpen && !s.required));
   const doneCount = steps.filter((s) => s.done).length;
@@ -118,12 +118,12 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
           return (
             <li key={s.key} className={`step is-${st}`}>
               <span className={`step-mark ${st === "optional" ? "todo" : st}`} aria-hidden="true">
-                {st === "done" ? <IconCheck size={12} /> : st === "fail" ? <IconWarn /> : i + 1}
+                {st === "done" ? <IconCheck size={12} /> : st === "fail" ? <IconWarn size={12} /> : i + 1}
               </span>
               <div className="step-body">
                 <div className="step-title">
                   <span>{s.title}<span className="sr-only"> ({st})</span></span>
-                  {s.aside ? <span className="step-aside">{s.aside}</span> : st === "optional" ? <span className="badge badge-outline">Optional</span> : null}
+                  {s.aside ? <span className="step-aside">{s.aside}</span> : !s.required && !s.done ? <span className="badge badge-outline">Optional</span> : null}
                 </div>
                 {expanded(s) && s.detail ? <div className="step-detail">{s.detail}</div> : null}
               </div>

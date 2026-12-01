@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { formatSyncLine, SyncStatus, type ConnStatus } from "../../src/ui/ui";
+import { formatSyncLine, isLongSync, SyncStatus, type ConnStatus } from "../../src/ui/ui";
 
 const ok = (last_synced_at: string | null): ConnStatus => ({ status: "ok", last_synced_at });
 
@@ -145,10 +145,45 @@ describe("formatSyncLine", () => {
 });
 
 describe("SyncStatus markup", () => {
-  test("wraps time in <time datetime title>", () => {
+  test("wraps text and <time> in a single span so .ms flex gap only separates the square", () => {
     const now = Date.parse("2026-12-01T16:16:00Z");
     const html = String(SyncStatus({ conns: [ok("2026-12-01T06:12:00Z")], timezone: "UTC", now }));
     assert.match(html, /class="ms ms-ok"/);
-    assert.match(html, /Synced <time datetime="2026-12-01T06:12:00\.000Z" title="Tuesday 1 December 2026, 6:12 AM UTC">6:12 AM<\/time>/);
+    assert.match(html, /<span>Synced <time datetime="2026-12-01T06:12:00\.000Z" title="Tuesday 1 December 2026, 6:12 AM UTC">6:12 AM<\/time><\/span>/);
+  });
+
+  test("applies optional className on mast-st", () => {
+    const now = Date.parse("2026-12-01T16:16:00Z");
+    const html = String(SyncStatus({ conns: [ok("2026-12-01T06:12:00Z")], timezone: "UTC", now, className: "only-desktop" }));
+    assert.match(html, /class="mast-st only-desktop"/);
+  });
+});
+
+describe("isLongSync", () => {
+  test("keeps short states inline on phone and moves long or sandbox states to sync-row", () => {
+    const now = Date.parse("2026-12-01T16:16:00Z");
+    const shortStates = [
+      formatSyncLine([ok("2026-12-01T06:12:00Z")], "UTC", now),
+      formatSyncLine([{ status: "ok", last_synced_at: null, syncing: true }], "UTC", now),
+      formatSyncLine([], "UTC", now),
+      formatSyncLine([ok(null)], "UTC", now),
+      formatSyncLine([ok("2026-11-26T14:00:00Z")], "UTC", now),
+    ];
+    for (const line of shortStates) {
+      assert.equal(isLongSync(line, false), false, `expected short without sandbox: ${line.text}`);
+      assert.equal(isLongSync(line, true), true, `expected long with sandbox: ${line.text}`);
+    }
+
+    const longStates = [
+      formatSyncLine([ok("2026-11-30T21:40:00Z")], "UTC", now),
+      formatSyncLine([{ status: "needs_reauth", last_synced_at: "2026-12-01T06:12:00Z" }], "UTC", now),
+      formatSyncLine([
+        { status: "error", last_synced_at: "2026-12-01T06:12:00Z" },
+        { status: "error", last_synced_at: "2026-12-01T06:12:00Z" },
+      ], "UTC", now),
+    ];
+    for (const line of longStates) {
+      assert.equal(isLongSync(line, false), true, `expected long: ${line.text}`);
+    }
   });
 });
