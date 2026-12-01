@@ -73,7 +73,7 @@ npm run migrate:local            # apply migrations to a local D1
 npm run dev                      # build the client bundle and run in the local Workers runtime (wrangler dev)
 ```
 
-To run the Node server instead (the one the Docker image uses): `npm run build && npm run build:server`, then `node dist/server.mjs`. It needs Node 22.5 or later.
+For contributors: the Node server that the Docker image packages builds with `npm run build && npm run build:server` and runs with `node dist/server.mjs` (Node 22.5 or later). This is for working on the code. To run your own copy outside Cloudflare, use Docker ([docs/docker.md](docs/docker.md)); a plain Node install is not supported.
 
 ## Testing
 

@@ -3,15 +3,15 @@ slug: "local-mcp"
 title: "Local MCP (stdio and localhost)"
 time: "About 5 minutes"
 cost: "Free"
-needs: "OpenBursar running with Node or Docker on the same machine as your agent"
+needs: "OpenBursar running in Docker on the same machine as your agent"
 outcome: "A terminal or desktop agent reading your data without public HTTPS"
 time_checked: false  # estimate; time it on a clean account before publishing
 ---
 
 # Local MCP (stdio and localhost)
 
-Two ways to connect an AI agent on the same machine with no public HTTPS and no OAuth. These work with the Node
-server and the Docker image. For a site on Cloudflare, use [connect-your-assistant.md](connect-your-assistant.md).
+Two ways to connect an AI agent on the same machine with no public HTTPS and no OAuth. These work with the Docker
+image ([docker.md](docker.md)). For a site on Cloudflare, use [connect-your-assistant.md](connect-your-assistant.md).
 
 ## 1. stdio: `node dist/server.mjs mcp`
 
@@ -31,21 +31,7 @@ Serves the same tools as the HTTP endpoint over the MCP stdio transport, against
 The example below is for Claude Desktop (`claude_desktop_config.json`). Many other clients that launch local servers
 use the same `mcpServers` shape; check your client's documentation for its file and format.
 
-Running on the host (database file on disk):
-
-```json
-{
-  "mcpServers": {
-    "openbursar": {
-      "command": "node",
-      "args": ["/path/to/openbursar/dist/server.mjs", "mcp"],
-      "env": { "OB_DB_PATH": "/path/to/data/openbursar.db" }
-    }
-  }
-}
-```
-
-Against a Docker container (use your container name; the image's default `OB_DB_PATH` and passphrase are already in its environment):
+The compose file names the container `openbursar`; if you started it another way, use your container's name. The container already has `OB_DB_PATH` in its environment, and the passphrase file too when you started it from the compose file, so nothing else is needed:
 
 ```json
 {
@@ -65,20 +51,18 @@ Against a Docker container (use your container name; the image's default `OB_DB_
 Claude Code:
 
 ```bash
-claude mcp add openbursar -- node /path/to/openbursar/dist/server.mjs mcp
-# or, with a container:
 claude mcp add openbursar -- docker exec -i openbursar node dist/server.mjs mcp
 ```
 
 ## 2. localhost HTTP with a static token
 
-Set `MCP_TOKEN` (a long random string) in the server's environment; `/api/mcp` then accepts
+Set `MCP_TOKEN` (a long random string) under `environment:` in `docker-compose.yml` and run `docker compose up -d` so the container picks it up ([docker.md](docker.md)); `/api/mcp` then accepts
 `Authorization: Bearer <MCP_TOKEN>` without OAuth.
 
 The token must be at least 16 characters; a shorter one is ignored. For example, with Claude Code:
 
 ```bash
-export MCP_TOKEN=...   # same value the server was started with
+export MCP_TOKEN=...   # the MCP_TOKEN value you put in docker-compose.yml
 claude mcp add --transport http openbursar http://localhost:3000/api/mcp \
   --header "Authorization: Bearer $MCP_TOKEN"
 ```
