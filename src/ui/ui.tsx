@@ -4,25 +4,63 @@ import { categoryColor, categoryLabel } from "@/lib/categories";
 import { money, relativeTime, type Tone } from "@/lib/format";
 import { IconBars, IconChevron, IconDown, IconGear, IconHome, IconList, IconMore, IconTrend, IconUp, IconWarn } from "./icons";
 
-const NAV = [
+type NavItem = { href: string; label: string; Icon?: (p: { size?: number; className?: string }) => Child };
+
+/** Desktop row (D4): four destinations, a separator, then Import and Settings. */
+const NAV_MAIN: NavItem[] = [
   { href: "/", label: "Overview", Icon: IconHome },
   { href: "/transactions", label: "Transactions", Icon: IconList },
   { href: "/spending", label: "Spending", Icon: IconBars },
   { href: "/investments", label: "Investments", Icon: IconTrend },
-  { href: "/settings", label: "Settings", Icon: IconGear },
 ];
+const NAV_IMPORT: NavItem = { href: "/settings/import", label: "Import" };
+const NAV_SETTINGS: NavItem = { href: "/settings", label: "Settings", Icon: IconGear };
+/** Phone tab bar: Settings is the fifth tab until a "More" sheet exists. */
+const NAV_TABS: NavItem[] = [...NAV_MAIN, NAV_SETTINGS];
 
-export function NavLinks({ variant, path }: { variant: "side" | "tab"; path: string }) {
+/** `/` is exact; `/settings/import` belongs to Import, not Settings; everything else is a prefix match. */
+export function navActive(href: string, path: string): boolean {
+  if (href === "/") return path === "/";
+  if (href === "/settings") return (path === href || path.startsWith(`${href}/`)) && !navActive("/settings/import", path);
+  return path === href || path.startsWith(`${href}/`);
+}
+
+/** Optional review count (D3: not passed yet). Screen readers hear "7 to review". */
+function NavCount({ count }: { count?: number }) {
+  if (!count) return null;
+  return <sup>{count}<span className="sr-only"> to review</span></sup>;
+}
+
+export function NavLinks({ variant, path, counts }: { variant: "row" | "tab"; path: string; counts?: Record<string, number> }) {
+  if (variant === "tab") {
+    return (
+      <>
+        {NAV_TABS.map(({ href, label, Icon }) => {
+          if (!Icon) return null;
+          const active = navActive(href, path);
+          return (
+            <a key={href} href={href} className={`tab${active ? " is-on" : ""}`} aria-current={active ? "page" : undefined}>
+              <Icon /><span>{label}</span><NavCount count={counts?.[href]} />
+            </a>
+          );
+        })}
+      </>
+    );
+  }
+  const link = ({ href, label }: NavItem) => {
+    const active = navActive(href, path);
+    return (
+      <a key={href} href={href} className={active ? "is-on" : undefined} aria-current={active ? "page" : undefined}>
+        {label}<NavCount count={counts?.[href]} />
+      </a>
+    );
+  };
   return (
     <>
-      {NAV.map(({ href, label, Icon }) => {
-        const active = href === "/" ? path === "/" : path.startsWith(href);
-        return (
-          <a key={href} href={href} className={`${variant === "side" ? "nav-item" : "tab-item"} ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
-            <Icon /><span>{label}</span>
-          </a>
-        );
-      })}
+      {NAV_MAIN.map(link)}
+      <i className="nav-sep" aria-hidden="true" />
+      {link(NAV_IMPORT)}
+      {link(NAV_SETTINGS)}
     </>
   );
 }
@@ -151,15 +189,21 @@ export function StatTile({ label, value, delta, series }: { label: string; value
 
 export type ConnStatus = { status: string; last_synced_at: Date | string | null; syncing?: boolean };
 
-/** Worst-state sync indicator (shape + text, never colour alone). */
-export function SyncStatus({ conns }: { conns: ConnStatus[] }) {
-  if (!conns.length) return <span className="sync"><span className="status-dot stale" />No connections</span>;
-  const bad = conns.filter((c) => c.status === "needs_reauth" || c.status === "error").length;
-  if (conns.some((c) => c.syncing)) return <span className="sync"><span className="spinner" />Syncing…</span>;
-  if (bad) return <a href="/settings" className="sync"><span className="status-dot warn" />{bad === 1 ? "1 connection needs attention" : `${bad} connections need attention`}</a>;
-  const oldest = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0)).reduce((a, b) => Math.min(a, b));
-  const ageH = (Date.now() - oldest) / 3_600_000;
-  if (ageH > 24) return <span className="sync"><span className="status-dot stale" />Last synced {relativeTime(new Date(oldest))}</span>;
-  const newest = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0)).reduce((a, b) => Math.max(a, b));
-  return <span className="sync"><span className="status-dot ok" />Synced {relativeTime(new Date(newest))}</span>;
+/** Masthead status line (D11): a 6px square plus small-caps text (written in normal case, uppercased by CSS). */
+export function SyncStatus({ conns, sandbox }: { conns: ConnStatus[]; sandbox?: boolean }) {
+  const env = sandbox ? <span className="ms-env">Sandbox</span> : null;
+  let line: Child;
+  if (!conns.length) {
+    line = <span className="ms ms-none">Not connected</span>;
+  } else {
+    const bad = conns.filter((c) => c.status === "needs_reauth" || c.status === "error").length;
+    const times = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0));
+    const oldest = Math.min(...times);
+    const newest = Math.max(...times);
+    if (conns.some((c) => c.syncing)) line = <span className="ms ms-busy">Syncing</span>;
+    else if (bad) line = <a href="/settings" className="ms ms-warn">{bad === 1 ? "1 connection needs sign-in" : `${bad} connections need sign-in`}</a>;
+    else if ((Date.now() - oldest) / 3_600_000 > 24) line = <span className="ms ms-stale">Last sync {relativeTime(new Date(oldest))}</span>;
+    else line = <span className="ms ms-ok">Synced {relativeTime(new Date(newest))}</span>;
+  }
+  return <span className="mast-st">{env}{line}</span>;
 }
