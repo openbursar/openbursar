@@ -47,7 +47,7 @@ After that, your passkey signs you in. You can add more passkeys, or remove one,
 
 The setup checklist offers:
 
-- **Plaid (default):** banks, cards and brokerages in one, with up to 24 months of history and categories. Paste your keys from [dashboard.plaid.com](https://dashboard.plaid.com) and click **Test and save keys**. Sandbox works right away; for real accounts, apply for Plaid's free Trial plan (US and Canada, up to 10 bank connections). See [plaid.md](plaid.md).
+- **Plaid (default):** banks, cards and brokerages in one, with up to 24 months of history and categories. Paste your keys from [dashboard.plaid.com](https://dashboard.plaid.com) and click **Test and save keys**. Sandbox works right away; for real accounts, apply for Plaid's free [Trial plan](https://plaid.com/docs/account/billing/#trial-plans) (US and Canada, up to 10 bank connections). Approval is usually quick. See [plaid.md](plaid.md).
 - **SimpleFIN + SnapTrade:** no approval needed. SimpleFIN costs about $15/year and covers banks and cards ([simplefin.md](simplefin.md)); SnapTrade Personal is free and covers brokerages ([snaptrade.md](snaptrade.md)). You paste each one's token or keys in **Settings → Data sources**.
 - **CSV import:** for exports from a bank, Mint, YNAB or Quicken. See [csv-import.md](csv-import.md).
 - **Demo data:** a fictional household with 13 months of history, to try everything before you connect a bank. Remove it in Settings whenever you like.

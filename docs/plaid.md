@@ -23,9 +23,9 @@ Plaid is OpenBursar's default data source: banks, cards and brokerages in one, w
 
 ## Production
 
-**What you need first:** a Plaid team created on or after April 15, 2026, in the US or Canada. Those teams can use Plaid's free Trial plan, which gives real Production data for up to 10 bank connections. Older teams, and anyone based in or serving the EU or UK, need a paid plan instead; see [Plaid's billing page](https://plaid.com/docs/account/billing/).
+**What you need first:** a Plaid team created on or after April 15, 2026, in the US or Canada. Those teams can use Plaid's free [Trial plan](https://plaid.com/docs/account/billing/#trial-plans), which gives real Production data for up to 10 bank connections. Older teams, and anyone based in or serving the EU or UK, need a paid plan instead; see [Plaid's billing page](https://plaid.com/docs/account/billing/).
 
-1. In the Plaid dashboard, verify your email address, then apply for the Trial plan from the dashboard home page (or at [dashboard.plaid.com/trial-plan](https://dashboard.plaid.com/trial-plan)). Ask for **Transactions** and **Investments**; both are included in the Trial plan. For a personal or household tool, say so.
+1. In the Plaid dashboard, verify your email address, then apply for the Trial plan from the dashboard home page (or at [dashboard.plaid.com/trial-plan](https://dashboard.plaid.com/trial-plan)). Ask for **Transactions** and **Investments**; both are included in the Trial plan. For a personal or household tool, say so. Approval is usually quick, often within minutes, but Plaid doesn't promise a time.
 2. Add the redirect address that banks such as Chase and Bank of America need when they sign you in on their own site. In Plaid, open **Developers → API → Allowed redirect URIs** and add:
 
    ```
