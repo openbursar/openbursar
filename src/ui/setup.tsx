@@ -113,12 +113,12 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
         <span className="muted">{doneCount} of {steps.length} done</span>
       </div>
       <ol className="steps">
-        {steps.map((s) => {
+        {steps.map((s, i) => {
           const st = state(s);
           return (
             <li key={s.key} className={`step is-${st}`}>
               <span className={`step-mark ${st === "optional" ? "todo" : st}`} aria-hidden="true">
-                {st === "done" ? <IconCheck size={12} /> : st === "fail" ? <IconWarn /> : null}
+                {st === "done" ? <IconCheck size={12} /> : st === "fail" ? <IconWarn /> : i + 1}
               </span>
               <div className="step-body">
                 <div className="step-title">

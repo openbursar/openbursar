@@ -44,7 +44,7 @@ export async function SecuritySection() {
   const keys = await listPasskeys(env.DB).catch(() => []);
   return (
     <section className="card" id="security">
-      <div className="card-head card-head-row">
+      <div className="card-head">
         <h2 className="card-title">Security</h2>
         <form method="post" action="/auth/logout"><button className="btn btn-secondary btn-sm">Sign out</button></form>
       </div>
