@@ -64,7 +64,7 @@ Your data then syncs once a day (a Cron Trigger at 11:17 UTC) and whenever Plaid
 
 ## 5. Connect your AI assistant
 
-Add `https://<your-site>/api/mcp` to your AI assistant as a custom connector and approve it with your passkey. Steps for Claude, ChatGPT, Claude Code, Gemini CLI, VS Code and others are in [connect-your-assistant.md](connect-your-assistant.md). There is nothing to configure on the Cloudflare side.
+Add `https://<your-site>/api/mcp` to your AI assistant as a custom connector and approve it with your passkey. Steps for Claude Duet, dots in ChatGPT, Claude, ChatGPT, terminal agents and other MCP clients are in [connect-your-assistant.md](connect-your-assistant.md). There is nothing to configure on the Cloudflare side.
 
 ## Optional: put Cloudflare Access in front
 
