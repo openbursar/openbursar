@@ -91,6 +91,57 @@ describe("formatSyncLine", () => {
     assert.deepEqual(formatSyncLine([{ status: "needs_reauth", last_synced_at: "2026-12-01T06:12:00Z" }], "UTC", now), { kind: "warn", text: "1 connection needs sign-in" });
     assert.deepEqual(formatSyncLine([ok("2026-12-01T06:12:00Z"), ok(null)], "UTC", now), { kind: "stale", text: "Never synced" });
   });
+
+  test("invalid or empty timezone falls back to UTC", () => {
+    const now = Date.parse("2026-12-01T16:16:00Z");
+    const utc = formatSyncLine([ok("2026-12-01T06:12:00Z")], "UTC", now);
+    assert.deepEqual(formatSyncLine([ok("2026-12-01T06:12:00Z")], "Not/AZone", now), utc);
+    assert.deepEqual(formatSyncLine([ok("2026-12-01T06:12:00Z")], "", now), utc);
+  });
+
+  test("future timestamp (clock skew) is clamped to now", () => {
+    const now = Date.parse("2026-12-01T16:16:00Z");
+    const res = formatSyncLine([ok("2026-12-01T16:30:00Z")], "UTC", now);
+    assert.equal(res.kind, "ok");
+    assert.equal(res.text, "Synced");
+    assert.equal(res.time?.label, "4:16 PM");
+    assert.equal(res.time?.datetime, "2026-12-01T16:16:00.000Z");
+  });
+
+  test("sync just after local midnight in a non-UTC zone is today", () => {
+    // PST is UTC-8, so 08:05Z is 12:05 AM Dec 1 in America/Los_Angeles.
+    const now = Date.parse("2026-12-01T20:00:00Z"); // noon Dec 1 in LA
+    const res = formatSyncLine([ok("2026-12-01T08:05:00Z")], "America/Los_Angeles", now);
+    assert.equal(res.kind, "ok");
+    assert.equal(res.text, "Synced");
+    assert.equal(res.time?.label, "12:05 AM");
+  });
+
+  test("exactly 24h elapsed is still within the day window", () => {
+    const now = Date.parse("2026-12-01T10:00:00Z");
+    const res = formatSyncLine([ok("2026-11-30T10:00:00Z")], "UTC", now);
+    assert.equal(res.kind, "ok");
+    assert.equal(res.text, "Synced yesterday");
+    assert.equal(res.time?.label, "10:00 AM");
+  });
+
+  test("half-hour timezone (Asia/Kolkata)", () => {
+    // 2026-12-01T06:12:00Z is 11:42 AM IST (UTC+5:30).
+    const now = Date.parse("2026-12-01T16:16:00Z");
+    const res = formatSyncLine([ok("2026-12-01T06:12:00Z")], "Asia/Kolkata", now);
+    assert.equal(res.text, "Synced");
+    assert.equal(res.time?.label, "11:42 AM");
+    assert.match(res.time?.title ?? "", /^Tuesday 1 December 2026, 11:42 AM /);
+  });
+
+  test("mixed needs_reauth and error counts as needing attention", () => {
+    const now = Date.parse("2026-12-01T16:16:00Z");
+    const res = formatSyncLine([
+      { status: "needs_reauth", last_synced_at: "2026-12-01T06:12:00Z" },
+      { status: "error", last_synced_at: "2026-12-01T06:12:00Z" },
+    ], "UTC", now);
+    assert.deepEqual(res, { kind: "warn", text: "2 connections need attention" });
+  });
 });
 
 describe("SyncStatus markup", () => {
