@@ -106,6 +106,24 @@
         "type": ""
       }
     ],
+    "agent_categories": [
+      {
+        "name": "key",
+        "type": "TEXT"
+      },
+      {
+        "name": "label",
+        "type": "TEXT"
+      },
+      {
+        "name": "kind",
+        "type": "TEXT"
+      },
+      {
+        "name": "builtin",
+        "type": "INTEGER"
+      }
+    ],
     "agent_data": [
       {
         "name": "namespace",
