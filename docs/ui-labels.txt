@@ -17,6 +17,8 @@ First Platypus Bank (test)
 # Settings sections and controls
 Accounts
 Data sources
+Privacy & data
+Download the S&P 500 index for comparison
 Security
 Passkeys
 AI access (MCP)
