@@ -18,13 +18,20 @@ const NOT_TRANSFER = sql`not is_transfer`;
  * agent_transactions without its two joins. D1 bills rows READ and the view reads a transaction + its account + its
  * connection per row, so every aggregate over it costs 3x. Use this for anything that only needs transaction columns
  * (totals, summaries, filters); join accounts/connections afterwards for just the rows you return.
- * MUST stay column-for-column identical to agent_transactions in migrations/0002_views.sql (minus the account and institution columns).
+ * MUST stay column-for-column identical to agent_transactions in migrations/0002_views.sql (minus the account and institution
+ * columns), plus connection_id and the owner-only reviewed_at (never exposed through an agent view).
  */
-const TX_FLAT = raw(`(select t.id, t.date, t.authorized_date, t.amount_cents / 100.0 as amount, t.currency,
+export const TX_FLAT = raw(`(select t.id, t.date, t.authorized_date, t.amount_cents / 100.0 as amount, t.currency,
        coalesce(t.merchant, t.description) as merchant, t.description, t.logo_url,
        coalesce(t.category_user, t.category_rule, t.category_provider, 'UNCATEGORIZED') as category,
        t.category_detailed, coalesce(t.is_transfer_rule, t.is_transfer) as is_transfer, t.pending, t.payment_channel, t.note,
-       t.account_id, t.connection_id from fin_transactions t)`);
+       t.account_id, t.connection_id, t.reviewed_at from fin_transactions t)`);
+
+/**
+ * The ONE definition of "to review" (K1), as a predicate over TX_FLAT columns: not reviewed yet, not pending, and not a
+ * transfer (rule decision first, then the provider flag). countUnreviewed and the `reviewed: false` filter both use it.
+ */
+export const TO_REVIEW = raw("(reviewed_at is null and pending = 0 and is_transfer = 0)");
 
 export type Interval = "day" | "week" | "month";
 
@@ -80,6 +87,8 @@ export type TxFilters = {
   start_date?: string; end_date?: string; account_id?: string; category?: string;
   merchant?: string; text?: string; min_amount?: number; max_amount?: number;
   direction?: "in" | "out"; include_pending?: boolean; exclude_transfers?: boolean;
+  /** Owner UI only (MCP's input schema strips it): false = only "to review" rows (TO_REVIEW), true = only rows with reviewed_at set. */
+  reviewed?: boolean;
   sort?: "date_desc" | "date_asc" | "amount_asc" | "amount_desc"; limit?: number; offset?: number;
 };
 
@@ -97,10 +106,12 @@ function txWhere(f: TxFilters) {
     ${f.max_amount != null ? sql`and amount <= ${f.max_amount}` : sql``}
     ${f.direction === "out" ? sql`and amount < 0` : f.direction === "in" ? sql`and amount > 0` : sql``}
     ${f.include_pending === false ? sql`and not pending` : sql``}
-    ${f.exclude_transfers ? sql`and not is_transfer` : sql``}`;
+    ${f.exclude_transfers ? sql`and not is_transfer` : sql``}
+    ${f.reviewed === false ? sql`and ${TO_REVIEW}` : f.reviewed === true ? sql`and reviewed_at is not null` : sql``}`;
 }
 
-export async function searchTransactions(f: TxFilters) {
+/** `opts.reviewState` adds `reviewed_at` to each row (owner pages only; MCP search_transactions leaves it out so its output keeps its shape). */
+export async function searchTransactions(f: TxFilters, opts: { reviewState?: boolean } = {}) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 500);
   const offset = Math.max(f.offset ?? 0, 0);
   const sort = f.sort ?? "date_desc";
@@ -111,7 +122,7 @@ export async function searchTransactions(f: TxFilters) {
   // Filter, sort and page on the flat table, then join account/connection for the page only (see TX_FLAT).
   const rows = await all(sql`
     select f.id, f.date, f.amount, f.currency, f.merchant, f.description, f.logo_url, f.category, f.category_detailed, f.is_transfer, f.pending,
-           f.payment_channel, f.note, f.account_id, a.name as account, a.mask as account_mask, c.institution_name as institution
+           f.payment_channel, f.note, ${opts.reviewState ? raw("f.reviewed_at, ") : raw("")}f.account_id, a.name as account, a.mask as account_mask, c.institution_name as institution
     from (select * from ${TX_FLAT} where ${txWhere(f)} order by ${order("")} limit ${limit + 1} offset ${offset}) f
     join fin_accounts a on a.id = f.account_id join fin_connections c on c.id = f.connection_id
     order by ${order("f.")}`);
