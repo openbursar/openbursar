@@ -179,4 +179,77 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(/resource_metadata="([^"]+)"/.exec(www)![1], origin + "/.well-known/oauth-protected-resource/api/mcp");
     assert.equal((await rpc("not-a-token", "tools/list")).status, 401);
   });
+
+  it("(6) Settings -> Privacy & data: S&P 500 benchmark toggle", async () => {
+    const readSetting = (): boolean | undefined => {
+      const db = new DatabaseSync(dbFile, { readOnly: true });
+      try {
+        const row = db.prepare("select value from fin_settings where key = ?").get("benchmark.sp500.enabled") as { value: string } | undefined;
+        return row ? JSON.parse(row.value) : undefined;
+      } finally { db.close(); }
+    };
+    const extractForm = (html: string) => {
+      const m = /<form[^>]*action="\/actions\/benchmark"[^>]*>([\s\S]*?)<\/form>/.exec(html);
+      assert.ok(m, "settings page renders /actions/benchmark form");
+      const hidden = /name="on"[^>]*value="([^"]*)"|value="([^"]*)"[^>]*name="on"/.exec(m[1]);
+      const checked = /role="switch"[^>]*aria-checked="([^"]*)"|aria-checked="([^"]*)"[^>]*role="switch"/.exec(m[1]);
+      return {
+        formHtml: m[1],
+        hiddenVal: hidden?.[1] ?? hidden?.[2],
+        ariaChecked: checked?.[1] ?? checked?.[2],
+      };
+    };
+
+    // Default: enabled (aria-checked="true", hidden input="0")
+    const s0 = await state.owner!.req("/settings");
+    assert.equal(s0.status, 200);
+    const f0 = extractForm(s0.text);
+    assert.equal(f0.ariaChecked, "true");
+    assert.equal(f0.hiddenVal, "0");
+    assert.match(f0.formHtml, />On</);
+
+    // Signed out: rejected, setting unchanged
+    const unauth = await new Client().req("/actions/benchmark", { form: { on: "0" } });
+    assert.equal(unauth.status, 401);
+    assert.equal(readSetting(), undefined);
+
+    // Wrong or missing Origin: rejected by CSRF check, unchanged
+    const badOrigin = await state.owner!.req("/actions/benchmark", { form: { on: "0" }, origin: "https://evil.example" });
+    assert.equal(badOrigin.status, 403);
+    const noOrigin = await state.owner!.req("/actions/benchmark", { form: { on: "0" }, origin: null });
+    assert.equal(noOrigin.status, 403);
+    assert.equal(readSetting(), undefined);
+
+    // Signed-in POST on=0 turns it off and redirects 303 to /settings#privacy
+    const off = await state.owner!.req("/actions/benchmark", { form: { on: "0" } });
+    assert.equal(off.status, 303);
+    assert.equal(off.headers.get("location"), "/settings#privacy");
+    assert.equal(readSetting(), false);
+
+    // Settings page now renders aria-checked="false" and hidden input="1"
+    const s1 = await state.owner!.req("/settings");
+    assert.equal(s1.status, 200);
+    const f1 = extractForm(s1.text);
+    assert.equal(f1.ariaChecked, "false");
+    assert.equal(f1.hiddenVal, "1");
+    assert.match(f1.formHtml, />Off</);
+
+    // Junk value changes nothing
+    const junk = await state.owner!.req("/actions/benchmark", { form: { on: "yes" } });
+    assert.equal(junk.status, 303);
+    assert.equal(junk.headers.get("location"), "/settings#privacy");
+    assert.equal(readSetting(), false);
+
+    // Signed-in POST on=1 turns it back on
+    const on = await state.owner!.req("/actions/benchmark", { form: { on: "1" } });
+    assert.equal(on.status, 303);
+    assert.equal(on.headers.get("location"), "/settings#privacy");
+    assert.equal(readSetting(), true);
+
+    const s2 = await state.owner!.req("/settings");
+    assert.equal(s2.status, 200);
+    const f2 = extractForm(s2.text);
+    assert.equal(f2.ariaChecked, "true");
+    assert.equal(f2.hiddenVal, "0");
+  });
 });
