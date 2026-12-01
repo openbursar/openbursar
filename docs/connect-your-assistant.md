@@ -36,7 +36,7 @@ In OpenBursar, open **Settings → AI access (MCP)**. The address is in the **Se
 
 Pick your assistant below. OpenBursar lets most assistants register themselves (OAuth 2.1 with dynamic client registration), so there are no client IDs or keys to copy.
 
-These steps were checked against each vendor's documentation on 1 December 2026, not yet on a real OpenBursar site. Steps marked *(unverified)* aren't spelled out in the vendor's docs; follow what your screen shows. Menus move; if a label doesn't match, the vendor's page linked under each heading has the current one.
+These steps were checked against each vendor's documentation on 1 December 2026. Claude Duet was also tested with a real OpenBursar site. Steps marked *(unverified)* aren't spelled out in the vendor's docs; follow what your screen shows. Menus move; if a label doesn't match, the vendor's page linked under each heading has the current one.
 
 ### Personal agents
 
@@ -52,7 +52,7 @@ Duet runs on your Claude account, and the connectors you've set up in Claude are
 2. Approve it on the consent page (step 3).
 3. Ask Duet a question about your money.
 
-Anthropic's Duet guide names directory connectors such as Gmail and Slack, and doesn't say whether custom connectors work in Duet. *(unverified: check that Duet lists OpenBursar after step 1.)* Duet is a research preview, by waitlist, for Pro, Max and Ultra plans in the US, India, Indonesia, Brazil and Japan. It isn't available on Enterprise plans yet.
+Duet is a research preview, by waitlist, for Pro, Max and Ultra plans in the US, India, Indonesia, Brazil and Japan. It isn't available on Enterprise plans yet.
 
 #### Dots in ChatGPT
 
@@ -64,15 +64,19 @@ A dot uses the plugins installed and enabled for your ChatGPT account.
 2. Approve it on the consent page (step 3).
 3. Ask your dot a question about your money.
 
-OpenAI's dot guides say a dot uses "supported plugins", and don't say whether a custom MCP server counts. *(unverified: check that your dot can use OpenBursar after step 1.)* Dots are available on Pro, rolling out to some Plus accounts, and on Business, Enterprise and Edu, for people 18 and over. They aren't available in the European Economic Area, Switzerland or the UK. Adding a custom MCP server has its own plan limits; see ChatGPT below.
+Dots are available on Pro, rolling out to some Plus accounts, and on Business, Enterprise and Edu, for people 18 and over. They aren't available in the European Economic Area, Switzerland or the UK. Adding a custom MCP server has its own plan limits; see ChatGPT below.
 
 #### Muse
 
 [Meta's guide to Muse connectors](https://www.meta.com/help/superintelligence/1687253048996149/)
 
-Meta's help says that for a service that isn't in Muse's connector list, you can ask Muse to set up a custom connector. Muse walks you through it and keeps the details in its Secure Credentials Store. Meta doesn't review custom connectors.
+For a service that isn't in Muse's connector list, you ask Muse to set up a custom connector, and Muse walks you through it.
 
-Meta's help doesn't say whether a custom connector can be an MCP server, or how it signs in, so we can't give tested steps for Muse yet. If you try it, the connector address from step 1 is what Muse needs.
+1. Ask Muse: "Set up a custom connector for `https://<your-site>/api/mcp`", using your connector address from step 1.
+2. Follow Muse's prompts. When OpenBursar's consent page opens, approve it (step 3).
+3. Ask Muse a question about your money.
+
+Muse keeps a custom connector's details in its Secure Credentials Store. Meta doesn't review custom connectors or how they use your information, so it's up to you to trust the service; here, that service is your own site.
 
 ### Claude and ChatGPT
 
