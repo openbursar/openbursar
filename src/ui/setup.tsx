@@ -91,12 +91,12 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       </>,
     });
     steps.push({
-      key: "ai", title: "Connect Claude (or another AI)", required: false, done: !!data.mcp,
+      key: "ai", title: "Connect your AI assistant", required: false, done: !!data.mcp,
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
-        <p>Add this URL as a custom connector in claude.ai (Settings → Connectors → Add custom connector) or in Claude Code. You&rsquo;ll be asked to approve with your passkey.</p>
+        <p>Add this address to your AI assistant as a custom connector. Claude, ChatGPT, VS Code, Gemini CLI and other MCP clients all work. You&rsquo;ll be asked to approve it with your passkey.</p>
         <CopyField value={`${site}/api/mcp`} />
-        <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a></p>
+        <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a>{" · "}<a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/connect-your-assistant.md" rel="noreferrer" target="_blank">Steps for each assistant</a></p>
       </>,
     });
   }
