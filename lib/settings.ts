@@ -1,4 +1,5 @@
-import { all, exec, first, inList, json, sql } from "./db";
+import { all, db, exec, first, inList, json, sql } from "./db";
+import type { D1Like } from "./auth/types";
 import { decrypt, encrypt } from "./crypto";
 import { envVar } from "./env";
 
@@ -40,6 +41,48 @@ export async function deleteSetting(key: string) {
 }
 
 export type Prefs = { timezone: string; baseCurrency: string };
+
+const TIMEZONE_RE = /^[A-Za-z0-9_+\-/]+$/;
+
+export function validTimezone(tz: unknown): tz is string {
+  if (typeof tz !== "string" || tz.length < 1 || tz.length > 64 || !TIMEZONE_RE.test(tz)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function timezoneIsSet(d?: D1Like): Promise<boolean> {
+  const database = d ?? db();
+  const row = await database.prepare("select value from fin_settings where key = 'timezone'").first<{ value: string | null }>();
+  if (row?.value == null) return false;
+  try {
+    const v = JSON.parse(row.value);
+    return typeof v === "string" && v.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Store a valid browser timezone if none is set yet; never overwrites an existing setting and never throws. */
+export async function captureTimezoneIfUnset(tz: unknown, d?: D1Like): Promise<boolean> {
+  if (!validTimezone(tz)) return false;
+  try {
+    if (await timezoneIsSet(d)) return false;
+    const database = d ?? db();
+    const res = await database.prepare(
+      "insert into fin_settings (key, value) values ('timezone', ?1) " +
+      "on conflict (key) do update set value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+      "where fin_settings.value is null or fin_settings.value in ('', '\"\"', 'null')",
+    ).bind(JSON.stringify(tz)).run();
+    return (res.meta?.changes ?? 0) > 0;
+  } catch (e) {
+    console.error("captureTimezoneIfUnset failed:", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
 
 export async function prefs(): Promise<Prefs> {
   const rows = await all<{ key: string; value: string | null }>(sql`select key, value from fin_settings where key in ${inList(["timezone", "base_currency"])}`);
