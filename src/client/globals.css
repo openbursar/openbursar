@@ -36,7 +36,7 @@
     --info:#6bcac9; --info-soft:#042f32; --warning-mark:#f8a13f;
     --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
     --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
-    --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c; --chart-in:var(--positive); --chart-in:var(--positive);
+    --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c; --chart-in:var(--positive);
     --rs:var(--gold); --hair:color-mix(in srgb, var(--border-strong) 48%, var(--bg)); --hair-2:var(--border-strong);
     --ps:color-mix(in srgb, #000 60%, var(--bg)); --sel:color-mix(in srgb, var(--accent) 14%, var(--bg)); --focus:var(--gold);
     --shadow-overlay:3px 3px 0 var(--ps); --toast-icon:#775300;
@@ -183,7 +183,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .sec-m .lab { display:block; padding-top:6px; }
 .sec-b { grid-column:2; min-width:0; }
 .sec-h { display:flex; justify-content:flex-end; align-items:baseline; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
-.hero-row { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.hero-row { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
 .duo { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:40px; align-items:start; }
 .duo > :nth-child(2) { border-left:1px solid var(--hair-2); padding-left:40px; }
 .card { background:none; border:0; border-radius:0; padding:28px 0; min-width:0; border-top:1px solid var(--hair); }

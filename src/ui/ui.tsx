@@ -125,7 +125,7 @@ export function Money({ value, currency, base, kind }: { value: number | null; c
 }
 
 export function CategoryChip({ category }: { category: string | null }) {
-  if (!category) return <span className="chip chip-uncat">Needs a category</span>;
+  if (!category || category === "UNCATEGORIZED") return <span className="chip chip-uncat">Needs a category</span>;
   const color = categoryColor(category);
   return (
     <span className="chip">

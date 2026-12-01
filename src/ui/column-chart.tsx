@@ -25,12 +25,12 @@ export function ColumnChart({
     : label;
 
   return (
-    <figure className="col-chart" style={{ "--chart-h": `${height}px` } as Record<string, string>} role="img" aria-label={aria}>
+    <figure className="col-chart" style={{ "--chart-h": `${height}px` } as Record<string, string>}>
       <div className="legend">
         <span><i className="col-key col-key-in" aria-hidden="true" />Income</span>
         <span><i className="col-key col-key-out" aria-hidden="true" />Spending</span>
       </div>
-      <div className="chart">
+      <div className="chart" role="img" aria-label={aria}>
         <div className={`chart-y ${Math.abs(hi) >= 10_000 ? "narrow" : ""}`}>
           {ticks.map((t) => <span key={t} style={{ top: `${y(t)}%` }}>{moneyAxis(t, hi, currency)}</span>)}
         </div>

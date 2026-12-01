@@ -96,7 +96,7 @@ export async function OverviewPage(c: C) {
           </div>
           {pts.length >= 2 ? <LineChart series={pts} label="Net worth" currency={cur} xDays={days <= 31} />
             : <div className="chart-empty">Net-worth history starts today. This chart fills in as daily snapshots are recorded.</div>}
-          <dl className="figs">
+          <dl className="figs n2">
             <div><dt className="lab">Assets</dt><dd className="num">{money(nw.assets, { currency: cur })}</dd></div>
             <div><dt className="lab">Liabilities</dt><dd className="num">{money(-(nw.liabilities ?? 0), { currency: cur })}</dd></div>
           </dl>
