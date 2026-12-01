@@ -1,3 +1,9 @@
+---
+slug: "security"
+title: "Security model"
+picker: false
+---
+
 # Security model
 
 **Scope.** One deployment serves one household. The threat model covers a leaked database, a leaked MCP token, a malicious MCP client or prompt, and Plaid webhook spoofing.
@@ -27,12 +33,13 @@
 
 **Static `MCP_TOKEN`.** Anyone with the token can read all your data and trigger syncs. It doesn't appear under Connected apps and survives `RESET_OWNER` and passphrase changes. Generate it randomly (`openssl rand -base64 32`), send it only over HTTPS or to `localhost`, and revoke it by changing or removing the variable.
 
-**Network requests your site makes.** Your site only contacts outside services you have set up:
+**Network requests your site makes.** Apart from one public data download that is on by default (FRED, below), your site only contacts outside services you have set up:
 
 - **Plaid**, if you connected it, through Plaid's SDK, including fetching Plaid's webhook signing keys. While you link a bank, your browser loads Plaid Link from `cdn.plaid.com` and talks to Plaid directly.
 - **SimpleFIN**, if you connected it: once to claim your setup token, then the Bridge address your token names. Only `https` addresses are accepted, and private or local hostnames are rejected.
 - **SnapTrade** (`api.snaptrade.com`), if you connected it.
 - **Plugins**, if you installed any. A plugin runs inside your site with the same access as the app, including your data and decrypted secrets, and can make any request it likes, so install only plugins you have read. None are installed by default; the RentCast example calls `api.rentcast.io`.
+- **FRED** (`fred.stlouisfed.org`), for comparing your portfolio against the S&P 500. By default, about once a day alongside the scheduled sync, your site downloads the index's daily closing values from the Federal Reserve Bank of St. Louis—even before you connect any accounts (and right after startup in Docker, unless `OB_SYNC=off` is set to turn off all automatic syncs in Docker). It skips the request if it already has yesterday's value or tried within the last 6 hours. The request comes from your server (Cloudflare Worker or Docker host) with the `User-Agent` `OpenBursar benchmark fetch`, to a fixed address plus a start date (14 to 400 days back on the first download, based on your earliest holding snapshot if you have one, then 7 days before the latest stored value). It sends no cookies, credentials or account details, doesn't follow redirects, times out after 15 seconds and stops at 1 MiB. The values are stored in a table your AI assistant can't read. To stop future downloads, turn off **Download the S&P 500 index for comparison** in **Settings → Privacy & data** (values already downloaded stay in the database). The series is the price index, so it leaves out dividends.
 - **Your own site**: the daily sync calls `/api/cron/connection` on your site's public address (see the table).
 
 Plaid's webhooks are requests *to* your site, verified as above. Nothing is sent to the OpenBursar project.
