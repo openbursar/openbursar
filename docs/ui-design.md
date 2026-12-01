@@ -2,7 +2,7 @@
 
 Status: proposal for v0.1 / v0.2. Companion to `DESIGN.md`.
 
-**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Section 2 already matches the code on `main`. Sections 1 and 4 to 6 still describe the earlier sidebar-and-cards layout and will be rewritten as the Statement PRs land.
+**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Section 2 already matches the code on `main`. Sections 1 and 4 to 6 still describe the earlier sidebar-and-cards layout, and section 9 is the original build plan; they will be rewritten as the Statement PRs land.
 
 Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. It predates Regalia and the Statement style, so take tokens from section 2, not from its `<style>` block.
 
@@ -134,7 +134,7 @@ The dark block is written out twice, once inside the media query and once under 
 
 ### Type scale
 
-Fonts: **Fraunces** for display (`--font-display`: page titles and the large figures) and **Source Sans 3** for everything else (`--font-sans`). Both are self-hosted from `public/fonts` (Latin subset, OFL 1.1, licence files beside them), declared with `@font-face` at the top of `src/client/globals.css`, and preloaded in `src/web/layout.tsx`. No request goes to a font CDN. If a font fails to load, the stacks fall back to system serif and sans faces.
+Fonts: **Fraunces** for display (`--font-display`: page titles and the large figures) and **Source Sans 3** for everything else (`--font-sans`). Both are self-hosted from `public/fonts` (Latin subset, OFL 1.1, licence files beside them), declared with `@font-face` at the top of `src/client/globals.css`, and the two upright files (Fraunces roman, Source Sans 3) are preloaded in `src/web/layout.tsx`. No request goes to a font CDN. If a font fails to load, the stacks fall back to system serif and sans faces.
 
 The Statement style is landing in stages. This table follows the code as it is on `main`; later Statement PRs change it, and this section changes with them.
 
@@ -150,9 +150,9 @@ The Statement style is landing in stages. This table follows the code as it is o
 | `caption` | 12 / 16 | 400–500 | Card labels, secondary lines, chips, legends |
 | `micro` | 11 / 16 | 400–500 | Axis ticks, badges, direct chart labels |
 
-Rules: sentence case everywhere, no all-caps labels. Two weights do nearly all the work (400, 600); 500 for emphasis inside rows. Form inputs are 16px on touch devices (`@media (pointer: coarse)`) so iOS does not zoom.
+Rules: sentence case everywhere, no all-caps labels. Body text and the Fraunces figures are 400, the page title is 500, row emphasis is 500, and stat tiles and card titles are 600. Form inputs are 16px on touch devices (`@media (pointer: coarse)`) so iOS does not zoom.
 
-**Figures:** `.num { font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }` goes on every number that sits in a column, a list, a delta, or an axis. The three display sizes (hero, figure, tile-value) keep proportional figures — tabular digits look gappy at 28px and up, and those numbers do not align with anything.
+**Figures:** `.num { font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }` goes on every number that sits in a column, a list, a delta, or an axis. The three display sizes (hero, figure, tile-value) keep proportional (lining) figures — tabular digits look gappy at 28px and up, and those numbers do not align with anything.
 
 ### Chart palette
 
@@ -845,7 +845,7 @@ Re-check with a contrast tool whenever a token changes.
 
 **Not colour alone:** every +/− has a sign; every delta has an arrow; every status has a shape and words; every chart series has a legend entry and a table row; pending has a text badge.
 
-**Focus:** `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }` globally; `outline-offset: -2px` on rows and other edge-to-edge targets so the ring is not clipped. Never remove an outline without replacing it. Focus order follows DOM order; the sidebar comes first, preceded by a "Skip to content" link that is visible on focus.
+**Focus:** `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 0; }` globally (ink in light mode, gold in dark); `outline-offset: -2px` on rows and other edge-to-edge targets so the ring is not clipped. Never remove an outline without replacing it. Focus order follows DOM order; the sidebar comes first, preceded by a "Skip to content" link that is visible on focus.
 
 **Keyboard — transactions table:**
 - v0.1 (rows are not interactive): a plain `<table>` with `<th scope="col">`. Sort headers, filters and pagination are ordinary links and form controls in tab order. Nothing else is needed, and adding `role="grid"` to a read-only table makes it worse for screen readers.
@@ -878,7 +878,7 @@ The v0.1 scope in `DESIGN.md` is Overview, Transactions, Settings, plus Login, c
 
 | # | Build | Notes | Rough effort |
 |---|---|---|---|
-| 1 | `tokens.css`, `base.css`, Inter via `next/font`, theme cookie → `data-theme` | Copy from the mockup. Everything after this looks right by default. | 0.5 d |
+| 1 | `tokens.css`, `base.css`, self-hosted Fraunces and Source Sans 3 (`@font-face`), theme cookie → `data-theme` | Copy from the mockup. Everything after this looks right by default. | 0.5 d |
 | 2 | `lib/format.ts` + unit tests | `money`, `moneyWhole`, `moneyCompact`, `delta`, `percent`, `plainDate`, `relativeTime`, `dateRange`. The most reused code in the UI; test the minus sign, zero, foreign currency and the UTC date case. | 0.5 d |
 | 3 | App shell: sidebar, tab bar, page header, icons | Static links to the five routes; Spending and Investments can render an "Arrives in v0.2" empty state. | 0.5 d |
 | 4 | Primitives: Button, Input, Badge, Card, Banner, SegmentedControl, EmptyState | CSS Modules, no logic. | 1 d |
