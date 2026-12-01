@@ -8,7 +8,7 @@ import { revokeGrant } from "@/lib/auth/grants";
 import { removePasskey } from "@/lib/auth/store";
 import { exec, first, sql } from "@/lib/db";
 import { authEnv } from "@/lib/owner";
-import { setSecret, setSetting } from "@/lib/settings";
+import { setSecret, setSetting, validTimezone } from "@/lib/settings";
 import { setBenchmarkEnabled } from "@/lib/benchmark";
 import { createConnection, disconnectConnection, recentRefresh, syncAll } from "@/lib/sync";
 import { providerCtx, ProviderError } from "@/lib/providers";
@@ -103,7 +103,7 @@ actions.post("/prefs", async (c) => {
   const form = await c.req.parseBody();
   const tz = String(form.timezone ?? "");
   const cur = String(form.base_currency ?? "").toUpperCase();
-  try { new Intl.DateTimeFormat("en", { timeZone: tz }); await setSetting("timezone", tz); } catch { /* ignore invalid */ }
+  if (validTimezone(tz)) await setSetting("timezone", tz);
   if (/^[A-Z]{3}$/.test(cur)) await setSetting("base_currency", cur);
   return c.redirect("/settings#deployment", 303);
 });

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openNodeSqlite } from "../../lib/runtime/node-sqlite";
 import { migrate } from "../../lib/runtime/migrate";
-import { batch, readonlyQuery } from "../../lib/db";
+import { batch, bindEnv, getEnv, readonlyQuery } from "../../lib/db";
 import { CATEGORIES, categoryColor, categoryLabel } from "../../lib/categories";
 import {
   categoryLookup, createCategory, deleteCategory, deleteCategoryStatements, listCategories, reorderCategories, updateCategory, MAX_CUSTOM_CATEGORIES,
@@ -175,6 +175,27 @@ describe("create, update, reorder, delete", () => {
     await assert.rejects(() => createCategory({ label: "Food-and-Drink!" }), /already used by another category/, "a key that collides with a built-in key is rejected");
   });
 
+  test("invisible characters, fillers, selectors, separators, private use and unassigned code points are rejected in create and update; NFD normalises to NFC; emoji accepted", async () => {
+    const existing = await createCategory({ label: "Existing" });
+    const badCodePoints = [
+      0x061c, 0x2028, 0x2029, 0x00ad, 0x034f, 0x180e, 0x3164, 0xfff9, 0xfe0f,
+      0xe0041, 0xe007f, 0x200b, 0x202e, 0xe000,
+      0x115f, 0x1160, 0xffa0, 0xfe00, 0xe0100, 0xe01ef, 0x0378,
+    ];
+    for (const cp of badCodePoints) {
+      const label = `Ab${String.fromCodePoint(cp)}cd`;
+      await assert.rejects(() => createCategory({ label }), /control/, `create U+${cp.toString(16)}`);
+      await assert.rejects(() => updateCategory(existing.key, { label }), /control/, `update U+${cp.toString(16)}`);
+    }
+    const cafe = await createCategory({ label: "Cafe\u0301" });
+    assert.equal(cafe.label, "Caf\u00e9");
+    assert.equal((await T`select label from agent_categories where key = ${cafe.key}`)[0].label, "Caf\u00e9");
+    const updatedCafe = await updateCategory(existing.key, { label: "e\u0301".repeat(40) });
+    assert.equal(updatedCafe.label, "\u00e9".repeat(40));
+    const coffee = await createCategory({ label: "Coffee \u2615" });
+    assert.equal(coffee.label, "Coffee \u2615");
+  });
+
   test("the 51st custom category is rejected", async () => {
     for (let i = 1; i <= MAX_CUSTOM_CATEGORIES; i++) await createCategory({ label: `Custom ${i}` });
     assert.equal((await listCategories()).filter((c) => !c.builtin).length, 50);
@@ -187,6 +208,42 @@ describe("create, update, reorder, delete", () => {
     const before = JSON.stringify(await T`select key, position from fin_categories order by key`);
     await assert.rejects(() => createCategory({ label: "Fifty one" }), /At most 50/);
     assert.equal(JSON.stringify(await T`select key, position from fin_categories order by key`), before, "no row inserted and no position shifted");
+  });
+
+  test("concurrent 50th insert between listCategories and INSERT still fails createCategory and keeps 50 custom rows", async () => {
+    for (let i = 1; i < MAX_CUSTOM_CATEGORIES; i++) {
+      await W`insert into fin_categories (key, label, kind, slot, position, builtin) values (${`DIRECT_${i}`}, ${`Direct ${i}`}, 'spend', 0, ${100 + i}, 0)`;
+    }
+    const env = getEnv();
+    const origDb = env.DB;
+    let raced = false;
+    const hookedDb = new Proxy(origDb, {
+      get(target, prop) {
+        if (prop === "batch") {
+          return async (stmts: Parameters<typeof origDb.batch>[0]) => {
+            if (!raced) {
+              raced = true;
+              await origDb.prepare(
+                "insert into fin_categories (key, label, kind, slot, position, builtin) values ('DIRECT_50', 'Direct 50', 'spend', 0, 150, 0)",
+              ).run();
+            }
+            return origDb.batch(stmts);
+          };
+        }
+        const v = (target as unknown as Record<string | symbol, unknown>)[prop];
+        return typeof v === "function" ? (v as (...args: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    bindEnv({ ...env, DB: hookedDb });
+    try {
+      await assert.rejects(() => createCategory({ label: "Fifty one" }), /At most 50/);
+    } finally {
+      bindEnv(env);
+    }
+    assert.equal(raced, true);
+    const custom = (await listCategories()).filter((c) => !c.builtin);
+    assert.equal(custom.length, MAX_CUSTOM_CATEGORIES);
+    assert.ok(!custom.some((c) => c.label === "Fifty one"));
   });
 });
 
@@ -267,7 +324,26 @@ describe("deleteCategory", () => {
     const { stmts } = deleteCategoryStatements(doomed.key, target.key); // built while the target still exists
     await W`delete from fin_categories where key = ${target.key}`; // ...then it vanishes
     const before = await snapshot();
-    await assert.rejects(() => batch(stmts));
+    await assert.rejects(() => batch(stmts), /CHECK constraint failed/i);
+    assert.equal(await snapshot(), before, "nothing moved, nothing deleted");
+    assert.equal((await T`select category_user from fin_transactions where id = ${t1}`)[0].category_user, doomed.key);
+  });
+
+  test("a user category named 'K1 guard' does not interfere with the vanished-target CHECK guard", async () => {
+    const k1Guard = await createCategory({ label: "K1 guard" });
+    assert.equal(k1Guard.key, "K1_GUARD");
+    const { doomed, t1 } = await fixture();
+    const target = await createCategory({ label: "Target" });
+    const snapshot = async () => JSON.stringify({
+      cats: await T`select key, label, kind, slot, position from fin_categories order by key`,
+      users: await T`select id, category_user from fin_transactions where category_user is not null order by id`,
+      rules: await T`select id, action from fin_rules order by id`,
+      tx: await T`select id, category_rule from fin_transactions order by id`,
+    });
+    const { stmts } = deleteCategoryStatements(doomed.key, target.key);
+    await W`delete from fin_categories where key = ${target.key}`;
+    const before = await snapshot();
+    await assert.rejects(() => batch(stmts), /CHECK constraint failed/i);
     assert.equal(await snapshot(), before, "nothing moved, nothing deleted");
     assert.equal((await T`select category_user from fin_transactions where id = ${t1}`)[0].category_user, doomed.key);
   });

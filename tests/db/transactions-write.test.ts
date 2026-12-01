@@ -8,6 +8,7 @@ import { serveMcp } from "../../src/mcp-endpoint";
 import { createConnection, syncConnection } from "../../lib/sync";
 import { baseBatch, makeFake } from "../helpers/fake-provider";
 import { createCategory, listCategories } from "../../lib/categories";
+import { bindEnv, getEnv } from "../../lib/db";
 import { searchTransactions } from "../../lib/queries";
 import { countUnreviewed, MAX_BATCH, setTransactionCategories, setTransactionsReviewed } from "../../lib/transactions";
 
@@ -81,6 +82,37 @@ describe("setTransactionCategories", () => {
     const [a, b] = [await idOf("t1"), await idOf("t2")];
     await assert.rejects(() => setTransactionCategories([{ id: a, key: "TRAVEL" }, { id: b, key: "NOT_A_CATEGORY" }]), /Unknown category/);
     assert.equal(Number((await T`select count(*) as n from fin_transactions where category_user is not null`)[0].n), 0);
+  });
+
+  test("a category deleted between pre-check and batch aborts the batch and rolls back every update", async () => {
+    await seedSmall();
+    const pets = await createCategory({ label: "Pets" });
+    const [a, b] = [await idOf("t1"), await idOf("t2")];
+    const env = getEnv();
+    const origDb = env.DB;
+    const hookedDb = new Proxy(origDb, {
+      get(target, prop) {
+        if (prop === "batch") {
+          return async (stmts: Parameters<typeof origDb.batch>[0]) => {
+            await origDb.prepare("delete from fin_categories where key = ?").bind(pets.key).run();
+            return origDb.batch(stmts);
+          };
+        }
+        const v = (target as unknown as Record<string | symbol, unknown>)[prop];
+        return typeof v === "function" ? (v as (...args: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    bindEnv({ ...env, DB: hookedDb });
+    try {
+      await assert.rejects(
+        () => setTransactionCategories([{ id: a, key: "TRAVEL" }, { id: b, key: pets.key }]),
+        /CHECK constraint failed/i,
+      );
+    } finally {
+      bindEnv(env);
+    }
+    assert.equal(Number((await T`select count(*) as n from fin_transactions where category_user is not null`)[0].n), 0);
+    assert.equal(Number((await T`select count(*) as n from fin_transactions where category_user = ${pets.key}`)[0].n), 0);
   });
 
   test("undo through previous restores the exact prior state", async () => {

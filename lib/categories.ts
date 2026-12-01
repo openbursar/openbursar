@@ -75,10 +75,13 @@ export function categoryLookup(cats: readonly Category[]) {
 
 function cleanLabel(raw: unknown): string {
   if (typeof raw !== "string") throw new Error("A category needs a name.");
-  const label = raw.trim();
+  const label = raw.trim().normalize("NFC");
   if (label.length < 1 || label.length > 40) throw new Error("A category name must be 1 to 40 characters.");
-  // Control characters, plus invisible bidi controls and zero-width characters that could disguise a label.
-  if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(label)) throw new Error("A category name cannot contain control characters.");
+  // Controls, format characters (bidi/zero-width/soft hyphen/tags), line/paragraph separators, private-use, unassigned,
+  // and explicit invisible fillers/variation selectors that could disguise a label in agent_categories.
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u.test(label)) {
+    throw new Error("A category name cannot contain control characters.");
+  }
   return label;
 }
 
@@ -188,9 +191,9 @@ export async function reorderCategories(keys: string[]): Promise<void> {
 
 /**
  * The statements deleteCategory runs as ONE batch (exported so a test can run them after the target has vanished).
- * With a `to`, the first statement deliberately violates fin_categories' label check when `to` no longer exists, which
- * fails the whole batch; the reassigning updates are also guarded by the same existence test. The last statement
- * re-applies every rule to every transaction, reading the already-rewritten fin_rules inside the transaction.
+ * With a `to`, the first statement deliberately violates fin_categories' key and label checks when `to` no longer
+ * exists, which fails the whole batch; the reassigning updates are also guarded by the same existence test. The last
+ * statement re-applies every rule to every transaction, reading the already-rewritten fin_rules inside the transaction.
  * `txIndex` / `ruleIndexes` say which result entries hold the transaction and rule change counts.
  */
 export function deleteCategoryStatements(key: string, to: string | null): { stmts: Sql[]; txIndex: number; ruleIndexes: number[] } {
@@ -199,7 +202,7 @@ export function deleteCategoryStatements(key: string, to: string | null): { stmt
   const targetExists = sql`exists (select 1 from fin_categories where key = ${to})`;
   if (to !== null) {
     stmts.push(sql`insert into fin_categories (key, label, kind, slot, position, builtin)
-      select 'K1_GUARD', '', 'spend', 0, 0, 0 where not ${targetExists}`);
+      select 'k1_guard', '', 'spend', 0, 0, 0 where not ${targetExists}`);
   }
   const txIndex = stmts.length;
   stmts.push(to !== null
