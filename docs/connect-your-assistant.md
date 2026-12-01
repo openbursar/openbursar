@@ -10,7 +10,7 @@ time_checked: false  # estimate; time it on a clean account before publishing
 
 # Connect your AI assistant
 
-OpenBursar is an MCP server. Any AI assistant that can connect to a remote MCP server with OAuth can read your data through it, after you approve it once with your passkey. This page shows how, with short steps for several assistants.
+OpenBursar is an MCP server. Any AI assistant that can connect to a remote MCP server with OAuth can read your data through it, after you approve it once with your passkey. This page shows how: first for the personal agents (Duet, Dots and Muse), then for Claude, ChatGPT and terminal agents.
 
 **Time:** about 3 minutes.
 
@@ -34,13 +34,51 @@ In OpenBursar, open **Settings → AI access (MCP)**. The address is in the **Se
 
 ## 2. Add it to your assistant
 
-Pick your assistant below. OpenBursar lets assistants register themselves (OAuth 2.1 with dynamic client registration), so there are no client IDs or keys to copy.
+Pick your assistant below. OpenBursar lets most assistants register themselves (OAuth 2.1 with dynamic client registration), so there are no client IDs or keys to copy.
 
 These steps were checked against each vendor's documentation on 1 December 2026, not yet on a real OpenBursar site. Steps marked *(unverified)* aren't spelled out in the vendor's docs; follow what your screen shows. Menus move; if a label doesn't match, the vendor's page linked under each heading has the current one.
 
-### Web and desktop assistants
+### Personal agents
 
-**Claude (web and desktop app)** ([Anthropic's guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp))
+These agents work in the background on your behalf. Each runs on an assistant account you already have, so you connect OpenBursar to that account first.
+
+#### Claude Duet
+
+[Anthropic's Duet guide](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet)
+
+Duet runs on your Claude account, and the connectors you've set up in Claude are there in Duet too.
+
+1. Add OpenBursar to Claude as a custom connector, using the [Claude steps below](#claude-web-and-desktop-app).
+2. Approve it on the consent page (step 3).
+3. Ask Duet a question about your money.
+
+Anthropic's Duet guide names directory connectors such as Gmail and Slack, and doesn't say whether custom connectors work in Duet. *(unverified: check that Duet lists OpenBursar after step 1.)* Duet is a research preview, by waitlist, for Pro, Max and Ultra plans in the US, India, Indonesia, Brazil and Japan. It isn't available on Enterprise plans yet.
+
+#### Dots in ChatGPT
+
+[OpenAI's guide to dots](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+
+A dot uses the plugins installed and enabled for your ChatGPT account.
+
+1. Add OpenBursar to ChatGPT as a custom MCP server on the web, using the [ChatGPT steps below](#chatgpt).
+2. Approve it on the consent page (step 3).
+3. Ask your dot a question about your money.
+
+OpenAI's dot guides say a dot uses "supported plugins", and don't say whether a custom MCP server counts. *(unverified: check that your dot can use OpenBursar after step 1.)* Dots are available on Pro, rolling out to some Plus accounts, and on Business, Enterprise and Edu, for people 18 and over. They aren't available in the European Economic Area, Switzerland or the UK. Adding a custom MCP server has its own plan limits; see ChatGPT below.
+
+#### Muse
+
+[Meta's guide to Muse connectors](https://www.meta.com/help/superintelligence/1687253048996149/)
+
+Meta's help says that for a service that isn't in Muse's connector list, you can ask Muse to set up a custom connector. Muse walks you through it and keeps the details in its Secure Credentials Store. Meta doesn't review custom connectors.
+
+Meta's help doesn't say whether a custom connector can be an MCP server, or how it signs in, so we can't give tested steps for Muse yet. If you try it, the connector address from step 1 is what Muse needs.
+
+### Claude and ChatGPT
+
+#### Claude (web and desktop app)
+
+[Anthropic's guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 
 1. Open **Customize > Connectors**, click **+ Add**, then **Add custom connector**.
 2. Enter a name, for example "My finances", and paste your connector address.
@@ -50,7 +88,9 @@ These steps were checked against each vendor's documentation on 1 December 2026,
 
 Available on all plans; the Free plan allows one custom connector. On Team and Enterprise plans, an owner adds it under **Organization settings > Connectors** first, and members then click **Connect**.
 
-**ChatGPT** ([OpenAI's guide](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta))
+#### ChatGPT
+
+[OpenAI's guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
 1. Go to **Plugins**, select the plus button, then **Add custom MCP server**.
 2. Enter a name, and under **Connection** paste your connector address.
@@ -59,19 +99,13 @@ Available on all plans; the Free plan allows one custom connector. On Team and E
 
 OpenAI documents custom MCP servers only for **Business, Enterprise and Edu** workspaces, on the web (not mobile). In Business workspaces only admins and owners can create the plugin. Pro accounts can connect custom MCP servers "with read/fetch permissions" only; whether that covers OpenBursar's tools is unverified. Plus and Free aren't mentioned.
 
-**Mistral** ([Mistral's guide](https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors))
-
-1. Open the **Connectors** page, click **+ Add Connector**, and switch to the **Custom MCP Connector** tab.
-2. Enter a **Connector name** with no spaces or special characters, for example `openbursar`, and paste your connector address as the **Server URL**.
-3. Click **Connect** and complete the sign-in.
-
-Adding connectors is administrator-only. On Free, Pro and Student plans, the account owner is the administrator.
-
-### Terminal and editor agents
+### Terminal agents
 
 These run on your own computer and open your browser to sign in, so they also work with a Docker install that only that computer can reach.
 
-**Claude Code** ([docs](https://code.claude.com/docs/en/mcp))
+#### Claude Code
+
+[docs](https://code.claude.com/docs/en/mcp)
 
 ```bash
 claude mcp add --transport http openbursar https://<your-site>/api/mcp
@@ -79,7 +113,9 @@ claude mcp add --transport http openbursar https://<your-site>/api/mcp
 
 Then run `/mcp` in a session and sign in when your browser opens. *(unverified)*
 
-**Gemini CLI** ([docs](https://geminicli.com/docs/tools/mcp-server/))
+#### Gemini CLI
+
+[docs](https://geminicli.com/docs/tools/mcp-server/)
 
 ```bash
 gemini mcp add --transport http openbursar https://<your-site>/api/mcp
@@ -87,7 +123,21 @@ gemini mcp add --transport http openbursar https://<your-site>/api/mcp
 
 Then run `/mcp auth openbursar` and sign in when your browser opens. Sign-in needs a browser on the same machine; it doesn't work over SSH without one. Google replaced Gemini CLI with Antigravity CLI for unpaid-tier and Google One users on 18 June 2026. *(The `gemini mcp add` command is unverified.)*
 
-**VS Code with GitHub Copilot** ([docs](https://code.visualstudio.com/docs/copilot/customization/mcp-servers))
+### Other MCP clients
+
+#### Mistral
+
+[Mistral's guide](https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors)
+
+1. Open the **Connectors** page, click **+ Add Connector**, and switch to the **Custom MCP Connector** tab.
+2. Enter a **Connector name** with no spaces or special characters, for example `openbursar`, and paste your connector address as the **Server URL**.
+3. Click **Connect** and complete the sign-in.
+
+Adding connectors is administrator-only. On Free, Pro and Student plans, the account owner is the administrator.
+
+#### VS Code with GitHub Copilot
+
+[docs](https://code.visualstudio.com/docs/copilot/customization/mcp-servers)
 
 1. In the Command Palette, run **MCP: Add Server**.
 2. Choose **HTTP (HTTP or Server-Sent Events)**, enter your connector address, and enter a unique server ID such as `openbursar`.
@@ -95,11 +145,15 @@ Then run `/mcp auth openbursar` and sign in when your browser opens. Sign-in nee
 
 On Copilot Business and Enterprise, the **MCP servers in Copilot** policy is off by default; your organization must turn it on first. Copilot Free, Pro, Pro+ and Max aren't affected by it.
 
-**Goose** ([docs](https://goose-docs.ai/docs/getting-started/using-extensions))
+#### Goose
+
+[docs](https://goose-docs.ai/docs/getting-started/using-extensions)
 
 Run `goose configure`, choose **Add Extension**, then **Remote Extension (Streamable HTTP)**, and give it your connector address. In the desktop app, click **Extensions** in the sidebar, then **Add custom extension** *(the fields for a remote server are unverified)*.
 
-**Zed** ([docs](https://zed.dev/docs/ai/mcp))
+#### Zed
+
+[docs](https://zed.dev/docs/ai/mcp)
 
 Open **Settings → AI → MCP Servers**, click **Add Server**, choose **Add Remote Server**, and enter your connector address. With no `Authorization` header configured, Zed starts the standard MCP sign-in for you.
 
