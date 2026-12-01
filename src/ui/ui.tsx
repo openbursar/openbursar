@@ -1,28 +1,67 @@
 import type { Child } from "hono/jsx";
 // Server-rendered UI primitives (ui-design §6).
 import { categoryColor, categoryLabel } from "@/lib/categories";
-import { money, relativeTime, type Tone } from "@/lib/format";
+import { money, type Tone } from "@/lib/format";
 import { IconBars, IconChevron, IconDown, IconGear, IconHome, IconList, IconMore, IconTrend, IconUp, IconWarn } from "./icons";
 
-const NAV = [
+type NavItem = { href: string; label: string; Icon?: (p: { size?: number; className?: string }) => Child };
+
+/** Desktop row (D4): four destinations, a separator, then Import and Settings. */
+const NAV_MAIN: NavItem[] = [
   { href: "/", label: "Overview", Icon: IconHome },
   { href: "/transactions", label: "Transactions", Icon: IconList },
   { href: "/spending", label: "Spending", Icon: IconBars },
   { href: "/investments", label: "Investments", Icon: IconTrend },
-  { href: "/settings", label: "Settings", Icon: IconGear },
 ];
+const NAV_IMPORT: NavItem = { href: "/settings/import", label: "Import" };
+const NAV_SETTINGS: NavItem = { href: "/settings", label: "Settings", Icon: IconGear };
+/** Phone tab bar: Settings is the fifth tab until a "More" sheet exists. */
+const NAV_TABS: NavItem[] = [...NAV_MAIN, NAV_SETTINGS];
 
-export function NavLinks({ variant, path }: { variant: "side" | "tab"; path: string }) {
+/** `/` is exact; `/settings/import` belongs to Import, not Settings; everything else is a prefix match. */
+export function navActive(href: string, path: string): boolean {
+  if (href === "/") return path === "/";
+  if (href === "/settings") return (path === href || path.startsWith(`${href}/`)) && !navActive("/settings/import", path);
+  return path === href || path.startsWith(`${href}/`);
+}
+
+/** Optional review count (D3: not passed yet). Screen readers hear "7 to review". */
+function NavCount({ count }: { count?: number }) {
+  if (!count) return null;
+  return <sup>{count}<span className="sr-only"> to review</span></sup>;
+}
+
+export function NavLinks({ variant, path, counts }: { variant: "row" | "tab"; path: string; counts?: Record<string, number> }) {
+  if (variant === "tab") {
+    return (
+      <>
+        {NAV_TABS.map(({ href, label, Icon }) => {
+          if (!Icon) return null;
+          // Import is not a tab, so Settings stays current for everything under /settings.
+          const active = href === "/settings" ? path === href || path.startsWith(`${href}/`) : navActive(href, path);
+          return (
+            <a key={href} href={href} className={`tab${active ? " is-on" : ""}`} aria-current={active ? "page" : undefined}>
+              <Icon /><span>{label}</span><NavCount count={counts?.[href]} />
+            </a>
+          );
+        })}
+      </>
+    );
+  }
+  const link = ({ href, label }: NavItem) => {
+    const active = navActive(href, path);
+    return (
+      <a key={href} href={href} className={active ? "is-on" : undefined} aria-current={active ? "page" : undefined}>
+        {label}<NavCount count={counts?.[href]} />
+      </a>
+    );
+  };
   return (
     <>
-      {NAV.map(({ href, label, Icon }) => {
-        const active = href === "/" ? path === "/" : path.startsWith(href);
-        return (
-          <a key={href} href={href} className={`${variant === "side" ? "nav-item" : "tab-item"} ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
-            <Icon /><span>{label}</span>
-          </a>
-        );
-      })}
+      {NAV_MAIN.map(link)}
+      <i className="nav-sep" aria-hidden="true" />
+      {link(NAV_IMPORT)}
+      {link(NAV_SETTINGS)}
     </>
   );
 }
@@ -151,15 +190,100 @@ export function StatTile({ label, value, delta, series }: { label: string; value
 
 export type ConnStatus = { status: string; last_synced_at: Date | string | null; syncing?: boolean };
 
-/** Worst-state sync indicator (shape + text, never colour alone). */
-export function SyncStatus({ conns }: { conns: ConnStatus[] }) {
-  if (!conns.length) return <span className="sync"><span className="status-dot stale" />No connections</span>;
-  const bad = conns.filter((c) => c.status === "needs_reauth" || c.status === "error").length;
-  if (conns.some((c) => c.syncing)) return <span className="sync"><span className="spinner" />Syncing…</span>;
-  if (bad) return <a href="/settings" className="sync"><span className="status-dot warn" />{bad === 1 ? "1 connection needs attention" : `${bad} connections need attention`}</a>;
-  const oldest = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0)).reduce((a, b) => Math.min(a, b));
-  const ageH = (Date.now() - oldest) / 3_600_000;
-  if (ageH > 24) return <span className="sync"><span className="status-dot stale" />Last synced {relativeTime(new Date(oldest))}</span>;
-  const newest = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0)).reduce((a, b) => Math.max(a, b));
-  return <span className="sync"><span className="status-dot ok" />Synced {relativeTime(new Date(newest))}</span>;
+export type SyncLine = {
+  kind: "none" | "busy" | "warn" | "stale" | "ok";
+  text: string;
+  time?: { label: string; datetime: string; title: string };
+};
+
+const DAY_MS = 86_400_000;
+
+function localYmd(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+function partsMap(fmt: Intl.DateTimeFormat, d: Date): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of fmt.formatToParts(d)) out[p.type] = p.value;
+  return out;
+}
+
+function formatClock(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone, hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(d).replace(/\s+/g, " ");
+}
+
+function formatDayMonth(d: Date, timeZone: string): string {
+  const p = partsMap(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "short" }), d);
+  return `${p.day} ${p.month}`;
+}
+
+function formatSyncTitle(d: Date, timeZone: string): string {
+  const p = partsMap(new Intl.DateTimeFormat("en-US", {
+    timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short",
+  }), d);
+  return `${p.weekday} ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod} ${p.timeZoneName}`;
+}
+
+/** Pure D16 formatter for the masthead sync line (clock time in the household timezone, oldest connection). */
+export function formatSyncLine(conns: ConnStatus[], timezone = "UTC", now = Date.now()): SyncLine {
+  if (!conns.length) return { kind: "none", text: "Not connected" };
+  if (!timezone) timezone = "UTC";
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { timezone = "UTC"; }
+
+  const reauth = conns.filter((c) => c.status === "needs_reauth").length;
+  const failing = conns.filter((c) => c.status === "error").length;
+  const bad = reauth + failing;
+  const plural = (n: number) => (n === 1 ? "1 connection" : `${n} connections`);
+
+  if (conns.some((c) => c.syncing)) return { kind: "busy", text: "Syncing" };
+  if (bad) {
+    const warn = reauth && failing
+      ? `${bad} connections need attention`
+      : reauth
+        ? `${plural(reauth)} ${reauth === 1 ? "needs" : "need"} sign-in`
+        : `${plural(failing)} failing to sync`;
+    return { kind: "warn", text: warn };
+  }
+
+  const times = conns.map((c) => {
+    const t = c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0;
+    return Number.isFinite(t) ? t : 0;
+  });
+  let oldest = Math.min(...times);
+  if (oldest === 0) return { kind: "stale", text: "Never synced" };
+  if (oldest > now) oldest = now; // clock skew: a future sync reads as just now
+
+  const d = new Date(oldest);
+  const datetime = d.toISOString();
+  const title = formatSyncTitle(d, timezone);
+  if (now - oldest > DAY_MS) {
+    return { kind: "stale", text: "Last sync", time: { label: formatDayMonth(d, timezone), datetime, title } };
+  }
+
+  const today = localYmd(new Date(now), timezone);
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+  const syncDay = localYmd(d, timezone);
+  if (syncDay === today) {
+    return { kind: "ok", text: "Synced", time: { label: formatClock(d, timezone), datetime, title } };
+  }
+  if (syncDay === yesterday) {
+    return { kind: "ok", text: "Synced yesterday", time: { label: formatClock(d, timezone), datetime, title } };
+  }
+  return { kind: "stale", text: "Last sync", time: { label: formatDayMonth(d, timezone), datetime, title } };
+}
+
+/** Masthead status line (D11/D16): a 6px square plus small-caps text (written in normal case, uppercased by CSS). */
+export function SyncStatus({ conns, sandbox, timezone = "UTC", now }: { conns: ConnStatus[]; sandbox?: boolean; timezone?: string; now?: number }) {
+  const env = sandbox ? <span className="ms-env">Sandbox</span> : null;
+  const s = formatSyncLine(conns, timezone, now);
+  const body = s.time
+    ? <>{s.text} <time datetime={s.time.datetime} title={s.time.title}>{s.time.label}</time></>
+    : s.text;
+  const line = s.kind === "warn"
+    ? <a href="/settings" className="ms ms-warn">{body}</a>
+    : <span className={`ms ms-${s.kind}`}>{body}</span>;
+  return <span className="mast-st">{env}{line}</span>;
 }
