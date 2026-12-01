@@ -57,7 +57,7 @@ before(async () => {
   bad("ab_c", `export default { id: "ab_c", version: "1", apiVersion: 1, tools: [${t("d")}] };`);
   bad("dupid", `export default { id: "coffee", version: "1", apiVersion: 1, tools: [${t("habit")}] };`);
   bad("empty", `export default {};`);
-  generatePlugins({ pluginsDir: dir });
+  await generatePlugins({ pluginsDir: dir });
   const { pluginModules } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] };
   registerPlugins(pluginModules, { timeoutMs: 300 });
 });
