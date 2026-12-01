@@ -57,7 +57,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       key: "source", title: "Choose a data source", required: true, done: data.configured.length > 0 || hasConn,
       aside: sourceNames.length ? sourceNames.join(" + ") : undefined,
       detail: <>
-        <p><b>Plaid</b> connects almost every US bank, card and brokerage, with 24 months of history and categories. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a> and copy your keys from <b>Developers → Keys</b>. Sandbox works right away; real accounts need Production access (the free Trial plan covers 10 connections).</p>
+        <p><b>Plaid</b> connects almost every US bank, card and brokerage, with 24 months of history and categories. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a> and copy your keys from <b>Developers → Keys</b>. Sandbox works right away. For real accounts, apply for Plaid&rsquo;s free <a className="card-link" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noreferrer">Trial plan</a> (US and Canada, up to 10 bank connections); approval is usually quick.</p>
         <p className="help">For banks that sign in on their own site (Chase, Bank of America, &hellip;), add this under <b>Developers → API → Allowed redirect URIs</b> in Plaid:</p>
         <CopyField value={`${site}/plaid/oauth-return`} />
         <div className="mt-2"><PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} /></div>
@@ -94,7 +94,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       key: "ai", title: "Connect your AI assistant", required: false, done: !!data.mcp,
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
-        <p>Add this address to your AI assistant as a custom connector. Claude, ChatGPT, VS Code, Gemini CLI and other MCP clients all work. You&rsquo;ll be asked to approve it with your passkey.</p>
+        <p>Add this address to your AI assistant as a custom connector. Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT and other MCP clients all work. You'll be asked to approve it with your passkey.</p>
         <CopyField value={`${site}/api/mcp`} />
         <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a>{" · "}<a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/connect-your-assistant.md" rel="noreferrer" target="_blank">Steps for each assistant</a></p>
       </>,
