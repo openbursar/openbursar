@@ -14,6 +14,8 @@ export function Layout({ title, theme, children }: { title?: string; theme?: str
         <title>{title ? `${title} · OpenBursar` : "OpenBursar"}</title>
         <meta name="description" content="Your private finance dashboard and MCP server." />
         <meta name="robots" content="noindex, nofollow" />
+        <link rel="preload" href="/fonts/fraunces-roman-5.3.0.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+        <link rel="preload" href="/fonts/source-sans-3-5.3.1.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
         <link rel="stylesheet" href="/assets/app.css" />
         <script type="module" src="/assets/app.js"></script>
       </head>
