@@ -37,7 +37,8 @@ export function NavLinks({ variant, path, counts }: { variant: "row" | "tab"; pa
       <>
         {NAV_TABS.map(({ href, label, Icon }) => {
           if (!Icon) return null;
-          const active = navActive(href, path);
+          // Import is not a tab, so Settings stays current for everything under /settings.
+          const active = href === "/settings" ? path === href || path.startsWith(`${href}/`) : navActive(href, path);
           return (
             <a key={href} href={href} className={`tab${active ? " is-on" : ""}`} aria-current={active ? "page" : undefined}>
               <Icon /><span>{label}</span><NavCount count={counts?.[href]} />
