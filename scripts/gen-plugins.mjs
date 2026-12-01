@@ -439,7 +439,45 @@ async function resolveGithubEntry(entry, vendorDir, fetchFn, limits) {
   }
 
   const url = `https://codeload.github.com/${entry.owner}/${entry.repo}/tar.gz/${entry.sha}`;
-  const signal = AbortSignal.timeout(limits.fetchTimeoutMs);
+  // A ref'd timer, not AbortSignal.timeout(): that one is unref'd, so a fetch that only settles on abort
+  // could let node exit with the build still pending. Cleared once the download finishes or fails.
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")),
+    limits.fetchTimeoutMs,
+  );
+  let tarGzBytes;
+  try {
+    tarGzBytes = await downloadTarball(entry, url, fetchFn, signal, limits);
+  } finally {
+    clearTimeout(timer);
+  }
+  const actualSha256 = createHash("sha256").update(tarGzBytes).digest("hex");
+  if (entry.sha256 && actualSha256 !== entry.sha256) {
+    throw new Error(`Plugin "${entry.id}" (${entry.source}): sha256 mismatch for ${url} (expected ${entry.sha256}, got ${actualSha256}).`);
+  }
+
+  mkdirSync(vendorDir, { recursive: true });
+  const tmpDir = mkdtempSync(path.join(vendorDir, `.tmp-${entry.id}-`));
+  try {
+    extractTarGz(tarGzBytes, tmpDir, entry, limits);
+    const entryFile = findEntryFile(tmpDir);
+    if (!entryFile) {
+      throw new Error(`Plugin "${entry.id}" (${entry.source}): tarball has no index.ts or index.js at its root.`);
+    }
+    writeFileSync(path.join(tmpDir, ".ob-sha256"), `${actualSha256}\n`);
+    if (existsSync(targetDir)) rmSync(targetDir, { recursive: true, force: true });
+    renameSync(tmpDir, targetDir);
+  } catch (e) {
+    rmSync(tmpDir, { recursive: true, force: true });
+    throw e;
+  }
+
+  return { ...entry, file: findEntryFile(targetDir) };
+}
+
+async function downloadTarball(entry, url, fetchFn, signal, limits) {
   let res;
   try {
     res = await fetchFn(url, { redirect: "error", signal });
@@ -467,29 +505,7 @@ async function resolveGithubEntry(entry, vendorDir, fetchFn, limits) {
     throw new Error(`Plugin "${entry.id}" (${entry.source}): failed to fetch ${url} (HTTP ${res.status}).`);
   }
 
-  const tarGzBytes = await readResponseBytes(res, limits.maxDownloadBytes, signal, entry, url);
-  const actualSha256 = createHash("sha256").update(tarGzBytes).digest("hex");
-  if (entry.sha256 && actualSha256 !== entry.sha256) {
-    throw new Error(`Plugin "${entry.id}" (${entry.source}): sha256 mismatch for ${url} (expected ${entry.sha256}, got ${actualSha256}).`);
-  }
-
-  mkdirSync(vendorDir, { recursive: true });
-  const tmpDir = mkdtempSync(path.join(vendorDir, `.tmp-${entry.id}-`));
-  try {
-    extractTarGz(tarGzBytes, tmpDir, entry, limits);
-    const entryFile = findEntryFile(tmpDir);
-    if (!entryFile) {
-      throw new Error(`Plugin "${entry.id}" (${entry.source}): tarball has no index.ts or index.js at its root.`);
-    }
-    writeFileSync(path.join(tmpDir, ".ob-sha256"), `${actualSha256}\n`);
-    if (existsSync(targetDir)) rmSync(targetDir, { recursive: true, force: true });
-    renameSync(tmpDir, targetDir);
-  } catch (e) {
-    rmSync(tmpDir, { recursive: true, force: true });
-    throw e;
-  }
-
-  return { ...entry, file: findEntryFile(targetDir) };
+  return readResponseBytes(res, limits.maxDownloadBytes, signal, entry, url);
 }
 
 function formatImportPath(outFile, entryFile) {
