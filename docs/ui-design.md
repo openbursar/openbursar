@@ -37,102 +37,87 @@ lib/charts/*.ts            scale, ticks, path helpers (section 7)
 
 ## 2. Design tokens
 
-Paste as `app/styles/tokens.css`. Dark mode follows the OS and can be forced either way with `data-theme` on `<html>`.
+**Regalia v1.0** colours, approved by Don on 2026-11-30 and swapped in by Phase 0 ([PR #3](https://github.com/openbursar/openbursar/pull/3)). The source of truth is the top of `src/client/globals.css`; the block below mirrors it. If they ever differ, the CSS wins: update this section.
 
-**Theme switching without a flash or an inline script:** store the choice in a `theme` cookie (`light` | `dark`, absent = system). The root layout (a server component) reads the cookie and renders `<html data-theme="…">` or no attribute. The Settings control is a three-way segmented control: System / Light / Dark.
+Dark mode follows the OS and can be forced either way with `data-theme` on `<html>`.
+
+**Theme switching without a flash or an inline script:** the choice is stored in a `theme` cookie (`light` | `dark`, absent = system). `src/web/layout.tsx` reads the cookie and renders `<html data-theme="…">` or no attribute. The Settings control is a three-way segmented control: System / Light / Dark.
+
+What the tokens are for:
+
+- **Neutrals** (`--bg`, `--surface`, `--surface-2`, `--surface-3`, `--border`, `--border-strong`, `--text`, `--text-2`, `--text-3`) are purple-tinted, not grey.
+- **Accent** (`--accent`, `--accent-hover`, `--accent-solid`, `--accent-soft`, `--on-accent`) is the Regalia purple: links, focus ring, selection, primary buttons.
+- **Semantic pairs** (`--positive`, `--negative`, `--warning`, each with a `-soft` background) colour text and icons only.
+- **New in Regalia:**
+  - `--gold`, `--gold-text`, `--gold-soft`, `--on-gold`: the accent for something the owner should act on, such as unreviewed transactions. Never a status colour. `--gold-text` is the variant that is readable as text; `--gold` alone is too light for text on the light page.
+  - `--info`, `--info-soft`: teal, for neutral information.
+  - `--warning-mark`: the warning colour for non-text marks, such as the left rule of a notice in the Statement style. Text and icons keep `--warning`.
+- **Charts** (`--chart-1` … `--chart-8`, `--chart-other`, `--chart-grid`, `--chart-axis`): see the chart palette below.
 
 ```css
 :root, [data-theme="light"] {
   color-scheme: light;
-
-  /* neutrals */
-  --bg:            #f5f6f7;  /* page plane, sidebar */
-  --surface:       #ffffff;  /* cards, inputs, popovers */
-  --surface-2:     #eff1f3;  /* hover wash, segmented track, monogram tile */
-  --surface-3:     #e4e7ea;  /* pressed, active nav item */
-  --border:        #e2e5e9;  /* hairlines, card outline, row dividers */
-  --border-strong: #8d949e;  /* control outlines (3.1:1 on surface) */
-  --text:          #15181c;  /* 17.8:1 on surface */
-  --text-2:        #565d68;  /* secondary, 6.6:1 */
-  --text-3:        #666d78;  /* tertiary/placeholder, 5.2:1 — still AA */
-
-  /* accent (interaction + primary data line) */
-  --accent:        #1f5fd0;  /* links, focus ring, selected — 5.8:1 */
-  --accent-hover:  #184fb3;
-  --accent-solid:  #1f5fd0;  /* primary button fill */
-  --accent-soft:   #e8f0fd;  /* selected row, info wash */
-  --on-accent:     #ffffff;
-
-  /* semantic: text colour + soft background pair */
-  --positive:      #0b6e2a;  --positive-soft: #e5f4ea;   /* 6.4:1 */
-  --negative:      #c12a2f;  --negative-soft: #fceaea;   /* 5.8:1 */
-  --warning:       #8a5300;  --warning-soft:  #fdf3dc;   /* 6.3:1 */
-
-  /* charts */
-  --chart-1: #257de0;  /* blue    */
-  --chart-2: #f47230;  /* orange  */
-  --chart-3: #00b894;  /* aqua    */
-  --chart-4: #f2a600;  /* yellow  */
-  --chart-5: #ee7fac;  /* magenta */
-  --chart-6: #008a17;  /* green   */
-  --chart-7: #6a4ce2;  /* violet  */
-  --chart-8: #ec4647;  /* red     */
-  --chart-other: #9aa1ab;  /* "Other", comparison/typical series, sparklines */
-  --chart-grid:  #e9ebee;
-  --chart-axis:  #c5c9cf;
-
-  --shadow-overlay: 0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.12);
+  --bg:#f7f4fb; --surface:#ffffff; --surface-2:#f3eef9; --surface-3:#eae2f3;
+  --border:#e1dbea; --border-strong:#8c809a;
+  --text:#20142d; --text-2:#5b4f69; --text-3:#6f637c;
+  --accent:#8035bb; --accent-hover:#662298; --accent-solid:#662298; --accent-soft:#f2e8fd; --on-accent:#ffffff;
+  --positive:#016d3c; --positive-soft:#d8f8e2;
+  --negative:#b71824; --negative-soft:#fee9e8;
+  --warning:#925003; --warning-soft:#feecce;
+  --gold:#daa932; --gold-text:#775300; --gold-soft:#fbeec9; --on-gold:#20142d;
+  --info:#007176; --info-soft:#d8f5f6; --warning-mark:#e78c08;
+  --chart-1:#8a45c6; --chart-2:#f47230; --chart-3:#00b894; --chart-4:#f2a600;
+  --chart-5:#ee7fac; --chart-6:#008a17; --chart-7:#257de0; --chart-8:#ec4647;
+  --chart-other:#a79db3; --chart-grid:#ece6f3; --chart-axis:#cfc6da;
+  --shadow-overlay:0 2px 4px rgba(45,16,69,.08), 0 12px 32px rgba(45,16,69,.18);
 }
-
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { /* same block as [data-theme="dark"] below */ }
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg:#120a1a; --surface:#1d1228; --surface-2:#281a35; --surface-3:#352545;
+    --border:#372946; --border-strong:#735e89;
+    --text:#f1ecf7; --text-2:#baaec9; --text-3:#9c8fac;
+    --accent:#b987eb; --accent-hover:#d1b0f4; --accent-solid:#9a56d4; --accent-soft:#3a1c54; --on-accent:#ffffff;
+    --positive:#61da92; --positive-soft:#0f2e1b;
+    --negative:#fb817f; --negative-soft:#451819;
+    --warning:#fab45f; --warning-soft:#3b260c;
+    --gold:#e7bf57; --gold-text:#ebc669; --gold-soft:#392c0c; --on-gold:#1c0f2b;
+    --info:#6bcac9; --info-soft:#042f32; --warning-mark:#f8a13f;
+    --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
+    --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
+    --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c;
+    --shadow-overlay:0 0 0 1px rgba(241,236,247,.08), 0 12px 32px rgba(0,0,0,.55);
+  }
 }
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg:#0d0f12; --surface:#15181c; --surface-2:#1c2026; --surface-3:#252a31;
-  --border:#262b32; --border-strong:#6b7480;
-  --text:#eceef1;   /* 15.3:1 */
-  --text-2:#a3aab5; /* 7.6:1  */
-  --text-3:#858d98; /* 5.3:1  */
-  --accent:#6aa5ff; --accent-hover:#8ab8ff; --accent-solid:#2f6ad8; --accent-soft:#162844; --on-accent:#ffffff;
-  --positive:#56c271; --positive-soft:#12281a;   /* 7.9:1 */
-  --negative:#f37a7c; --negative-soft:#331517;   /* 6.7:1 */
-  --warning:#f0b54a;  --warning-soft:#2e2410;    /* 9.7:1 */
-  --chart-1:#338ced; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
-  --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#9887ef; --chart-8:#eb6263;
-  --chart-other:#6b7480; --chart-grid:#23272e; --chart-axis:#3a414b;
-  --shadow-overlay: 0 0 0 1px rgba(255,255,255,.06), 0 8px 24px rgba(0,0,0,.5);
+  --bg:#120a1a; --surface:#1d1228; --surface-2:#281a35; --surface-3:#352545;
+  --border:#372946; --border-strong:#735e89;
+  --text:#f1ecf7; --text-2:#baaec9; --text-3:#9c8fac;
+  --accent:#b987eb; --accent-hover:#d1b0f4; --accent-solid:#9a56d4; --accent-soft:#3a1c54; --on-accent:#ffffff;
+  --positive:#61da92; --positive-soft:#0f2e1b;
+  --negative:#fb817f; --negative-soft:#451819;
+  --warning:#fab45f; --warning-soft:#3b260c;
+  --gold:#e7bf57; --gold-text:#ebc669; --gold-soft:#392c0c; --on-gold:#1c0f2b;
+  --info:#6bcac9; --info-soft:#042f32; --warning-mark:#f8a13f;
+  --chart-1:#a871e6; --chart-2:#e76624; --chart-3:#00a888; --chart-4:#d28e05;
+  --chart-5:#e24d8b; --chart-6:#0aac23; --chart-7:#338ced; --chart-8:#eb6263;
+  --chart-other:#6f6280; --chart-grid:#2a1c38; --chart-axis:#4a3a5c;
+  --shadow-overlay:0 0 0 1px rgba(241,236,247,.08), 0 12px 32px rgba(0,0,0,.55);
 }
-
 :root {
-  /* type */
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-
-  /* spacing: 4px base */
-  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:20px; --s-6:24px; --s-8:32px; --s-10:40px; --s-12:48px; --s-16:64px;
-
-  /* radii */
-  --r-sm:4px;   /* badges, segmented thumb, bar ends */
-  --r-md:6px;   /* buttons, inputs, nav items, tooltip */
-  --r-lg:10px;  /* cards, banners, dialogs */
-  --r-full:999px;
-
-  /* motion */
-  --dur-fast:120ms;  /* hover, press */
-  --dur-base:180ms;  /* popover, toast, drawer */
-  --ease: cubic-bezier(.2,0,0,1);
-
-  /* layout */
-  --sidebar-w:224px; --content-max:1200px; --control-h:32px; --row-h:40px;
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-full:999px;
+  --dur-fast:120ms; --dur-base:180ms; --ease:cubic-bezier(.2,0,0,1);
 }
 ```
 
-(Write the dark block out twice in the real file — once inside the media query, once under `[data-theme="dark"]` — as the mockup does. CSS has no way to share it without a preprocessor.)
+The dark block is written out twice, once inside the media query and once under `[data-theme="dark"]`, because CSS has no way to share it without a preprocessor.
 
 ### Type scale
 
-Font: **Inter** (variable), loaded with `next/font/google` — it is downloaded at build time and served from the deployment itself, so there is no request to Google at runtime (matters for the "no telemetry" promise). If you would rather have zero font payload, delete `Inter` from the stack; everything is sized to work with system fonts and the mockup renders that way.
+Font: the system UI stack (`--font-sans`), with no web font downloaded. The approved type pairing (Fraunces for page titles, Source Sans 3 for everything else) arrives with the Statement style, after Phase 0; this section will be updated then.
 
 | Token / class | Size / line | Weight | Use |
 |---|---|---|---|
@@ -152,23 +137,23 @@ Rules: sentence case everywhere, no all-caps labels. Two weights do nearly all t
 
 ### Chart palette
 
-Eight hues in a **fixed order**, plus a neutral for "Other". The order is the colourblind-safety mechanism: neighbours in a stack or legend are the pairs that were checked. Validated against these exact surfaces: worst adjacent pair under simulated protanopia/deuteranopia ΔE 11.8 (light) / 10.1 (dark) against a target of 8; worst adjacent pair in normal vision ΔE 20.5 / 21.1 against a floor of 15.
+Eight hues in a **fixed order**, plus a neutral for "Other". The order is the colourblind-safety mechanism: neighbours in a stack or legend are the pairs that were checked. Regalia's order (violet, orange, aqua, yellow, magenta, green, blue, red) was validated by the Design Lead with the dataviz palette validator in both themes, checking adjacent pairs.
 
 - Never generate a ninth hue. Extra series fold into **Other** (`--chart-other`).
 - In light mode orange, aqua, yellow and magenta are below 3:1 against white. That is acceptable only because every chart also ships a legend, 2px gaps between segments, and a table view. Never colour *text* with a chart colour.
 - Chart green/red (slots 6, 8) mean identity, not good/bad. Semantic `--positive`/`--negative` are different values and are only used on text and icons.
 
-**Colour follows the entity, not the rank.** Fixed assignments, so "Food & drink" is the same blue on every page and after every filter:
+**Colour follows the entity, not the rank.** Fixed assignments, so "Food & drink" is the same violet on every page and after every filter:
 
 | Slot | Spending category (Plaid primary) | Asset class |
 |---|---|---|
-| 1 blue | Food & drink (`FOOD_AND_DRINK`) | Stocks |
+| 1 violet | Food & drink (`FOOD_AND_DRINK`) | Stocks |
 | 2 orange | Shopping (`GENERAL_MERCHANDISE`) | ETFs |
 | 3 aqua | Rent & utilities (`RENT_AND_UTILITIES`) | Mutual funds |
 | 4 yellow | Transportation (`TRANSPORTATION`) | Bonds / fixed income |
 | 5 magenta | Entertainment (`ENTERTAINMENT`) | Cash |
 | 6 green | Travel (`TRAVEL`) | Crypto |
-| 7 violet | Medical (`MEDICAL`) | — |
+| 7 blue | Medical (`MEDICAL`) | — |
 | 8 red | Loan payments (`LOAN_PAYMENTS`) | — |
 | other | Personal care, services, home improvement, government, bank fees | Everything else |
 
