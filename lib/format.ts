@@ -14,6 +14,34 @@ function withCode(abs: string, currency: string, base: string) {
   return `${abs.replace(/[^\d.,]/g, "")} ${currency}`;
 }
 
+export type MoneyParts = { sign: string; whole: string; cents: string; code: string };
+
+/** Split a formatted amount into sign, whole (with symbol for base currency), cents (with decimal), and ISO code (for non-base). */
+export function moneyParts(
+  n: number | null | undefined,
+  opts: { currency?: string | null; base?: string; sign?: "auto" | "always" } = {},
+): MoneyParts {
+  if (n == null || Number.isNaN(n)) return { sign: "", whole: "—", cents: "", code: "" };
+  const currency = opts.currency ?? opts.base ?? "USD";
+  const base = opts.base ?? currency;
+  const nf = new Intl.NumberFormat(LOCALE, { style: "currency", currency, currencyDisplay: "narrowSymbol" });
+  const digits = nf.resolvedOptions().maximumFractionDigits ?? 2;
+  const eps = 0.5 * 10 ** -digits;
+  const sign = n < 0 && Math.abs(n) >= eps ? MINUS : opts.sign === "always" && n >= eps ? "+" : "";
+  let whole = "";
+  let cents = "";
+  for (const p of nf.formatToParts(Math.abs(n))) {
+    if (p.type === "currency") {
+      if (currency === base) whole += p.value;
+    } else if (p.type === "decimal" || p.type === "fraction") {
+      cents += p.value;
+    } else if (currency === base || p.type !== "literal") {
+      whole += p.value;
+    }
+  }
+  return { sign, whole, cents, code: currency === base ? "" : currency };
+}
+
 /** Full precision: −$1,912.85, +$3,120.00 (sign: "auto" shows − only; "always" shows + too). */
 export function money(n: number | null | undefined, opts: { currency?: string | null; base?: string; sign?: "auto" | "always" } = {}) {
   if (n == null || Number.isNaN(n)) return "—";

@@ -80,10 +80,9 @@ export async function OverviewPage(c: C) {
       ) : null}
 
       <div className="grid">
-        <section className="card span-8">
-          <div className="card-head">
+        <Card label="Net worth" className="is-strong">
+          <div className="hero-row">
             <div>
-              <h2 className="card-label">Net worth</h2>
               <div className="hero" title={String(nw.net_worth)}>{moneyWhole(nw.net_worth, { currency: cur })}</div>
               {nw.change_30d != null ? (
                 <Delta text={`${moneyWhole(nw.change_30d, { currency: cur, sign: "always" })} (${percent(nwPct, { sign: true })})`} tone={toneOf(nw.change_30d)} period="past 30 days" />
@@ -97,15 +96,14 @@ export async function OverviewPage(c: C) {
           </div>
           {pts.length >= 2 ? <LineChart series={pts} label="Net worth" currency={cur} xDays={days <= 31} />
             : <div className="chart-empty">Net-worth history starts today. This chart fills in as daily snapshots are recorded.</div>}
-          <dl className="split">
-            <div><dt>Assets</dt><dd className="num">{money(nw.assets, { currency: cur })}</dd></div>
-            <div><dt>Liabilities</dt><dd className="num">{money(-(nw.liabilities ?? 0), { currency: cur })}</dd></div>
+          <dl className="figs">
+            <div><dt className="lab">Assets</dt><dd className="num">{money(nw.assets, { currency: cur })}</dd></div>
+            <div><dt className="lab">Liabilities</dt><dd className="num">{money(-(nw.liabilities ?? 0), { currency: cur })}</dd></div>
           </dl>
           {totals.excluded_other_currency ? <p className="help mt-2">Excludes {totals.excluded_other_currency.join(", ")}.</p> : null}
-        </section>
+        </Card>
 
-        <section className="card span-4">
-          <h2 className="card-label">Spending this month</h2>
+        <Card label="Spending this month">
           <div className="figure">{moneyWhole(ov.spending.month_to_date, { currency: cur })}</div>
           {paceDelta != null ? (
             <Delta text={Math.abs(paceDelta) < 1 ? "On pace" : `${moneyWhole(Math.abs(paceDelta), { currency: cur })} ${paceDelta < 0 ? "less" : "more"} than typical`}
@@ -118,7 +116,7 @@ export async function OverviewPage(c: C) {
               compare={pace.hasTypical ? { name: "Typical", points: pace.typical.slice(0, daysInMonth(today)).map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value })) } : undefined} />
           ) : null}
           <CardLink href="/spending">View spending</CardLink>
-        </section>
+        </Card>
 
         <div className="tiles span-12">
           {tile("Cash", "depository")}
