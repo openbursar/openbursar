@@ -293,11 +293,10 @@ code, .mono { font-family:var(--font-mono); font-size:12px; }
 .btn-primary { background:var(--accent-solid); border-color:var(--accent-solid); color:var(--on-accent); }
 .btn-primary:hover:not(:disabled), .btn-primary:active:not(:disabled) { background:var(--accent-solid-hover); border-color:var(--accent-solid-hover); }
 /* quiet: 1px underline, offset 4px; hover --accent, active --accent-hover */
-.btn-ghost { padding:0 2px; color:var(--text); background:linear-gradient(currentColor, currentColor) 2px calc(50% + 10px) / calc(100% - 4px) 1px no-repeat; }
+.btn-ghost { padding:0 2px; color:var(--text); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:4px; }
 .btn-ghost:hover { color:var(--accent); }
 .btn-ghost:active:not(:disabled) { color:var(--accent-hover); }
-.btn-ghost.btn-sm { background-position:2px calc(50% + 10px); }
-.btn-ghost.btn-icon { background-image:none; padding:0; }
+.btn-ghost.btn-icon { text-decoration:none; padding:0; }
 .btn-danger { background:transparent; border-color:var(--negative); color:var(--negative); }
 .btn-danger:hover:not(:disabled), .btn-danger:active:not(:disabled) { background:var(--negative); color:var(--bg); }
 .btn-danger-solid { background:var(--negative); border-color:var(--negative); color:var(--on-negative); }
@@ -311,6 +310,10 @@ code, .mono { font-family:var(--font-mono); font-size:12px; }
 .card-link, .btn-link, .help a, .auth-foot a { background:linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat, linear-gradient(var(--hair-2), var(--hair-2)) 0 100% / 100% 1px no-repeat; padding-bottom:3px; }
 .card-link:hover, .btn-link:hover, .help a:hover, .auth-foot a:hover { background-size:100% 1px, 100% 1px; color:var(--accent-hover); }
 .help a, .auth-foot a { color:var(--accent); font-weight:600; }
+/* links inside running text: sentence case, inherited size, accent colour plus a real underline */
+:is(p, li, .help) :is(.card-link, .btn-link) { display:inline; font:inherit; letter-spacing:0; text-transform:none; font-weight:600; padding:0; background:none; text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; }
+:is(p, li, .help) :is(.card-link, .btn-link):hover { color:var(--accent-hover); }
+:is(p, li, .help) .card-link .icon { display:none; }
 @media (prefers-reduced-motion: no-preference) {
   .card-link, .btn-link, .help a, .auth-foot a { transition:background-size 120ms ease, color 120ms ease; }
   .btn { transition:background-color 120ms ease, color 120ms ease, border-color 120ms ease, transform 60ms ease; }
