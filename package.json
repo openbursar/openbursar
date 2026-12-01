@@ -41,7 +41,7 @@
   "cloudflare": {
     "bindings": {
       "OWNER_PASSPHRASE": {
-        "description": "One long random phrase (20+ characters). You type it once to claim this instance, and it also derives the key that encrypts your bank credentials. Save it in your password manager: if you lose it you must reconnect your banks."
+        "description": "One long random phrase: at least 12 characters, ideally 20 or more. You type it once to claim this instance, and it also derives the key that encrypts your bank credentials. Save it in your password manager: if you lose it you must reconnect your banks."
       }
     }
   }

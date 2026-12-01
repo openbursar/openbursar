@@ -13,6 +13,8 @@ import { decrypt, deriveKey, encrypt } from "./crypto";
 import { baseUrl, DEFAULT_ORIGIN } from "./settings";
 import { applyRulesSql, compiledRules } from "./rules";
 import { getProvider, providerCtx, ProviderError, type Connected, type SyncBatch, type SyncReason } from "./providers";
+import { runInBackground } from "./background";
+import { refreshBenchmark } from "./benchmark";
 
 type Conn = { id: string; provider: string; external_id: string; secret_enc: string | null; cursor: string | null; institution_name: string | null };
 
@@ -381,6 +383,13 @@ export const cronToken = () => deriveKey("cron").toString("hex");
  * (kind 'cron'); inline runs write one row for the batch.
  */
 export async function runScheduledSync(env: Env, ctx: ExecutionContext, opts: { inline?: boolean } = {}) {
+  const result = await dispatchScheduledSync(env, ctx, opts);
+  // Benchmark refresh: after the sync work is dispatched, in its own waitUntil, never throws, never part of the result.
+  runInBackground(ctx, async () => { await refreshBenchmark(); });
+  return result;
+}
+
+async function dispatchScheduledSync(env: Env, ctx: ExecutionContext, opts: { inline?: boolean }) {
   bindEnv(env);
   const conns = await all<{ id: string }>(sql`select id from fin_connections where status <> 'disconnected' order by created_at`);
   if (!conns.length) return { dispatched: 0, inline: 0 };
