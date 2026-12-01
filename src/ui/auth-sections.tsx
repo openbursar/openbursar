@@ -21,7 +21,7 @@ export async function AiAccessSection({ origin }: { origin: string }) {
     <section className="card" id="ai">
       <div className="card-head"><h2 className="card-title">AI access (MCP)</h2>{last ? <span className="muted">last used {relativeTime(last.at)}</span> : null}</div>
       <div className="field"><span className="label">Server URL</span><CopyField value={url} /></div>
-      <p className="help">In claude.ai: Settings → Connectors → Add custom connector. In Claude Code: <code>claude mcp add --transport http bursar {url}</code>. You&rsquo;ll be asked to approve with your passkey.</p>
+      <p className="help">Add this URL to your AI assistant as a custom connector: Claude, ChatGPT, VS Code, Gemini CLI or any MCP client. From a terminal: <code>claude mcp add --transport http openbursar {url}</code> or <code>gemini mcp add --transport http openbursar {url}</code>. You&rsquo;ll be asked to approve it with your passkey.</p>
       <h3 className="label mt-4">Connected apps</h3>
       {error ? <p className="help mt-1">Connected apps can&rsquo;t be listed right now ({error.replace(/[!.]+$/, "")}).</p>
         : grants.length === 0 ? <p className="help mt-1">No AI apps connected. Add the server URL above as a custom connector.</p>

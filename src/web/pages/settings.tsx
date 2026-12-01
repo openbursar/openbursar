@@ -25,6 +25,16 @@ const STATUS: Record<string, [string, string]> = {
   ok: ["status-dot ok", "Synced"], needs_reauth: ["status-dot warn", "Sign-in required"], error: ["status-dot warn", "Sync failing"],
 };
 
+
+function disconnectBody(provider: string): string {
+  switch (provider) {
+    case "plaid": return "Stops syncing and revokes access at Plaid. Past transactions and balance history are kept.";
+    case "simplefin": return "Stops syncing and deletes the stored access. Past transactions and balance history are kept. To cut access completely, also disable the app connection on the SimpleFIN Bridge.";
+    case "snaptrade": return "Stops syncing and deletes the stored keys. Past transactions and balance history are kept. To cut access completely, also delete or rotate the API key in the SnapTrade dashboard.";
+    default: return "Stops syncing. Past transactions and balance history are kept.";
+  }
+}
+
 export async function SettingsPage(c: C) {
   const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries] = await Promise.all([
     q.connections(), q.listAccounts({ includeHidden: true }), dataChecks(), prefs(),
@@ -70,7 +80,7 @@ export async function SettingsPage(c: C) {
                     <ActionButton url={`/actions/connections/${c.id}/sync`} className="" label="Sync now" />
                     {c.provider === "plaid" ? <PlaidLinkButton connectionId={String(c.id)} label="Reconnect" className="" /> : null}
                     <ActionButton url={`/actions/connections/${c.id}/remove`} body={{ keepHistory: true }} className="" label="Disconnect, keep history"
-                      confirm={{ title: `Disconnect ${name}?`, body: "Stops syncing and revokes access at the provider. Past transactions and balance history are kept.", cta: "Disconnect, keep history" }} />
+                      confirm={{ title: `Disconnect ${name}?`, body: disconnectBody(String(c.provider)), cta: "Disconnect, keep history" }} />
                     <ActionButton url={`/actions/connections/${c.id}/remove`} body={{ keepHistory: false }} className="danger" label="Remove and delete data"
                       confirm={{ title: `Remove ${name}?`, body: `Removes ${name} and its ${accts.length} ${accts.length === 1 ? "account" : "accounts"}. All their transactions and balance history will be deleted.`, cta: "Remove institution" }} />
                   </MoreMenu>
