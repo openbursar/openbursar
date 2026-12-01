@@ -50,6 +50,16 @@ describe("txIn", () => {
   test("transfers are flagged from the category", () => {
     assert.equal(txIn(tx({ personal_finance_category: { primary: "TRANSFER_OUT", detailed: "TRANSFER_OUT_SAVINGS" } as never })).isTransfer, true);
     assert.equal(txIn(tx({ personal_finance_category: { primary: "LOAN_PAYMENTS", detailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT" } as never })).isTransfer, true);
+    assert.equal(txIn(tx({ personal_finance_category: { primary: "TRANSFER_OUT", detailed: "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS" } as never, merchant_name: "Apex Brokerage", name: "APEX BROKERAGE" })).isTransfer, true);
+  });
+  test("Finding 6a: TRANSFER_OUT_OTHER_TRANSFER_OUT with a real non-transfer merchant is not flagged", () => {
+    for (const merchant of ["Orbit Cloud Backup", "DomainForge Registrar", "Daily Dispatch News"]) {
+      assert.equal(
+        txIn(tx({ merchant_name: merchant, name: merchant.toUpperCase(), personal_finance_category: { primary: "TRANSFER_OUT", detailed: "TRANSFER_OUT_OTHER_TRANSFER_OUT" } as never })).isTransfer,
+        false,
+        merchant,
+      );
+    }
   });
 });
 
@@ -62,6 +72,8 @@ describe("isTransfer", () => {
     assert.equal(isTransfer("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE"), false);
     assert.equal(isTransfer(null, null), false);
     assert.equal(isTransfer(undefined, undefined), false);
+    assert.equal(isTransfer("TRANSFER_OUT", "TRANSFER_OUT_OTHER_TRANSFER_OUT", { merchant: "Orbit Cloud Backup", description: "ORBIT CLOUD BACKUP" }), false);
+    assert.equal(isTransfer("TRANSFER_OUT", "TRANSFER_OUT_SAVINGS", { merchant: "Orbit Cloud Backup", description: "ORBIT CLOUD BACKUP" }), true);
   });
 });
 
