@@ -31,7 +31,7 @@ Serves the same tools as the HTTP endpoint over the MCP stdio transport, against
 The example below is for Claude Desktop (`claude_desktop_config.json`). Many other clients that launch local servers
 use the same `mcpServers` shape; check your client's documentation for its file and format.
 
-The compose file names the container `openbursar`; if you started it another way, use your container's name. The image's default `OB_DB_PATH` and passphrase are already in its environment, so nothing else is needed:
+The compose file names the container `openbursar`; if you started it another way, use your container's name. The container already has `OB_DB_PATH` in its environment, and the passphrase file too when you started it from the compose file, so nothing else is needed:
 
 ```json
 {
@@ -62,7 +62,7 @@ Set `MCP_TOKEN` (a long random string) under `environment:` in `docker-compose.y
 The token must be at least 16 characters; a shorter one is ignored. For example, with Claude Code:
 
 ```bash
-export MCP_TOKEN=...   # same value the server was started with
+export MCP_TOKEN=...   # the MCP_TOKEN value you put in docker-compose.yml
 claude mcp add --transport http openbursar http://localhost:3000/api/mcp \
   --header "Authorization: Bearer $MCP_TOKEN"
 ```
