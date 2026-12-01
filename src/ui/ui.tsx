@@ -1,7 +1,7 @@
 import type { Child } from "hono/jsx";
 // Server-rendered UI primitives (ui-design §6).
 import { categoryColor, categoryLabel } from "@/lib/categories";
-import { money, type Tone } from "@/lib/format";
+import { moneyParts, type Tone } from "@/lib/format";
 import { IconBars, IconChevron, IconDown, IconGear, IconHome, IconList, IconMore, IconTrend, IconUp, IconWarn } from "./icons";
 
 type NavItem = { href: string; label: string; Icon?: (p: { size?: number; className?: string }) => Child };
@@ -90,14 +90,12 @@ export function PageHead({ title, subtitle, actions }: { title: string; subtitle
 
 export function Card({ label, action, children, flush, className = "" }: { label?: string; action?: Child; children: Child; flush?: boolean; className?: string }) {
   return (
-    <section className={`card ${flush ? "card-flush" : ""} ${className}`}>
-      {label ? (
-        <div className={`card-head ${flush ? "card-head-row" : ""}`}>
-          <h2 className={flush ? "card-title" : "card-label"}>{label}</h2>
-          {action}
-        </div>
-      ) : null}
-      {children}
+    <section className={`sec${flush ? " sec-flush" : ""}${className ? ` ${className}` : ""}`}>
+      {label ? <div className="sec-m"><h2 className="lab">{label}</h2></div> : null}
+      <div className="sec-b">
+        {action ? <div className="sec-h">{action}</div> : null}
+        {children}
+      </div>
     </section>
   );
 }
@@ -106,7 +104,7 @@ export function Card({ label, action, children, flush, className = "" }: { label
 export function Delta({ text, tone, period, dir }: { text: string; tone: Tone; period?: string; dir?: "up" | "down" }) {
   const d = dir ?? (tone === "positive" ? "up" : tone === "negative" ? "down" : undefined);
   return (
-    <span className="hero-delta">
+    <span className="said hero-delta">
       <span className={tone === "positive" ? "pos" : tone === "negative" ? "neg" : "muted"}>
         {tone === "neutral" ? null : d === "up" ? <IconUp /> : d === "down" ? <IconDown /> : null}
         {text}
@@ -118,14 +116,20 @@ export function Delta({ text, tone, period, dir }: { text: string; tone: Tone; p
 
 export function Money({ value, currency, base, kind }: { value: number | null; currency?: string | null; base?: string; kind?: "transfer" | "auto" }) {
   const cls = kind === "transfer" ? "tx-amt xfer" : value != null && value > 0 ? "tx-amt in" : "tx-amt";
-  return <span className={`num ${cls}`} title={value == null ? undefined : String(value)}>{money(value, { currency, base, sign: kind === "transfer" ? "auto" : "always" })}</span>;
+  const { sign, whole, cents, code } = moneyParts(value, { currency, base, sign: kind === "transfer" ? "auto" : "always" });
+  return (
+    <span className={`m num ${cls}`} title={value == null ? undefined : String(value)}>
+      {sign}{whole}{cents ? <i className="ct">{cents}</i> : null}{code ? ` ${code}` : null}
+    </span>
+  );
 }
 
 export function CategoryChip({ category }: { category: string | null }) {
+  if (!category || category === "UNCATEGORIZED") return <span className="chip chip-uncat">Needs a category</span>;
   const color = categoryColor(category);
   return (
     <span className="chip">
-      <span className={`dot ${color ? "" : "dot-none"}`} style={color ? { background: color } : undefined} />
+      <span className={`dot${color ? "" : " dot-none"}`} style={color ? ({ "--c": color } as Record<string, string>) : undefined} />
       {categoryLabel(category)}
     </span>
   );
@@ -155,27 +159,11 @@ export function CardLink({ href, children }: { href: string; children: Child }) 
   return <a className="card-link" href={href}>{children}<IconChevron /></a>;
 }
 
-export function Sparkline({ values, w = 72, h = 24 }: { values: number[]; w?: number; h?: number }) {
-  if (values.length < 2) return null;
-  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
-  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, h - 2 - ((v - min) / span) * (h - 4)]);
-  const [lx, ly] = pts[pts.length - 1];
+export function StatTile({ label, value, delta, series: _series }: { label: string; value: string; delta?: { text: string; tone: Tone; period?: string; dir?: "up" | "down" }; series?: number[] }) {
   return (
-    <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      <path d={"M" + pts.map((p) => p.map((n) => n.toFixed(1)).join(" ")).join("L")} />
-      <circle cx={lx} cy={ly} r="2.5" />
-    </svg>
-  );
-}
-
-export function StatTile({ label, value, delta, series }: { label: string; value: string; delta?: { text: string; tone: Tone; period?: string; dir?: "up" | "down" }; series?: number[] }) {
-  return (
-    <div className="card tile">
+    <div className="tile">
       <div className="tile-label">{label}</div>
-      <div className="tile-row">
-        <div className="tile-value">{value}</div>
-        {series ? <Sparkline values={series} /> : null}
-      </div>
+      <div className="tile-value">{value}</div>
       {delta ? (
         <div className="tile-delta">
           <span className={delta.tone === "positive" ? "pos" : delta.tone === "negative" ? "neg" : "muted"}>
