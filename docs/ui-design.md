@@ -2,7 +2,7 @@
 
 Status: proposal for v0.1 / v0.2. Companion to `DESIGN.md`.
 
-**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Section 2 already matches the code on `main`. Sections 1 and 4 to 6 still describe the earlier sidebar-and-cards layout, and section 9 is the original build plan; they will be rewritten as the Statement PRs land.
+**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Section 2 and the app shell in section 4 already match the code on `main`. Section 1, the page grid in section 4, and sections 5 and 6 still describe the earlier cards layout, and section 9 is the original build plan; they will be rewritten as the Statement PRs land.
 
 Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. It predates Regalia and the Statement style, so take tokens from section 2, not from its `<style>` block.
 
@@ -253,52 +253,51 @@ Every rounded number carries the exact value in a `title` attribute and in the t
 
 ## 4. Layout and navigation
 
-### App shell: left sidebar on desktop, bottom tab bar on phones
+### App shell: masthead and nav row; bottom tab bar on phones
 
-Sidebar, not top nav: five destinations plus a status footer fit a 224px column, vertical space is the scarce dimension for tables and charts, and the footer gives sync status a permanent home on every page. Five items also map one-to-one onto a phone tab bar, so there is no hamburger menu anywhere.
+Statement B ([PR #13](https://github.com/openbursar/openbursar/pull/13)) replaced the sidebar with a masthead across the top. The source is `src/web/shell.tsx` (structure), `NavLinks` and `SyncStatus` in `src/ui/ui.tsx`, and the shell rules in `src/client/globals.css`.
 
 ```
-≥ 1024px                                          < 1024px
-┌──────────┬──────────────────────────────┐       ┌────────────────────────┐
-│ ▣ Open-  │ Overview            ● Synced │       │ Overview     [Refresh] │
-│   Bursar │ Wed, November 18   [Refresh] │       │ Wed, November 18       │
-│          │ ┌──────────────────────────┐ │       │ ┌────────────────────┐ │
-│ ⌂ Overvw │ │ banner (only if needed)  │ │       │ │ cards, one column  │ │
-│ ≡ Transa │ └──────────────────────────┘ │       │ │ below 860px        │ │
-│ ▮ Spendi │ ┌─────────────────┐ ┌──────┐ │       │ └────────────────────┘ │
-│ ↗ Invest │ │   12-col grid   │ │      │ │       │          …             │
-│ ✲ Settin │ └─────────────────┘ └──────┘ │       ├────────────────────────┤
-│          │                              │       │ ⌂    ≡    ▮    ↗    ✲  │
-│──────────│                              │       │ Over Tran Spen Inve Set│
-│ ● Synced │                              │       └────────────────────────┘
-│ [Plaid:…]│                              │        tab bar: fixed, 56px + safe area
-└──────────┴──────────────────────────────┘
-  224px      max 1200px content, centred
+wider than 720px                                                         720px and below
+┌────────────────────────────────────────────────────────────────────┐   ┌───────────────────────────┐
+│ [B] OpenBursar                  ■ SANDBOX   ■ SYNCED 9:41 AM       │   │ [B] OpenBursar   ■ SYNCED │
+│ ══════════════════════════════════════════════════════════════════ │   │ ═════════════════════════ │
+│ OVERVIEW  TRANSACTIONS  SPENDING  INVESTMENTS  │  IMPORT  SETTINGS │   │                           │
+│ ────────────────────────────────────────────────────────────────── │   │ page, one column          │
+│                                                                    │   │ …                         │
+│ page content, at most 1008px wide, centred                         │   ├───────────────────────────┤
+│                                                                    │   │                           │
+│                                                                    │   │  ⌂    ≡    ▮    ↗    ✲    │
+└────────────────────────────────────────────────────────────────────┘   └───────────────────────────┘
+                                                                         tab bar: sticky, 56px + safe area
 ```
 
 | Part | Spec |
 |---|---|
-| Sidebar | 224px, `position: sticky; top: 0; height: 100dvh`, background `--bg`, right border `--border`, padding 16px 12px |
-| Brand | 20px mark + "OpenBursar" 14/600; links to Overview |
-| Nav item | 32px high, 8px horizontal padding, radius 6px, 16px icon + 13/500 label, gap 10px. Rest: `--text-2`. Hover: `--surface-2`. Current: `--surface-3`, `--text`, `aria-current="page"` |
-| Sidebar footer | Sync status indicator (section 6), Plaid environment badge (`Sandbox` gets the warning badge style, `Production` the outline style) |
-| Tab bar | 5 equal columns, 56px + `env(safe-area-inset-bottom)`, background `--surface`, top border. 20px icon over 10/500 label. Current item in `--accent`. `main` gets matching bottom padding |
-| Page header | `h1` 20/28 + subtitle 13px `--text-2` on the left; page actions on the right (wraps below on narrow screens). 16px below it |
-| Icons | Inline SVG, 16px box, 1.5px stroke, `currentColor`, round caps. Ten or so hand-drawn paths in one `icons.tsx` (see the mockup); no icon library |
+| Skip link | "Skip to content", first in the page, off-screen until focused; jumps to `main#main` |
+| Width | Masthead and `main` share `.wrap`: `min(100%, 1008px)`, centred, 24px side padding (20px at 720px and below) |
+| Wordmark | A 24px `--gold` square holding a serif "B" in `--on-gold`, then "OpenBursar" in Fraunces 500 22px. Links to Overview |
+| Status line | Right of the wordmark, 11px, 600, uppercase with 0.1em tracking. A 6px square, then the text. Square colour by state: `--positive` synced, `--accent` syncing, `--warning-mark` needs attention, `--text-3` stale. When Plaid is on Sandbox, a gold-square "Sandbox" comes first |
+| Status text | "Not connected" (no square), "Syncing", "Synced 9:41 AM" (today), "Synced yesterday 9:41 AM", "Last sync 28 Nov" (older than a day), "Never synced". Times are the oldest connection's, in the household timezone, with the full date and zone in a tooltip. Problems read "1 connection needs sign-in", "2 connections failing to sync" or "3 connections need attention", and link to Settings |
+| Double rule | 6px: 2px `--rs` on top, 1px `--rs` below (`.dbl`) |
+| Nav row | Overview, Transactions, Spending, Investments, a 1px × 16px `--hair-2` separator, then Import and Settings. Links 46px high, 12px 600 uppercase, 0.1em tracking, 30px apart (22px at 880px and below), `--text-2`. Hover and current: `--text` with a 2px `--accent` underline that grows from the left in 120ms (no animation with reduced motion). Current link has `aria-current="page"`. 1px `--hair` rule under the row. Scrolls sideways rather than wrapping |
+| Review count | An optional gold serif superscript after a nav label (for example, transactions to review). Screen readers hear "7 to review". Not wired to data yet |
+| Tab bar (≤ 720px) | Replaces the nav row. 5 equal columns: Overview, Transactions, Spending, Investments, Settings (Import lives under Settings). Sticky at the bottom, `--bg`, 1px `--rs` top rule, `env(safe-area-inset-bottom)` padding. Each tab 56px: 20px icon over a 10.5px 600 uppercase label. Current tab: `--text` and a 2px `--accent` rule on its top edge |
+| Page header | Unchanged for now: `h1` in Fraunces 500 28px, subtitle 13px, page actions on the right |
+| Icons | Inline SVG in `src/ui/icons.tsx`, 16px box (20px in the tab bar), `currentColor`; no icon library |
 
 Login, OAuth consent and first-run error pages use no shell: a centred card on `--bg`.
 
 ### Page grid
 
-- `main`: max-width 1200px + padding, centred. Padding 24px 32px (≥1024), 16px 24px (600–1023), 12px 16px (<600).
+- `main`: the shell's `.wrap` (above), with 24px above and 48px below the content (16px and 32px at 720px and below).
 - 12 columns, 16px gap (12px under 600px), `align-items: start`.
 - Card padding 16px. Cards holding a list or table are "flush": 0 padding, a 12px 16px header with a bottom hairline, rows run edge to edge.
 - Vertical rhythm: 16px between cards, 12px between a card header and its body.
 
 | Breakpoint | Behaviour |
 |---|---|
-| ≥ 1024px | Sidebar. Grid spans as drawn per page. |
-| 860–1023px | Tab bar replaces sidebar. Spans unchanged. |
+| ≥ 860px | Grid spans as drawn per page. (The nav row becomes the tab bar at 720px, set by the shell, not the grid.) |
 | 600–859px | Every card spans 12. Stat tiles 2 × 2. |
 | < 600px (target 375px) | Tighter padding and gaps. Hero 40px. Sparklines in tiles hidden. Tables become two-line lists. Filter bar collapses to search + a "Filters" button. Every second x-axis label hidden. |
 
@@ -709,18 +708,8 @@ All sizes in px. Every interactive component has rest / hover / focus-visible / 
 - While the server re-renders, keep the old rows on screen at 60% opacity (`useTransition`); no skeleton flash.
 
 ### Sync-status indicator
-A shape + text pair. Shape differs per state so it does not depend on colour.
 
-| State | Condition | Marker | Text |
-|---|---|---|---|
-| Fresh | every item synced within 24 h | 8px circle `--positive` | `Synced 12 min ago` |
-| Syncing | a sync lease is held | 12px spinner `--text-2` (static ring under reduced motion) | `Syncing…` |
-| Stale | oldest sync 24–72 h | 8px circle outline `--text-3` | `Last synced yesterday` |
-| Needs attention | any item in error or > 72 h | 7px diamond `--warning` | `1 connection needs attention` |
-
-- 12/16 `--text-2`. Lives in the sidebar footer (desktop) and the page header (when there is room); on phones it appears only when not Fresh. Links to Settings → Accounts.
-- With mixed states, show the worst and be specific: `6 of 7 accounts synced 12 min ago`.
-- The Refresh button beside it calls the same action as the MCP `refresh` tool; during the 5-minute cooldown it is disabled with a `title` of "Available again in 3 min".
+Replaced by the masthead status line in section 4 (Statement B): a 6px square plus text, with clock times in the household timezone. It takes the place of the sidebar-footer design that stood here.
 
 ### Connection-error banner
 ```
@@ -845,7 +834,7 @@ Re-check with a contrast tool whenever a token changes.
 
 **Not colour alone:** every +/− has a sign; every delta has an arrow; every status has a shape and words; every chart series has a legend entry and a table row; pending has a text badge.
 
-**Focus:** `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 0; }` globally (ink in light mode, gold in dark); `outline-offset: -2px` on rows and other edge-to-edge targets so the ring is not clipped. Never remove an outline without replacing it. Focus order follows DOM order; the sidebar comes first, preceded by a "Skip to content" link that is visible on focus.
+**Focus:** `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 0; }` globally (ink in light mode, gold in dark); `outline-offset: -2px` on rows and other edge-to-edge targets so the ring is not clipped. Never remove an outline without replacing it. Focus order follows DOM order: a "Skip to content" link (visible on focus), then the masthead and nav row, then the page.
 
 **Keyboard — transactions table:**
 - v0.1 (rows are not interactive): a plain `<table>` with `<th scope="col">`. Sort headers, filters and pagination are ordinary links and form controls in tab order. Nothing else is needed, and adding `role="grid"` to a read-only table makes it worse for screen readers.
