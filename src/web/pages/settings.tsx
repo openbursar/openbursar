@@ -25,7 +25,6 @@ const STATUS: Record<string, [string, string]> = {
   ok: ["status-dot ok", "Synced"], needs_reauth: ["status-dot warn", "Sign-in required"], error: ["status-dot warn", "Sync failing"],
 };
 
-
 function disconnectBody(provider: string): string {
   switch (provider) {
     case "plaid": return "Stops syncing and revokes access at Plaid. Past transactions and balance history are kept.";
