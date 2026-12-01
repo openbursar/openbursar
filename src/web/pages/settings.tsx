@@ -4,6 +4,7 @@ import { getCookie } from "hono/cookie";
 import * as q from "@/lib/queries";
 import { first, sql } from "@/lib/db";
 import { prefs } from "@/lib/settings";
+import { getBenchmarkEnabled } from "@/lib/benchmark";
 import { requestOrigin } from "@/lib/owner";
 import { dataChecks } from "@/lib/setup";
 import { initials, mask, money, plainDate, relativeTime } from "@/lib/format";
@@ -35,12 +36,13 @@ function disconnectBody(provider: string): string {
 }
 
 export async function SettingsPage(c: C) {
-  const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries] = await Promise.all([
+  const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries, benchOn] = await Promise.all([
     q.connections(), q.listAccounts({ includeHidden: true }), dataChecks(), prefs(),
     first<{ started_at: string; ok: number | null }>(sql`select started_at, ok from fin_sync_runs where kind = 'cron' order by started_at desc limit 1`),
     first<{ started_at: string }>(sql`select started_at from fin_sync_runs where kind = 'webhook' order by started_at desc limit 1`),
     getCookie(c, "theme"),
     listRules(), listSavedQueries(),
+    getBenchmarkEnabled(),
   ]);
   const syncing = data.conns.some((c) => c.syncing);
   const active = conns.filter((c) => c.status !== "disconnected");
@@ -189,6 +191,21 @@ export async function SettingsPage(c: C) {
         </section>
 
         <PluginSettings />
+
+        <section className="card" id="privacy">
+          <div className="card-head"><h2 className="card-title">Privacy &amp; data</h2></div>
+          <div className="switch-row">
+            <div className="acct-main">
+              <span className="acct-name" id="benchmark-label">Download the S&amp;P 500 index for comparison</span>
+              <span className="help" style={{ fontSize: "12.5px" }}>Once a day your site fetches the index's closing values from fred.stlouisfed.org. The request contains nothing about you or your accounts. Turn this off and no request is made.</span>
+            </div>
+            <form method="post" action="/actions/benchmark" className="switch-form">
+              <input type="hidden" name="on" value={benchOn ? "0" : "1"} />
+              <button type="submit" className="switch" role="switch" aria-checked={benchOn ? "true" : "false"} aria-labelledby="benchmark-label" />
+              <span className="switch-state">{benchOn ? "On" : "Off"}</span>
+            </form>
+          </div>
+        </section>
 
         <section className="card card-flush" id="deployment">
           <div className="card-head card-head-row"><h2 className="card-title">Preferences &amp; deployment</h2></div>
