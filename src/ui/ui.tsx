@@ -197,12 +197,20 @@ export function SyncStatus({ conns, sandbox }: { conns: ConnStatus[]; sandbox?: 
   if (!conns.length) {
     line = <span className="ms ms-none">Not connected</span>;
   } else {
-    const bad = conns.filter((c) => c.status === "needs_reauth" || c.status === "error").length;
+    const reauth = conns.filter((c) => c.status === "needs_reauth").length;
+    const failing = conns.filter((c) => c.status === "error").length;
+    const bad = reauth + failing;
+    const plural = (n: number) => (n === 1 ? "1 connection" : `${n} connections`);
     const times = conns.map((c) => (c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0));
     const oldest = Math.min(...times);
     const newest = Math.max(...times);
+    let warn = "";
+    if (reauth && failing) warn = `${bad} connections need attention`;
+    else if (reauth) warn = `${plural(reauth)} ${reauth === 1 ? "needs" : "need"} sign-in`;
+    else if (failing) warn = `${plural(failing)} failing to sync`;
     if (conns.some((c) => c.syncing)) line = <span className="ms ms-busy">Syncing</span>;
-    else if (bad) line = <a href="/settings" className="ms ms-warn">{bad === 1 ? "1 connection needs sign-in" : `${bad} connections need sign-in`}</a>;
+    else if (bad) line = <a href="/settings" className="ms ms-warn">{warn}</a>;
+    else if (oldest === 0) line = <span className="ms ms-stale">Never synced</span>;
     else if ((Date.now() - oldest) / 3_600_000 > 24) line = <span className="ms ms-stale">Last sync {relativeTime(new Date(oldest))}</span>;
     else line = <span className="ms ms-ok">Synced {relativeTime(new Date(newest))}</span>;
   }
