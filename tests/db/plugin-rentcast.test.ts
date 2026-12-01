@@ -63,7 +63,7 @@ before(async () => {
   await startDb();
   dir = mkdtempSync(path.join(tmpdir(), "ob-rentcast-"));
   cpSync(path.join(root, "examples/plugins/rentcast"), path.join(dir, "rentcast"), { recursive: true });
-  generatePlugins({ pluginsDir: dir });
+  await generatePlugins({ pluginsDir: dir });
   ({ pluginModules: loaded } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] });
   const r = registerPlugins(loaded);
   assert.deepEqual(r.errors, []);

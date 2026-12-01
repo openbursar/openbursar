@@ -96,7 +96,7 @@ describe("plugin load checks", () => {
 
 describe("plugins/.registry.ts generator", () => {
   const tmp = () => mkdtempSync(path.join(tmpdir(), "ob-plugins-"));
-  test("imports every plugins/*/index.{ts,js}, sorted, ignoring dot/underscore dirs and folders without an index", () => {
+  test("imports every plugins/*/index.{ts,js}, sorted, ignoring dot/underscore dirs and folders without an index", async () => {
     const dir = tmp();
     try {
       for (const [d, f] of [["b", "index.js"], ["a", "index.ts"], [".hidden", "index.js"], ["_off", "index.js"], ["empty", "other.js"]]) {
@@ -104,7 +104,7 @@ describe("plugins/.registry.ts generator", () => {
         writeFileSync(path.join(dir, d, f), "export default {};\n");
       }
       writeFileSync(path.join(dir, "README.md"), "x");
-      const found = generatePlugins({ pluginsDir: dir });
+      const found = await generatePlugins({ pluginsDir: dir });
       assert.deepEqual(found.map((p: { dir: string }) => p.dir), ["a", "b"]);
       const text = readFileSync(path.join(dir, ".registry.ts"), "utf8");
       assert.match(text, /import \* as p0 from "\.\/a\/index";/);
@@ -112,17 +112,17 @@ describe("plugins/.registry.ts generator", () => {
       assert.match(text, /source: "plugins\/b", module: p1/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  test("zero plugins produce an empty, valid registry; it is regenerated when plugins change and untouched otherwise", () => {
+  test("zero plugins produce an empty, valid registry; it is regenerated when plugins change and untouched otherwise", async () => {
     const dir = tmp();
     try {
-      generatePlugins({ pluginsDir: dir });
+      await generatePlugins({ pluginsDir: dir });
       const file = path.join(dir, ".registry.ts");
       assert.match(readFileSync(file, "utf8"), /pluginModules: .*\[\n\];/);
       cpSync(path.join(root, "examples/plugins/coffee"), path.join(dir, "coffee"), { recursive: true });
-      generatePlugins({ pluginsDir: dir });
+      await generatePlugins({ pluginsDir: dir });
       assert.match(readFileSync(file, "utf8"), /plugins\/coffee/);
       rmSync(path.join(dir, "coffee"), { recursive: true });
-      generatePlugins({ pluginsDir: dir });
+      await generatePlugins({ pluginsDir: dir });
       assert.doesNotMatch(readFileSync(file, "utf8"), /coffee/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
