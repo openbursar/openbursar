@@ -1,6 +1,7 @@
 // Shared read layer over the agent_* views. Used by both the dashboard and the MCP tools,
 // so humans and agents always see the same numbers. SQLite dialect (D1); amounts come out of the views as dollars.
-import { all, first, raw, sql, type Row, type Sql } from "./db";
+import { all, first, inList, raw, sql, type Row, type Sql } from "./db";
+import { processRecurringStreams, type RawRecurringStream, type StreamTx } from "./recurring";
 import { localDate, prefs } from "./settings";
 
 const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
@@ -18,7 +19,9 @@ const NOT_TRANSFER = sql`not is_transfer`;
 const BASE_CURRENCY = sql`(select coalesce((select json_extract(value,'$') from fin_settings where key='base_currency'),'USD'))`;
 
 /** Accounts that count toward totals: not hidden and in the household's base currency. */
-const ACCOUNT_IN_TOTALS = sql`account_id in (select id from fin_accounts where not hidden and coalesce(currency, ${BASE_CURRENCY}) = ${BASE_CURRENCY})`;
+const accountInTotals = (col = "account_id") =>
+  sql`${raw(col)} in (select id from fin_accounts where not hidden and coalesce(currency, ${BASE_CURRENCY}) = ${BASE_CURRENCY})`;
+const ACCOUNT_IN_TOTALS = accountInTotals();
 
 /**
  * Scope for spending/income totals and rankings: non-hidden, base-currency accounts and non-foreign transactions.
@@ -298,23 +301,60 @@ export async function investmentActivity(o: { start_date?: string; end_date?: st
 
 // ---------- recurring ----------
 
-const PER_MONTH: Record<string, number> = { WEEKLY: 52 / 12, BIWEEKLY: 26 / 12, SEMI_MONTHLY: 2, MONTHLY: 1, ANNUALLY: 1 / 12 };
+const daysBeforeIso = (d: string, days: number) =>
+  new Date(Date.parse(d + "T00:00:00Z") - days * 86400_000).toISOString().slice(0, 10);
 
 export async function recurring(o: { direction?: "outflow" | "inflow"; active_only?: boolean } = {}) {
-  const rows = await all(sql`
-    select id, direction, merchant, description, category, frequency, average_amount, last_amount,
-           last_date, predicted_next_date, is_active, status, account
-    from agent_recurring
-    where (account_id is null or ${ACCOUNT_IN_TOTALS})
-      ${o.direction ? sql`and direction = ${o.direction}` : sql``}
-      ${o.active_only !== false ? sql`and is_active` : sql``}
-    order by abs(average_amount) desc nulls last`);
-  const withMonthly: Record<string, unknown>[] = rows.map((r) => ({
-    ...r, is_active: r.is_active == null ? null : bool(r.is_active),
-    monthly_equivalent: r2(Number(r.average_amount ?? 0) * (PER_MONTH[String(r.frequency)] ?? 0)),
-  }));
-  const sum = (d: string) => r2(withMonthly.filter((r) => r.direction === d).reduce((t, r) => t + Number(r.monthly_equivalent), 0));
-  return { streams: withMonthly, monthly_outflow: sum("outflow"), monthly_inflow: sum("inflow") };
+  const [{ today, daysAgo: isoDaysAgo }, rawStreams, invRows] = await Promise.all([
+    dates(),
+    all<RawRecurringStream>(sql`
+      select r.id, r.direction, r.merchant, r.description, r.category, r.frequency,
+             r.average_amount_cents / 100.0 as average_amount,
+             r.last_amount_cents / 100.0 as last_amount,
+             r.first_date, r.last_date, r.predicted_next_date, r.is_active, r.status,
+             r.account_id, a.name as account, a.type as account_type,
+             c.institution_name as institution, r.connection_id
+      from fin_recurring_streams r
+      left join fin_accounts a on a.id = r.account_id
+      left join fin_connections c on c.id = r.connection_id
+      where (r.account_id is null or ${accountInTotals("r.account_id")})`),
+    all<{ account_name: string | null; institution_name: string | null }>(sql`
+      select a.name as account_name,
+             case when exists (
+               select 1 from fin_accounts other where other.connection_id = c.id and other.type <> 'investment'
+             ) then null else c.institution_name end as institution_name
+      from fin_accounts a
+      join fin_connections c on c.id = a.connection_id
+      where a.type = 'investment' and c.status <> 'disconnected'`),
+  ]);
+
+  if (!rawStreams.length) return { streams: [], monthly_outflow: 0, monthly_inflow: 0 };
+
+  const accountIds = [...new Set(rawStreams.map((r) => r.account_id).filter((id): id is string => !!id))];
+  const lastDates = rawStreams.map((r) => r.last_date).filter((d): d is string => !!d).sort();
+  const minCutoff = isoDaysAgo(120);
+  const cutoff = lastDates.length && daysBeforeIso(lastDates[0], 7) < minCutoff ? daysBeforeIso(lastDates[0], 7) : minCutoff;
+
+  const recentTransactions = accountIds.length
+    ? await all<StreamTx>(sql`
+        select account_id, date, amount_cents / 100.0 as amount, merchant, description,
+               coalesce(is_transfer_rule, is_transfer) as is_transfer
+        from fin_transactions
+        where account_id in ${inList(accountIds)} and date >= ${cutoff}
+        order by date desc`)
+    : [];
+
+  const investmentInstitutions = [
+    ...new Set(invRows.flatMap((r) => [r.account_name, r.institution_name].filter((s): s is string => !!s?.trim()))),
+  ];
+
+  return processRecurringStreams(rawStreams, {
+    today,
+    direction: o.direction,
+    activeOnly: o.active_only,
+    investmentInstitutions,
+    recentTransactions,
+  });
 }
 
 // ---------- overview ----------
@@ -340,10 +380,18 @@ export async function overview() {
           where date >= ${threeMonthsAgo.toISOString().slice(0, 10)} and date < ${monthStart} and ${NOT_TRANSFER} and ${IN_TOTALS}
           group by 1)`),
     spendingSummary({ start_date: monthStart, end_date: today, group_by: "category", limit: 5 }),
-    all(sql`select merchant, average_amount, predicted_next_date, frequency from agent_recurring
-        where is_active and direction = 'outflow' and predicted_next_date between ${today} and ${isoDaysAgo(-14)}
-          and (account_id is null or ${ACCOUNT_IN_TOTALS})
-        order by predicted_next_date`),
+    recurring({ direction: "outflow", active_only: true }).then((r) => {
+      const end = isoDaysAgo(-14);
+      return r.streams
+        .filter((s) => s.predicted_next_date != null && s.predicted_next_date >= today && s.predicted_next_date <= end)
+        .sort((a, b) => String(a.predicted_next_date).localeCompare(String(b.predicted_next_date)))
+        .map((s) => ({
+          merchant: s.merchant,
+          average_amount: s.average_amount,
+          predicted_next_date: s.predicted_next_date,
+          frequency: s.frequency,
+        }));
+    }),
     all(sql`select date, merchant, amount, category, account from agent_transactions
         where date >= ${isoDaysAgo(7)} and amount < 0 and ${NOT_TRANSFER} and ${IN_TOTALS} order by amount asc limit 5`),
     all(sql`select (select min(date) from fin_balance_snapshots) as history_since,
