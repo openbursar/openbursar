@@ -18,8 +18,13 @@ export type Rule = { id: string; name: string; enabled: boolean; priority: numbe
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Validate user input into a clean match/action pair. Throws a readable error. */
-export function parseRule(input: { name?: string; match: RuleMatch; action: RuleAction; priority?: number }) {
+/**
+ * Validate user input into a clean match/action pair. Throws a readable error. Pure: `categories` is the set of keys an
+ * action may assign (every category from listCategories(), custom ones included); it defaults to the 17 built-ins.
+ * provider_category conditions stay built-in only, because providers only ever emit built-in keys.
+ */
+export function parseRule(input: { name?: string; match: RuleMatch; action: RuleAction; priority?: number }, categories?: readonly { key: string; label: string }[]) {
+  const labels = new Map(categories ? categories.map((c) => [c.key, c.label]) : Object.entries(CATEGORIES).map(([k, v]) => [k, v.label]));
   const name = (input.name ?? "").trim();
   const m = input.match;
   const match: RuleMatch = {};
@@ -45,14 +50,14 @@ export function parseRule(input: { name?: string; match: RuleMatch; action: Rule
 
   const action: RuleAction = {};
   if (input.action.category) {
-    if (!(input.action.category in CATEGORIES)) throw new Error("Pick a category from the list.");
+    if (!labels.has(input.action.category)) throw new Error("Pick a category from the list.");
     action.category = input.action.category;
   }
   if (typeof input.action.is_transfer === "boolean") action.is_transfer = input.action.is_transfer;
   if (!Object.keys(action).length) throw new Error("Choose what the rule does (set a category and/or mark as transfer).");
 
   const label = match.merchant_contains ?? match.description_contains ?? "rule";
-  return { name: name || `${label} → ${action.category ? CATEGORIES[action.category].label : action.is_transfer ? "transfer" : "not a transfer"}`.slice(0, 120), match, action, priority: input.priority ?? 100 };
+  return { name: name || `${label} → ${action.category ? labels.get(action.category) : action.is_transfer ? "transfer" : "not a transfer"}`.slice(0, 120), match, action, priority: input.priority ?? 100 };
 }
 
 type RuleRow = { id: string; name: string; enabled: number; priority: number; match: string; action: string; created_at: string };
