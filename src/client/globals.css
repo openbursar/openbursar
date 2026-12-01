@@ -119,7 +119,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
   .nav a { transition:color 120ms ease; }
 }
 @media (max-width:720px) {
-  body { min-height:100dvh; display:flex; flex-direction:column; }
+  body { min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; }
   .wrap { padding:0 20px; }
   main.wrap { flex:1; padding-top:16px; padding-bottom:32px; }
   .mast { padding-top:14px; }

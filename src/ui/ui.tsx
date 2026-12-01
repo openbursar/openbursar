@@ -230,6 +230,8 @@ function formatSyncTitle(d: Date, timeZone: string): string {
 /** Pure D16 formatter for the masthead sync line (clock time in the household timezone, oldest connection). */
 export function formatSyncLine(conns: ConnStatus[], timezone = "UTC", now = Date.now()): SyncLine {
   if (!conns.length) return { kind: "none", text: "Not connected" };
+  if (!timezone) timezone = "UTC";
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { timezone = "UTC"; }
 
   const reauth = conns.filter((c) => c.status === "needs_reauth").length;
   const failing = conns.filter((c) => c.status === "error").length;
@@ -250,8 +252,9 @@ export function formatSyncLine(conns: ConnStatus[], timezone = "UTC", now = Date
     const t = c.last_synced_at ? new Date(c.last_synced_at).getTime() : 0;
     return Number.isFinite(t) ? t : 0;
   });
-  const oldest = Math.min(...times);
+  let oldest = Math.min(...times);
   if (oldest === 0) return { kind: "stale", text: "Never synced" };
+  if (oldest > now) oldest = now; // clock skew: a future sync reads as just now
 
   const d = new Date(oldest);
   const datetime = d.toISOString();
