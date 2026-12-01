@@ -5,7 +5,7 @@ import { prefs, rememberOrigin } from "@/lib/settings";
 import { providerConfig } from "@/lib/providers";
 import { plaidProvider } from "@/lib/providers/plaid";
 import { requestOrigin } from "@/lib/owner";
-import { NavLinks, SyncStatus } from "../ui/ui";
+import { formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
 import type { C } from "./ctx";
 
 export async function AppShell({ c, children }: { c: C; children?: Child }) {
@@ -17,6 +17,10 @@ export async function AppShell({ c, children }: { c: C; children?: Child }) {
     prefs(),
   ]);
   const path = c.req.path;
+  const syncConns = conns.map((c) => ({ status: String(c.status), last_synced_at: c.last_synced_at, syncing: !!c.syncing }));
+  const sandbox = plaid.config?.env === "sandbox";
+  const syncLine = formatSyncLine(syncConns, p.timezone);
+  const longSync = isLongSync(syncLine, sandbox);
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
@@ -25,13 +29,20 @@ export async function AppShell({ c, children }: { c: C; children?: Child }) {
           <div className="mast-top">
             <a className="word" href="/"><span className="word-b" aria-hidden="true">B</span>OpenBursar</a>
             <SyncStatus
-              conns={conns.map((c) => ({ status: String(c.status), last_synced_at: c.last_synced_at, syncing: !!c.syncing }))}
-              sandbox={plaid.config?.env === "sandbox"}
+              conns={syncConns}
+              sandbox={sandbox}
               timezone={p.timezone}
+              line={syncLine}
+              className={longSync ? "only-desktop" : undefined}
             />
           </div>
           <div className="dbl" />
           <nav className="nav" aria-label="Primary"><NavLinks variant="row" path={path} /></nav>
+          {longSync ? (
+            <div className="sync-row only-phone">
+              <SyncStatus conns={syncConns} sandbox={sandbox} timezone={p.timezone} line={syncLine} />
+            </div>
+          ) : null}
         </div>
       </header>
       <main className="wrap" id="main">{children}</main>

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "hono/jsx";
 import { island } from "./island";
 import { claimOwner, explain, passkeysSupported, signInWithPasskey } from "./passkey-client";
-import { Logo } from "../ui/icons";
 
 /** Sign in with a passkey, or (first run) claim this instance with the setup code and create the first passkey. */
 export const LoginForm = island("LoginForm", function LoginForm({ mode, next, problem }: { mode: "signin" | "claim"; next: string; problem?: string }) {
@@ -24,7 +23,10 @@ export const LoginForm = island("LoginForm", function LoginForm({ mode, next, pr
 
   return (
     <div className="auth-card">
-      <div className="row"><Logo /><b>OpenBursar</b></div>
+      <div className="bare-mast">
+        <span className="word"><span className="word-b" aria-hidden="true">B</span>OpenBursar</span>
+        <div className="dbl" />
+      </div>
       {problem ? (
         <>
           <h1>Almost there</h1>

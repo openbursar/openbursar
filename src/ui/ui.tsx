@@ -263,15 +263,35 @@ export function formatSyncLine(conns: ConnStatus[], timezone = "UTC", now = Date
   return { kind: "stale", text: "Last sync", time: { label: formatDayMonth(d, timezone), datetime, title } };
 }
 
+/** True when the sync status is too wide to share the phone masthead row with the wordmark. */
+export function isLongSync(line: SyncLine, sandbox = false): boolean {
+  if (sandbox || line.kind === "warn") return true;
+  return line.text === "Synced yesterday";
+}
+
 /** Masthead status line (D11/D16): a 6px square plus small-caps text (written in normal case, uppercased by CSS). */
-export function SyncStatus({ conns, sandbox, timezone = "UTC", now }: { conns: ConnStatus[]; sandbox?: boolean; timezone?: string; now?: number }) {
+export function SyncStatus({
+  conns,
+  sandbox,
+  timezone = "UTC",
+  now,
+  line: precomputed,
+  className,
+}: {
+  conns: ConnStatus[];
+  sandbox?: boolean;
+  timezone?: string;
+  now?: number;
+  line?: SyncLine;
+  className?: string;
+}) {
   const env = sandbox ? <span className="ms-env">Sandbox</span> : null;
-  const s = formatSyncLine(conns, timezone, now);
+  const s = precomputed ?? formatSyncLine(conns, timezone, now);
   const body = s.time
-    ? <>{s.text} <time datetime={s.time.datetime} title={s.time.title}>{s.time.label}</time></>
-    : s.text;
+    ? <span>{s.text} <time datetime={s.time.datetime} title={s.time.title}>{s.time.label}</time></span>
+    : <span>{s.text}</span>;
   const line = s.kind === "warn"
     ? <a href="/settings" className="ms ms-warn">{body}</a>
     : <span className={`ms ms-${s.kind}`}>{body}</span>;
-  return <span className="mast-st">{env}{line}</span>;
+  return <span className={className ? `mast-st ${className}` : "mast-st"}>{env}{line}</span>;
 }
