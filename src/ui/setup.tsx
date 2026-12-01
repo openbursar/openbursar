@@ -96,7 +96,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       detail: <>
         <p>Add this address to your AI assistant as a custom connector. Claude, ChatGPT, VS Code, Gemini CLI and other MCP clients all work. You&rsquo;ll be asked to approve it with your passkey.</p>
         <CopyField value={`${site}/api/mcp`} />
-        <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a></p>
+        <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a> <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/connect-your-assistant.md" rel="noopener" target="_blank">Steps for each assistant</a></p>
       </>,
     });
   }
