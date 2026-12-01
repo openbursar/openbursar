@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { buildSite } from "../../scripts/build-site.mjs";
+import { checkSiteLinks } from "../../scripts/site/check-links.mjs";
+import { parseFrontMatter, renderGuideArticle, rewriteHref, slugify } from "../../scripts/site/markdown.mjs";
+
+describe("parseFrontMatter", () => {
+  it("parses strings, booleans, inline comments, and defaults picker to true", () => {
+    const raw = [
+      "---",
+      'slug: "cloudflare"',
+      'title: "Set up OpenBursar #1"',
+      "time_checked: false  # estimate; time it later",
+      "picker: true # visible in picker",
+      "---",
+      "",
+      "# Set up OpenBursar #1",
+    ].join("\n");
+
+    const { meta, body } = parseFrontMatter(raw);
+    assert.deepEqual(meta, {
+      slug: "cloudflare",
+      title: "Set up OpenBursar #1",
+      time_checked: false,
+      picker: true,
+    });
+    assert.match(body, /# Set up OpenBursar #1/);
+  });
+
+  it("parses picker: false and returns null meta when front matter is absent", () => {
+    const withFalse = parseFrontMatter("---\nslug: \"security\"\ntitle: \"Security model\"\npicker: false\n---\n\nBody");
+    assert.equal(withFalse.meta?.picker, false);
+
+    const without = parseFrontMatter("# Just a heading\n\nSome text.");
+    assert.equal(without.meta, null);
+  });
+});
+
+describe("renderGuideArticle & markdown helpers", () => {
+  it("generates GitHub-compatible deduplicated heading IDs", () => {
+    assert.equal(slugify("1. Deploy & Claim"), "1-deploy--claim");
+    const html = renderGuideArticle({
+      meta: { slug: "test", title: "Test Guide" },
+      body: "# Test Guide\n\nIntro lede.\n\n## Cost\n\nA\n\n## Cost\n\nB\n",
+    });
+    assert.match(html, /<h2 id="cost">Cost<\/h2>/);
+    assert.match(html, /<h2 id="cost-1">Cost<\/h2>/);
+    // Duplicate leading H1 dropped
+    assert.equal((html.match(/<h1/g) || []).length, 1);
+    assert.match(html, /<p class="g-lede">Intro lede\.<\/p>/);
+    // No .g-meta when time/cost/needs/outcome are absent
+    assert.doesNotMatch(html, /g-meta/);
+  });
+
+  it("renders tables, fenced code, ordered/unordered lists, callouts, and escapes XSS", () => {
+    const body = [
+      "Lede <script>alert(1)</script>.",
+      "",
+      "## Steps",
+      "",
+      "1. First step with `<code>`",
+      "   - Nested bullet",
+      "2. Second step",
+      "",
+      "> **What you should see now:** a working page.",
+      "",
+      "> **Before you connect:** read this warning.",
+      "",
+      "> **Note:** general info.",
+      "",
+      "| Col A | Col B |",
+      "|---|---|",
+      "| 1 | 2 |",
+      "",
+      "```sh",
+      "echo '<hello>'",
+      "```",
+    ].join("\n");
+
+    const html = renderGuideArticle({
+      meta: { slug: "x", title: "X", time: "5 min", cost: "Free" },
+      body,
+    });
+
+    assert.doesNotMatch(html, /<script>/);
+    assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.match(html, /<ul class="g-meta">/);
+    assert.match(html, /<ol class="g-olist">/);
+    assert.match(html, /<ul>\s*<li>Nested bullet<\/li>\s*<\/ul>/);
+    assert.match(html, /<div class="g-check">/);
+    assert.match(html, /<div class="g-warn">/);
+    assert.match(html, /<div class="g-note">/);
+    assert.match(html, /<div class="g-tablewrap"><table class="g-table">/);
+    assert.match(html, /<pre class="g-code"><code>echo '&lt;hello&gt;'<\/code><\/pre>/);
+  });
+
+  it("rewrites relative markdown, README, and sample links", () => {
+    const slugs = new Map([
+      ["plaid.md", "plaid"],
+      ["setup.md", "cloudflare"],
+    ]);
+    assert.equal(rewriteHref("plaid.md#production", slugs), "/guides/plaid#production");
+    assert.equal(rewriteHref("./setup.md", slugs), "/guides/cloudflare");
+    assert.equal(rewriteHref("../README.md", slugs), "https://github.com/openbursar/openbursar#readme");
+    assert.equal(rewriteHref("security.md", slugs), "https://github.com/openbursar/openbursar/blob/main/docs/security.md");
+    assert.equal(rewriteHref("samples/bank.csv", slugs), "https://github.com/openbursar/openbursar/blob/main/docs/samples/bank.csv");
+  });
+});
+
+describe("checkSiteLinks", () => {
+  it("reports broken links and broken anchors", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "ob-links-"));
+    try {
+      writeFileSync(path.join(tmp, "index.html"), '<a href="/missing">x</a><a href="#nope">y</a><a href="#ok">z</a><h2 id="ok">Ok</h2>');
+      const problems = checkSiteLinks(tmp);
+      assert.equal(problems.length, 2);
+      assert.match(problems[0], /broken link "\/missing"/);
+      assert.match(problems[1], /broken anchor "#nope"/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("buildSite end-to-end", () => {
+  it("builds all 9 guides, /guides picker, _headers, fonts, and passes link checking", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "ob-site-"));
+    try {
+      const root = path.resolve(import.meta.dirname, "../..");
+      const { guides, linkProblems } = buildSite({ root, outDir: tmp });
+      assert.deepEqual(guides.sort(), [
+        "assistant",
+        "cloudflare",
+        "csv",
+        "docker",
+        "local-mcp",
+        "plaid",
+        "security",
+        "simplefin",
+        "snaptrade",
+      ]);
+      assert.deepEqual(linkProblems, []);
+      assert.equal(existsSync(path.join(tmp, "_headers")), true);
+      assert.equal(existsSync(path.join(tmp, "index.html")), true);
+      assert.equal(existsSync(path.join(tmp, "guides/index.html")), true);
+      assert.equal(existsSync(path.join(tmp, "guides/security/index.html")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/site.css")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
+      assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
+
+      const pickerHtml = readFileSync(path.join(tmp, "guides/index.html"), "utf8");
+      assert.match(pickerHtml, /"cloudflare":/);
+      assert.match(pickerHtml, /About 10 minutes/);
+      assert.doesNotMatch(pickerHtml, /data-host="agent"/);
+
+      const pickerDataMatch = pickerHtml.match(/<script id="guide-picker-data" type="application\/json">([\s\S]*?)<\/script>/);
+      assert.ok(pickerDataMatch, "expected #guide-picker-data script");
+      const pickerData = JSON.parse(pickerDataMatch[1].replace(/\\u003c/g, "<"));
+      assert.equal("security" in pickerData, false);
+
+      const sidebarMatch = pickerHtml.match(/<aside class="dg-side"[\s\S]*?<\/aside>/);
+      assert.ok(sidebarMatch, "expected .dg-side sidebar");
+      assert.doesNotMatch(sidebarMatch[0], /\/guides\/security/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("renders picker: false docs at /guides/<slug> while excluding them from the picker and sidebar", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-picker-false-"));
+    try {
+      const root = path.resolve(import.meta.dirname, "../..");
+      const docsDir = path.join(tmpRoot, "docs");
+      const outDir = path.join(tmpRoot, "dist-site");
+      mkdirSync(docsDir, { recursive: true });
+      writeFileSync(
+        path.join(docsDir, "setup.md"),
+        '---\nslug: "cloudflare"\ntitle: "Cloudflare"\ntime: "About 10 minutes"\n---\n\nSee [security.md](security.md).\n'
+      );
+      writeFileSync(
+        path.join(docsDir, "security.md"),
+        '---\nslug: "security"\ntitle: "Security model"\npicker: false\n---\n\n# Security model\n\nOverview.\n'
+      );
+
+      const { guides, linkProblems } = buildSite({ root, docsDir, outDir });
+      assert.deepEqual(guides.sort(), ["cloudflare", "security"]);
+      assert.deepEqual(linkProblems, []);
+
+      const securityHtml = readFileSync(path.join(outDir, "guides/security/index.html"), "utf8");
+      assert.match(securityHtml, /<h1>Security model<\/h1>/);
+
+      const cloudflareHtml = readFileSync(path.join(outDir, "guides/cloudflare/index.html"), "utf8");
+      assert.match(cloudflareHtml, /href="\/guides\/security"/);
+
+      const pickerHtml = readFileSync(path.join(outDir, "guides/index.html"), "utf8");
+      assert.doesNotMatch(pickerHtml, /"security":/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+});
