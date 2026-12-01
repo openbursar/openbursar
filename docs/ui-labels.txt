@@ -1,0 +1,45 @@
+# OpenBursar UI strings that the user guides in docs/ quote verbatim.
+# CI (planned) fails if a line here no longer appears in src/ or lib/, and names the docs that quote it.
+# One string per line. Lines starting with # are comments. Use {} for a part the app fills in at runtime.
+# When you rename a label in the app, update this file and every doc that quotes it (grep -rn "<old label>" docs README.md).
+
+# Setup checklist
+Connect your first account
+Test and save keys
+Sandbox (test banks, free)
+Production (real accounts)
+add a test bank instantly
+Connect a bank or card
+Connect a brokerage
+user_good
+First Platypus Bank (test)
+
+# Settings sections and controls
+Accounts
+Data sources
+Security
+Passkeys
+AI access (MCP)
+Server URL
+Connected apps
+Revoke
+Sync now
+Hide
+CSV import
+Import CSV
+Positive numbers are money out
+First row is a header
+SnapTrade (investments)
+Client ID
+Consumer key
+Connect {}
+Sign-in required
+rate limit reached
+
+# Consent page
+to read your finances?
+Will return to
+an app on this computer
+Insecure address
+Allow
+Deny
