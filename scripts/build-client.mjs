@@ -9,7 +9,13 @@ import { generatePlugins, reportPluginSizes } from "./gen-plugins.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 // The Worker (wrangler runs this script as its build step) imports plugins/.registry.ts, so it is generated here.
-generatePlugins();
+let plugins;
+try {
+  plugins = await generatePlugins();
+} catch (err) {
+  console.error(err instanceof Error ? err.message.split("\n")[0] : String(err));
+  process.exit(1);
+}
 const outdir = path.join(root, "public/assets");
 rmSync(outdir, { recursive: true, force: true });
 
@@ -29,4 +35,4 @@ const result = await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 for (const [f, m] of Object.entries(result.metafile.outputs)) console.log(`${path.relative(root, f)}  ${(m.bytes / 1024).toFixed(1)} KiB`);
-await reportPluginSizes();
+await reportPluginSizes(plugins);

@@ -37,7 +37,7 @@ before(async () => {
   bad("clash", `export default { id: "clash", version: "1", apiVersion: 1, providers: [${prov("plaid")}] };`);
   bad("clash2", `export default { id: "clash2", version: "1", apiVersion: 1, providers: [${prov("simplefin")}] };`);
   bad("nofields", `export default { id: "nofields", version: "1", apiVersion: 1, providers: [{ ...${prov("nofields")}, fields: undefined }] };`);
-  generatePlugins({ pluginsDir: dir });
+  await generatePlugins({ pluginsDir: dir });
   const { pluginModules } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] };
   skipped = registerPlugins(pluginModules).errors;
 });
