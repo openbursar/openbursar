@@ -1,11 +1,11 @@
 # OpenBursar
 
-**Your own finance dashboard and MCP server, on your own Cloudflare account.**
+**Your financial data, privately readable by your AI.**
 
-OpenBursar connects your bank, credit card and brokerage accounts, keeps a full history in your own database, and gives you two ways in:
+OpenBursar keeps your bank, card and brokerage accounts in a database you own, and gives your AI assistant a read-only connector to it. One click puts it on your own Cloudflare account: no server, no Docker and no database to look after.
 
-- **A private dashboard**: net worth over time, spending, transactions, holdings.
-- **A remote MCP server**: Claude (claude.ai, Claude Code, the API) or any MCP client can answer questions like *"how much did we spend on restaurants this quarter vs last?"* or *"what's my allocation?"*
+- **Ask your assistant.** OpenBursar is a remote MCP server with sign-in and a consent page. Claude, ChatGPT, VS Code, Gemini CLI and other MCP clients can answer questions like *"how much did we spend on restaurants this quarter vs last?"* or *"what's my allocation?"*
+- **Or read it yourself.** A private dashboard shows net worth over time, spending, transactions and holdings, from the same numbers.
 
 Every deployment belongs to you alone. It uses your database, your provider keys and your login. Nobody else, including the maintainers, ever sees your data.
 
@@ -13,29 +13,30 @@ Every deployment belongs to you alone. It uses your database, your provider keys
 
 ![Overview](docs/screenshots/overview.png)
 
+## Setup (about 10 minutes)
+
+1. **Click Deploy to Cloudflare.** It copies this repository into your GitHub account, creates the database and storage, and builds your site. It asks for one secret, `OWNER_PASSPHRASE`: one long random phrase (12+ characters, ideally 20+). Keep it in a password manager.
+2. **Open your site** and claim it: enter the passphrase once and create a passkey.
+3. **Choose a data source** on the setup checklist: Plaid, SimpleFIN + SnapTrade, a CSV file, or the demo household.
+4. **Connect your AI assistant**: add `https://<your-site>/api/mcp` as a custom connector and approve it with your passkey.
+
+You need Cloudflare and GitHub accounts. The Workers Free plan works; Workers Paid ($5/month) is recommended for more headroom.
+
+Step by step: [docs/setup.md](docs/setup.md). Connecting assistants: [docs/connect-your-assistant.md](docs/connect-your-assistant.md).
+
+**Rather run it on your own machine?** OpenBursar also runs as a Docker container with one SQLite file: see [docs/docker.md](docs/docker.md). Agents on the same machine can connect over stdio without public HTTPS: see [docs/local-mcp.md](docs/local-mcp.md).
+
 ## What you get
 
 | | |
 |---|---|
-| **History** | Daily balance and holdings snapshots build net-worth and portfolio history, plus up to 24 months of transactions on the first sync. |
-| **Agent-ready** | MCP tools: `overview`, `search_transactions`, `spending_summary`, `get_net_worth`, `get_holdings`, `get_portfolio_history`, `get_investment_activity`, `find_recurring`, `list_accounts`, `refresh`, a read-only `query_sql`, and your own saved queries (`list_saved_queries`, `q_<slug>`). |
+| **History** | Daily balance and holdings snapshots build net-worth and portfolio history, plus up to 24 months of transactions on the first Plaid sync. |
+| **Agent-ready** | MCP tools: `overview`, `search_transactions`, `spending_summary`, `get_net_worth`, `get_holdings`, `get_portfolio_history`, `get_investment_activity`, `find_recurring`, `list_accounts`, `refresh`, a read-only `query_sql`, and your own saved queries (`list_saved_queries`, `q_<slug>`). Installed plugins can add more. |
 | **Passkey login** | No passwords and no Google or GitHub OAuth app to create. You claim the site with a setup code and a passkey. |
-| **OAuth that just works** | The MCP endpoint speaks OAuth 2.1 with dynamic client registration. Add it as a custom connector in claude.ai and approve it once. |
+| **A standard connector** | The MCP endpoint speaks OAuth 2.1 with dynamic client registration, so assistants register themselves. You approve each one once, on a consent page that shows where it will return to. |
 | **Read-only** | No code path moves money. |
-| **Try before you connect** | One click loads a demo household with 13 months of data, so you can test the dashboard and Claude before you have any bank keys. |
+| **Try before you connect** | One click loads a demo household with 13 months of data, so you can try the dashboard and your assistant before you have any bank keys. |
 | **Pluggable providers** | [Plaid](docs/plaid.md) is the default (banks, cards and brokerages in one). [SimpleFIN](docs/simplefin.md) (about $15/year, banks and cards) plus [SnapTrade](docs/snaptrade.md) (free Personal tier, brokerages) is the no-approval alternative. [CSV import](docs/csv-import.md) and demo data are included. Providers only fetch and normalize data; the core does the rest. |
-
-## Setup (about 10 minutes)
-
-1. **Click Deploy to Cloudflare.** It copies this repo into your GitHub account, creates the D1 database and KV namespace, and sets up Workers Builds so every push redeploys. You'll be asked for one secret: `OWNER_PASSPHRASE` (12+ characters, ideally 20+). It is also your setup code, so keep it in a password manager.
-2. **Open your site** (`https://openbursar.<your-subdomain>.workers.dev`). Enter the setup code and create a passkey. The setup page then walks you through the rest:
-   - Choose a data source. Default: paste your [Plaid](https://dashboard.plaid.com) keys (Sandbox works immediately). Or use SimpleFIN + SnapTrade, import a CSV, or load demo data.
-   - Connect an account.
-   - Add `https://<your-site>/api/mcp` to Claude as a custom connector.
-
-You need a Cloudflare account and a GitHub account, plus a data provider. The Workers Free plan works; Workers Paid ($5/month) is recommended for more CPU and bundle-size headroom.
-
-Full walkthrough: [docs/setup.md](docs/setup.md). Plaid details: [docs/plaid.md](docs/plaid.md). Connecting Claude and other clients: [docs/connect-claude.md](docs/connect-claude.md).
 
 ## How it works
 
@@ -72,19 +73,20 @@ npm run migrate:local            # apply migrations to a local D1
 npm run dev                      # build the client bundle and run in the local Workers runtime (wrangler dev)
 ```
 
-## Local MCP
-
-Local agents (Claude Desktop, Claude Code) can connect without public HTTPS or OAuth, over stdio (`node dist/server.mjs mcp`) or localhost HTTP with `MCP_TOKEN`. See [docs/local-mcp.md](docs/local-mcp.md) for copy-paste configs.
+To run the Node server instead (the one the Docker image uses): `npm run build && npm run build:server`, then `node dist/server.mjs`. It needs Node 22.5 or later.
 
 ## Testing
 
 ```bash
 npm run test:unit    # no database
-npm test             # unit + D1 database + MCP/query_sql tests
+npm test             # unit, D1 database, MCP/query_sql and server tests
+npm run test:node    # the same database tests on node:sqlite
+npm run test:server  # the built Node server
 npm run typecheck
+npx wrangler deploy --dry-run   # prints the Worker bundle size
 ```
 
-Tests run in Node's built-in `node:test` against an in-memory local D1 (wrangler's `getPlatformProxy`), so they need no database service and no network. CI (`.github/workflows/ci.yml`) runs typecheck, tests, the client build and a bundle-size check on every push and pull request.
+`npm test` uses a built-in test passphrase; CI sets `OWNER_PASSPHRASE=ci-test-passphrase-0000000000`. Tests run in Node's built-in `node:test` against an in-memory local D1 (wrangler's `getPlatformProxy`), so they need no database service and no network. CI (`.github/workflows/ci.yml`) runs typecheck, tests, the client build and a dry-run deploy that prints the bundle size on every push and pull request.
 
 ## Status
 

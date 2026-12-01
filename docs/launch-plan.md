@@ -1,4 +1,9 @@
-# Launch plan (draft)
+# Launch plan (archived draft)
+
+> **Archived, out of date.** This draft was written for the old Vercel + Supabase version and a Claude-only pitch.
+> OpenBursar now runs on Cloudflare Workers (with Docker as the secondary path) and is positioned as "your financial
+> data, privately readable by your AI", for any MCP client. Kept for its channel list and checklist ideas; don't
+> quote its positioning, audiences or deploy steps.
 
 ## Positioning
 
