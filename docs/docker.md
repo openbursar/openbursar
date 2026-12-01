@@ -5,17 +5,19 @@ effort than the one before, and each unlocks more:
 
 | Path | Effort | What works |
 |---|---|---|
-| 1. **Try it** on `http://localhost:3000` | 2 minutes | The dashboard on that machine. Claude Code on that machine. |
-| 2. **Private** with Tailscale Serve | 15 minutes | HTTPS on your own devices (your tailnet). Dashboard and Claude Code from those devices. |
-| 3. **Public** with a Cloudflare Tunnel (or Tailscale Funnel, or your own reverse proxy) | 30+ minutes, and a domain | Everything above, plus **claude.ai**. Only this path works with claude.ai. It is more work than the Cloudflare "Deploy" button, so if claude.ai is all you want, use that instead. |
+| 1. **Try it** on `http://localhost:3000` | 2 minutes | The dashboard on that machine. Terminal and editor agents on that machine. |
+| 2. **Private** with Tailscale Serve | 15 minutes | HTTPS on your own devices (your tailnet). Dashboard and terminal agents from those devices. |
+| 3. **Public** with a Cloudflare Tunnel (or Tailscale Funnel, or your own reverse proxy) | 30+ minutes, and a domain | Everything above, plus **web and mobile AI assistants** such as Claude or ChatGPT. Only this path works with them. It is more work than the Cloudflare "Deploy" button, so if a web assistant is all you want, use that instead. |
 
-| Address you open | Dashboard login | claude.ai | Claude Code | Claude Desktop app |
-|---|---|---|---|---|
-| `http://localhost:3000` | yes, same machine | no | yes, same machine | not through its connector screen; use `MCP_TOKEN` with a bridge such as `mcp-remote` |
-| A LAN address such as `http://192.168.1.5:3000` or `http://nas.local:3000` | **no**: browsers refuse passkeys on plain HTTP and on IP addresses | no | no | no |
-| Tailscale Serve (`https://name.tailnet.ts.net`) | yes, tailnet devices | no | yes, tailnet devices | as the localhost row |
-| Tailscale Funnel | yes | yes (untested) | yes | yes |
-| Cloudflare Tunnel or reverse proxy on your own domain | yes | yes | yes | yes |
+"Web assistants" here means assistants that add connectors from their company's cloud: claude.ai and the Claude desktop and mobile apps, ChatGPT, Mistral. "Terminal and editor agents" run on your computer and connect from it: Claude Code, Gemini CLI, VS Code with Copilot, Goose, Zed. Both kinds are covered in [connect-your-assistant.md](connect-your-assistant.md).
+
+| Address you open | Dashboard login | Web assistants | Terminal and editor agents |
+|---|---|---|---|
+| `http://localhost:3000` | yes, same machine | no; on that machine use stdio instead ([local-mcp.md](local-mcp.md)) | yes, same machine |
+| A LAN address such as `http://192.168.1.5:3000` or `http://nas.local:3000` | **no**: browsers refuse passkeys on plain HTTP and on IP addresses | no | no |
+| Tailscale Serve (`https://name.tailnet.ts.net`) | yes, tailnet devices | no | yes, tailnet devices |
+| Tailscale Funnel | yes | yes (untested) | yes |
+| Cloudflare Tunnel or reverse proxy on your own domain | yes | yes | yes |
 
 Because of that second row, the container only publishes on `127.0.0.1`. Do not change that to expose it on your
 network; add HTTPS instead.
@@ -24,12 +26,17 @@ network; add HTTPS instead.
 
 You need Docker with Compose (Docker Desktop, or Docker Engine on Linux).
 
+> **No ready-made image yet.** The image this guide pulls, `ghcr.io/openbursar/openbursar:release`, has not been
+> published for the current version. Until it is, build it yourself: clone the repository
+> (`git clone https://github.com/openbursar/openbursar && cd openbursar`), skip the `curl` line below, and start with
+> `docker compose up -d --build`. The rest of this guide is the same.
+
 ```sh
-mkdir openbursar && cd openbursar
-curl -fsSLO https://raw.githubusercontent.com/<owner>/openbursar/main/docker-compose.yml
+mkdir openbursar && chmod 700 openbursar && cd openbursar   # only you can open this folder
+curl -fsSLO https://raw.githubusercontent.com/openbursar/openbursar/release/docker-compose.yml
 # one long random phrase, 20+ characters; keep a copy in your password manager
 openssl rand -base64 24 > passphrase.txt
-chmod 444 passphrase.txt     # the container runs as an unprivileged user and must be able to read it
+chmod 444 passphrase.txt     # the container's user must read it; the folder above keeps other users out
 docker compose up -d
 ```
 
@@ -41,7 +48,7 @@ The passphrase does two jobs: it is your setup code, and it derives the key that
 Check on it:
 
 ```sh
-docker compose ps            # "healthy" after about 15 seconds
+docker compose ps            # "healthy" after about 30 seconds ("starting" until then)
 docker compose logs -f openbursar
 ```
 
@@ -59,27 +66,28 @@ settings); add them under `environment:` in the compose file. Plain `docker run`
 
 ```sh
 docker run -d --name openbursar -p 127.0.0.1:3000:3000 -v openbursar-data:/data \
-  -e OWNER_PASSPHRASE='your long passphrase' ghcr.io/openbursar/openbursar:release
+  -v "$PWD/passphrase.txt:/run/secrets/owner_passphrase:ro" \
+  -e OWNER_PASSPHRASE_FILE=/run/secrets/owner_passphrase ghcr.io/openbursar/openbursar:release
 ```
 
-## Local use (Claude Desktop / Claude Code)
+## Local use (agents on the same machine)
 
-No tunnel needed: local Claude apps can talk to the container directly.
+No tunnel needed: an agent on the same machine can talk to the container directly.
 
-- **stdio** (Claude Desktop, Claude Code): Claude launches `docker exec -i openbursar node dist/server.mjs mcp`.
-- **localhost HTTP** (Claude Code): `http://localhost:3000/api/mcp` with `Authorization: Bearer $MCP_TOKEN`.
+- **stdio** (any client that launches local MCP servers, such as Claude Desktop, Claude Code, Goose or Zed): the client runs `docker exec -i openbursar node dist/server.mjs mcp`.
+- **localhost HTTP** (clients that accept a custom header, such as Claude Code or Gemini CLI): `http://localhost:3000/api/mcp` with `Authorization: Bearer $MCP_TOKEN`.
 
 Copy-paste configs are in [local-mcp.md](local-mcp.md).
 
-## Public HTTPS with a Cloudflare Tunnel (for claude.ai)
+## Public HTTPS with a Cloudflare Tunnel (for web assistants)
 
 You need a domain whose DNS is on Cloudflare.
 
 1. In the Cloudflare dashboard open **Zero Trust > Networks > Tunnels**, create a tunnel and copy its token.
 2. Add a **public hostname** to the tunnel, for example `bursar.example.com`, with service
    `http://openbursar:3000`.
-3. **Choose the hostname now.** Passkeys are tied to the hostname and cannot move to another one, and claude.ai
-   remembers it too. Quick tunnels (`trycloudflare.com`) get a new hostname on every start, so they do not work.
+3. **Choose the hostname now.** Passkeys are tied to the hostname and cannot move to another one, and every
+   assistant you connect remembers it too. Quick tunnels (`trycloudflare.com`) get a new hostname on every start, so they do not work.
 4. Start both containers:
 
    ```sh
@@ -88,11 +96,15 @@ You need a domain whose DNS is on Cloudflare.
    ```
 
    (Or put both lines in `.env`.) Open `https://bursar.example.com`, claim the instance and add a passkey.
-5. In claude.ai add a custom connector pointing at `https://bursar.example.com/api/mcp`.
+5. Add `https://bursar.example.com/api/mcp` to your AI assistant as a custom connector. See
+   [connect-your-assistant.md](connect-your-assistant.md).
 
-`BASE_URL` is trusted over whatever the browser sends, so a wrong value shows up as login failures, not as a
-security hole. If you use your own reverse proxy (Caddy, nginx, Traefik) instead, forward to `127.0.0.1:3000` and
-set `BASE_URL` to the public address.
+`BASE_URL` decides the address passkeys and sign-in use, so a wrong value shows up as login failures. If you use your
+own reverse proxy (Caddy, nginx, Traefik) instead, forward to `127.0.0.1:3000`, set `BASE_URL` to the public address,
+and make the proxy overwrite `X-Forwarded-Host` and `X-Forwarded-Proto` rather than pass on what the client sent.
+
+Once the site is public, so is `/api/mcp`. If you set `MCP_TOKEN`, make it long and random
+(`openssl rand -base64 32`), or leave it unset and use OAuth only.
 
 Tailscale users: `tailscale serve --bg 3000` gives you an HTTPS address on your tailnet; set `BASE_URL` to it.
 `tailscale funnel` makes it public and needs HTTPS certificates and the `funnel` attribute in your tailnet policy.
@@ -100,7 +112,7 @@ Tailscale users: `tailscale serve --bg 3000` gives you an HTTPS address on your 
 ## Where your data lives
 
 Everything is in one SQLite file, `openbursar.db`, in the `openbursar-data` Docker volume (mounted at `/data`).
-The container is read-only except for that volume. If you swap the volume for a folder (`./data:/data`), the folder
+The container is read-only except for that volume and a temporary `/tmp`. If you swap the volume for a folder (`./data:/data`), the folder
 must be writable by uid 1000; otherwise the container stops and the log names the user id it needs.
 
 ## Backups
@@ -137,5 +149,5 @@ Building from source instead: `docker compose build` uses the `Dockerfile` in th
   different user. `chown` it to that uid, or use a named volume.
 - **`BASE_URL ... must be https://`**: you set a plain `http://` address that is not localhost. Add HTTPS.
 - **Passkey prompt never appears**: you are on a LAN address or plain HTTP. Use `localhost` or an HTTPS hostname.
-- **claude.ai cannot connect**: check `https://<your host>/healthz` loads from outside, and that `BASE_URL` matches
+- **A web assistant cannot connect**: check `https://<your host>/healthz` loads from outside, and that `BASE_URL` matches
   the address exactly (no trailing path).

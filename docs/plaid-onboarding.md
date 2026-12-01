@@ -1,10 +1,15 @@
 # Plaid onboarding experience (design)
 
-**Goal:** get a new user from "just deployed" to "Claude answered a question about my money" in under 10 minutes, **before** Plaid approves them for Production (that approval can take days). Then make going live a guided, copy-paste process.
+> **Historical design note.** This is the plan written before the setup page was built. The shipped app differs:
+> setup is a checklist, not a wizard; the button is **Test and save keys**; settings live in `fin_settings`; there is
+> no `OWNER_EMAILS`, `TOKEN_ENC_KEY`, `/api/setup/*` or `/api/sync-status`; and there is no staged progress panel (the checklist shows a simple
+> "Importing…" indicator) or go-live checklist. For how setup works today, read [setup.md](setup.md) and [plaid.md](plaid.md).
+
+**Goal:** get a new user from "just deployed" to "their AI assistant answered a question about their money" in under 10 minutes, **before** Plaid approves them for Production (that approval can take days). Then make going live a guided, copy-paste process.
 
 ## Principles
 
-1. **Sandbox first, with no Plaid Link required.** One click creates a test bank server-side with `/sandbox/public_token/create`. Data appears immediately, and the user can try the dashboard and Claude on it right away.
+1. **Sandbox first, with no Plaid Link required.** One click creates a test bank server-side with `/sandbox/public_token/create`. Data appears immediately, and the user can try the dashboard and their AI assistant on it right away.
 2. **Keys go in the app, not the deploy form.** You can deploy with nothing but `OWNER_EMAILS`. Plaid keys are pasted on the setup page, validated on the spot, and stored encrypted in `fin.settings`. Env vars still override, for people who prefer them. Switching Sandbox → Production is a form change, with no redeploy.
 3. **Every error comes with a fix.** Plaid error codes are mapped to plain language and a next step, e.g. `INVALID_API_KEYS` → "This secret is for Production but the environment is set to Sandbox."
 4. **Show progress.** The first sync takes minutes, so a live progress panel shows what is happening instead of an empty page.
@@ -12,7 +17,7 @@
 ## Setup wizard (`/setup`, shown until complete; reachable later from Settings)
 
 ```
-① Plaid keys ──► ② Try it with a test bank ──► ③ Connect Claude ──► ④ Go live ──► ⑤ Connect real accounts
+① Plaid keys ──► ② Try it with a test bank ──► ③ Connect an AI  ──► ④ Go live ──► ⑤ Connect real accounts
    (2 min)          (1 click)                    (1 min)               (guided)      (Plaid Link)
 ```
 
@@ -27,8 +32,8 @@
 - A live progress panel: *Creating test bank ✓ → Found 9 accounts ✓ → Loading transactions… (Plaid backfills in the background; usually under 1 min in Sandbox) → Holdings ✓*
 - Links to the dashboard when done.
 
-### ③ Connect Claude
-- Shows the MCP URL with a copy button, plus 3 tabs: claude.ai / Claude Code / API, each with exact steps.
+### ③ Connect an AI assistant
+- Shows the MCP URL with a copy button, plus a tab per common client, each with exact steps.
 - **"Waiting for connection…"** turns green the first time an MCP request succeeds. The app records the last MCP call per client.
 - Suggested first prompt with a copy button: *"Give me an overview of my finances."*
 
@@ -65,7 +70,7 @@ Each connection is a card:
 
 - **Reconnect** opens Link in update mode. There is no data loss and the cursor is kept.
 - Menu: *Sync now*, *Hide account from totals*, *Rename*, **Remove connection**. Removal calls `/item/remove` so Plaid stops billing, then deletes the data after a confirmation that offers to keep history.
-- Problems are surfaced in three places: a banner on every dashboard page, `overview.data.connections` in MCP (so Claude can say "your Contoso Card connection needs re-login"), and optional email later.
+- Problems are surfaced in three places: a banner on every dashboard page, `overview.data.connections` in MCP (so the agent can say "your Contoso Card connection needs re-login"), and optional email later.
 
 ## Plaid error → message map (excerpt)
 

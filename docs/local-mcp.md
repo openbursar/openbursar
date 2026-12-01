@@ -1,6 +1,7 @@
 # Local MCP (stdio and localhost)
 
-Two ways to connect a local agent (Claude Desktop, Claude Code, any MCP client) with no public HTTPS and no OAuth.
+Two ways to connect an AI agent on the same machine with no public HTTPS and no OAuth. These work with the Node
+server and the Docker image. For a site on Cloudflare, use [connect-your-assistant.md](connect-your-assistant.md).
 
 ## 1. stdio: `node dist/server.mjs mcp`
 
@@ -15,7 +16,10 @@ Serves the same tools as the HTTP endpoint over the MCP stdio transport, against
   syncs providers and must decrypt their stored secrets, so it works only when the passphrase is set; without it
   `refresh` returns an "unavailable" error that says so. The running server still syncs on its own schedule.
 
-### Claude Desktop (`claude_desktop_config.json`)
+### Config file clients
+
+The example below is for Claude Desktop (`claude_desktop_config.json`). Many other clients that launch local servers
+use the same `mcpServers` shape; check your client's documentation for its file and format.
 
 Running on the host (database file on disk):
 
@@ -46,7 +50,9 @@ Against a Docker container (use your container name; the image's default `OB_DB_
 
 (`-i` keeps stdin open; do not pass `-t`.)
 
-### Claude Code
+### Command-line clients
+
+Claude Code:
 
 ```bash
 claude mcp add openbursar -- node /path/to/openbursar/dist/server.mjs mcp
@@ -59,10 +65,14 @@ claude mcp add openbursar -- docker exec -i openbursar node dist/server.mjs mcp
 Set `MCP_TOKEN` (a long random string) in the server's environment; `/api/mcp` then accepts
 `Authorization: Bearer <MCP_TOKEN>` without OAuth.
 
+The token must be at least 16 characters; a shorter one is ignored. For example, with Claude Code:
+
 ```bash
 export MCP_TOKEN=...   # same value the server was started with
 claude mcp add --transport http openbursar http://localhost:3000/api/mcp \
   --header "Authorization: Bearer $MCP_TOKEN"
 ```
 
-Only use this over `localhost` or another trusted network: the token is a static bearer secret.
+Any client that lets you add an HTTP server with a custom header works the same way.
+
+Only send the token to `localhost` on your own computer, or over HTTPS. Never send it over plain HTTP across a network: it is a static secret that gives full read access. Generate it randomly, for example with `openssl rand -base64 32`.
