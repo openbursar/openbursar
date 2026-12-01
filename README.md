@@ -84,9 +84,12 @@ npm run test:node    # the same database tests on node:sqlite
 npm run test:server  # the built Node server
 npm run typecheck
 npx wrangler deploy --dry-run   # prints the Worker bundle size
+npm run check:docs   # links and anchors in README and docs/, and every label in docs/ui-labels.txt
 ```
 
-`npm test` uses a built-in test passphrase; CI sets `OWNER_PASSPHRASE=ci-test-passphrase-0000000000`. Tests run in Node's built-in `node:test` against an in-memory local D1 (wrangler's `getPlatformProxy`), so they need no database service and no network. CI (`.github/workflows/ci.yml`) runs typecheck, tests, the client build and a dry-run deploy that prints the bundle size on every push and pull request.
+`npm test` uses a built-in test passphrase; CI sets `OWNER_PASSPHRASE=ci-test-passphrase-0000000000`. Tests run in Node's built-in `node:test` against an in-memory local D1 (wrangler's `getPlatformProxy`), so they need no database service and no network. CI (`.github/workflows/ci.yml`) runs typecheck, tests, the docs check, the client build and a dry-run deploy that prints the bundle size on every push and pull request.
+
+`npm run check:docs` fails on a link to a missing file, an anchor with no matching heading, or a line in `docs/ui-labels.txt` that no longer appears in `src/` or `lib/`. It doesn't understand links with a `?query`, reference-style links (`[text][ref]`) or `_underscore_` emphasis in headings, so write docs without them.
 
 ## Status
 
