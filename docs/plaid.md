@@ -1,8 +1,8 @@
 ---
 slug: "plaid"
 title: "Plaid: from Sandbox to Production"
-time: "About 10 minutes for Sandbox; Production approval can take days"
-cost: "Plaid's free Trial plan covers up to 10 institutions; check Plaid's pricing beyond that"
+time: "About 10 minutes for Sandbox, plus Plaid's review of your Trial plan application"
+cost: "Free on Plaid's Trial plan (up to 10 bank connections); check Plaid's pricing beyond that"
 needs: "A Plaid account"
 outcome: "Banks, cards and brokerages syncing daily, with up to 24 months of history"
 time_checked: false  # estimate; time it on a clean account before publishing
@@ -10,7 +10,7 @@ time_checked: false  # estimate; time it on a clean account before publishing
 
 # Plaid: from Sandbox to Production
 
-Plaid is OpenBursar's default data source: banks, cards and brokerages in one, with up to 24 months of history and categories. You start in **Sandbox**, which uses fake banks and works right away, and move to **Production** once Plaid approves your account.
+Plaid is OpenBursar's default data source: banks, cards and brokerages in one, with up to 24 months of history and categories. You start in **Sandbox**, which uses fake banks and works right away, and move to **Production** (your real accounts) on Plaid's free **Trial plan**.
 
 ## Sandbox
 
@@ -23,7 +23,9 @@ Plaid is OpenBursar's default data source: banks, cards and brokerages in one, w
 
 ## Production
 
-1. In the Plaid dashboard, request Production access and enable **Transactions** and **Investments**. Plaid reviews the request, which can take days. For a personal or household tool, say so.
+**What you need first:** a Plaid team created on or after April 15, 2026, in the US or Canada. Those teams can use Plaid's free Trial plan, which gives real Production data for up to 10 bank connections. Older teams, and anyone based in or serving the EU or UK, need a paid plan instead; see [Plaid's billing page](https://plaid.com/docs/account/billing/).
+
+1. In the Plaid dashboard, verify your email address, then apply for the Trial plan from the dashboard home page (or at [dashboard.plaid.com/trial-plan](https://dashboard.plaid.com/trial-plan)). Ask for **Transactions** and **Investments**; both are included in the Trial plan. For a personal or household tool, say so.
 2. Add the redirect address that banks such as Chase and Bank of America need when they sign you in on their own site. In Plaid, open **Developers → API → Allowed redirect URIs** and add:
 
    ```
@@ -31,11 +33,11 @@ Plaid is OpenBursar's default data source: banks, cards and brokerages in one, w
    ```
 
    The setup page shows the exact value with a copy button. Plaid may also ask you to finish its institution-registration steps for some banks.
-3. When Plaid approves you, paste your **Production** secret in OpenBursar (setup page or **Settings → Data sources**), choose **Production (real accounts)** and click **Test and save keys**. No redeploy is needed.
+3. When your Trial plan is active, paste your **Production** secret in OpenBursar (setup page or **Settings → Data sources**), choose **Production (real accounts)** and click **Test and save keys**. No redeploy is needed.
 4. Connect your real accounts with **Connect a bank or card** or **Connect a brokerage**.
 5. Remove the Sandbox test bank in **Settings → Accounts**. Sandbox connections stop working once you switch.
 
-Plaid's free Trial plan covers up to 10 connected institutions for the life of your Plaid account, so removing and re-adding a bank uses up a slot.
+The Trial plan allows 10 bank connections (Plaid calls each one an Item) for the life of your Plaid team. Removing a connection does not give the slot back, so removing and re-adding a bank uses up another one. After 10, Plaid asks you to move to a paid plan to add more.
 
 ### Setting keys as environment variables instead
 
