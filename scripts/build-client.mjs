@@ -32,6 +32,7 @@ const result = await build({
   outdir, bundle: true, minify: true, format: "esm", target: "es2022", platform: "browser", metafile: true, logLevel: "warning",
   jsx: "automatic", jsxImportSource: "hono/jsx/dom", plugins: [domHooks], tsconfig: path.join(root, "tsconfig.json"),
   entryNames: "[name]",
+  external: ["/fonts/*"], // self-hosted fonts in public/fonts are served as-is, not bundled
   define: { "process.env.NODE_ENV": '"production"' },
 });
 for (const [f, m] of Object.entries(result.metafile.outputs)) console.log(`${path.relative(root, f)}  ${(m.bytes / 1024).toFixed(1)} KiB`);
