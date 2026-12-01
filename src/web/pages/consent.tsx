@@ -1,5 +1,5 @@
 import type { C } from "../ctx";
-import { IconCheck, IconWarn, IconX, Logo } from "../../ui/icons";
+import { IconCheck, IconWarn, IconX } from "../../ui/icons";
 
 
 // Rendered only for the Worker's /authorize handler (src/authorize.ts), which parses the OAuth request, binds the
@@ -22,7 +22,10 @@ function Expired() {
   return (
     <main className="center-page">
       <div className="auth-card wide">
-        <div className="row"><Logo /><b>OpenBursar</b></div>
+        <div className="bare-mast">
+          <span className="word"><span className="word-b" aria-hidden="true">B</span>OpenBursar</span>
+          <div className="dbl" />
+        </div>
         <h1>This request has expired</h1>
         <p>Go back to the app and try connecting again.</p>
       </div>
@@ -40,7 +43,10 @@ export function ConsentPage(ctx: C) {
   return (
     <main className="center-page">
       <div className="auth-card wide">
-        <div className="row"><Logo /><b>OpenBursar</b></div>
+        <div className="bare-mast">
+          <span className="word"><span className="word-b" aria-hidden="true">B</span>OpenBursar</span>
+          <div className="dbl" />
+        </div>
         <h1>Allow {c.clientName} to read your finances?</h1>
         <div className="client-block">
           <div><b>{c.clientName}</b></div>
