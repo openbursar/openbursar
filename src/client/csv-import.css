@@ -6,6 +6,7 @@
 .csv-step-n { width:20px; height:20px; border-radius:0; display:grid; place-items:center; font:600 11.5px/1 var(--font-sans); font-variant-numeric:tabular-nums; color:var(--text-2); box-shadow:inset 0 0 0 1.5px var(--text-3); }
 .is-current .csv-step-n { background:var(--text); color:var(--bg); box-shadow:none; }
 .is-done .csv-step-n { background:var(--positive); color:var(--bg); box-shadow:none; }
+@media (forced-colors: active) { .csv-step-n { border:1.5px solid CanvasText; box-shadow:none; } }
 
 .csv-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; text-align:center; min-height:140px; padding:24px; border:1px dashed var(--border-strong); border-radius:0; cursor:pointer; font-size:13px; }
 .csv-drop:hover, .csv-drop.is-drag, .csv-drop:focus-within { border-color:var(--accent); background:var(--accent-soft); }

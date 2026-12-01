@@ -135,7 +135,7 @@ export const CsvImport = island("CsvImport", function CsvImport({ existing, base
       <ol className="csv-steps" aria-label="Import progress">
         {STEPS.map((s, i) => (
           <li key={s} className={i === step ? "is-current" : i < step ? "is-done" : ""} aria-current={i === step ? "step" : undefined}>
-            <span className="csv-step-n">{i < step ? <IconCheck size={12} /> : i + 1}</span>{s}
+            <span className="csv-step-n">{i < step ? <IconCheck size={12} /> : i + 1}</span>{s}{i < step ? <span className="sr-only"> (done)</span> : null}
           </li>
         ))}
       </ol>
