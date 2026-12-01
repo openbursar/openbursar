@@ -1,11 +1,16 @@
 // query_sql on D1: execution, row cap, parameter binding for saved queries, and the schema conventions that keep
 // the validator sound (CI check: the allowed-name list matches the real agent_* views).
-import { closeDb, migrationFiles, migrationStatements, resetData, seedDemo, startDb, T } from "../helpers/db";
+import { closeDb, migrationFiles, migrationStatements, resetData, seedDemo, startDb, T, today } from "../helpers/db";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { readonlyQuery } from "../../lib/db";
 import { AGENT_VIEWS } from "../../lib/sql-sandbox";
 import { listSavedQueries, runSavedQuery, saveQuery, validateQueryInput } from "../../lib/saved-queries";
+import { migrate } from "../../lib/runtime/migrate";
+import { openNodeSqlite } from "../../lib/runtime/node-sqlite";
 
 before(async () => { await startDb(); await resetData(); await seedDemo(); });
 after(closeDb);
@@ -90,6 +95,95 @@ describe("saved queries: parameters are bound, never spliced", () => {
     const monthly = qs.find((q) => q.slug === "monthly_category_spend")!;
     const may = await runSavedQuery(monthly, { month: "2026-05-17" });
     assert.ok(may.rows.every((r) => Number(r.spent) > 0));
+  });
+
+  test("seeded spending queries exclude hidden accounts, EUR accounts and EUR transactions", async () => {
+    const qs = await listSavedQueries();
+    const monthly = qs.find((q) => q.slug === "monthly_category_spend")!;
+    const merchants = qs.find((q) => q.slug === "largest_merchants")!;
+    const t = today();
+    const [conn] = await T`select id from fin_connections limit 1`;
+    const [chk] = await T`select id from fin_accounts where external_id = 'chk' and connection_id = ${conn.id}`;
+    const [hid] = await T`
+      insert into fin_accounts (connection_id, external_id, name, type, currency, current_balance_cents, hidden)
+      values (${conn.id}, 'sq-hid', 'Hidden SQ', 'depository', 'USD', 1000, 1) returning id`;
+    const [eur] = await T`
+      insert into fin_accounts (connection_id, external_id, name, type, currency, current_balance_cents, hidden)
+      values (${conn.id}, 'sq-eur', 'Euro SQ', 'depository', 'EUR', 1000, 0) returning id`;
+    await T`insert into fin_transactions (connection_id, external_id, account_id, date, amount_cents, currency, description, merchant, category_provider)
+            values (${conn.id}, 'sq-eur-tx', ${chk.id}, ${t}, -777700, 'EUR', 'SQ EUR TX', 'SQ EUR Merchant', 'TRAVEL'),
+                   (${conn.id}, 'sq-hid-tx', ${hid.id}, ${t}, -888800, 'USD', 'SQ HID TX', 'SQ Hidden Merchant', 'TRAVEL'),
+                   (${conn.id}, 'sq-eur-acct', ${eur.id}, ${t}, -999900, null, 'SQ EUR ACCT', 'SQ Euro Acct Merchant', 'TRAVEL')`;
+    try {
+      const mRes = await runSavedQuery(monthly, { month: t });
+      const lmRes = await runSavedQuery(merchants, { since: t });
+      const merchantNames = new Set(lmRes.rows.map((r) => String(r.merchant)));
+      assert.ok(!merchantNames.has("SQ EUR Merchant"));
+      assert.ok(!merchantNames.has("SQ Hidden Merchant"));
+      assert.ok(!merchantNames.has("SQ Euro Acct Merchant"));
+      assert.ok(mRes.rows.every((r) => Number(r.spent) < 7777));
+    } finally {
+      await T`delete from fin_transactions where external_id = 'sq-eur-tx'`;
+      await T`delete from fin_accounts where id in (${hid.id}, ${eur.id})`;
+    }
+  });
+
+  test("0013_spend_scope rewrites unedited seeded queries and leaves user-edited ones untouched", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "spend-scope-mig-"));
+    const scratch = openNodeSqlite(":memory:");
+    try {
+      for (const f of readdirSync("migrations").filter((f) => f.endsWith(".sql") && !f.startsWith("0013"))) {
+        cpSync(path.join("migrations", f), path.join(dir, f));
+      }
+      await migrate(scratch, dir);
+
+      const customSql = "select merchant, count(*) as n from agent_transactions group by merchant limit 5";
+      const customDesc = "My custom merchants query";
+      await scratch.prepare("update fin_saved_queries set sql = ?1, description = ?2 where slug = 'largest_merchants'").bind(customSql, customDesc).run();
+
+      cpSync("migrations/0013_spend_scope.sql", path.join(dir, "0013_spend_scope.sql"));
+      assert.deepEqual(await migrate(scratch, dir), ["0013_spend_scope.sql"]);
+
+      const monthly = await scratch.prepare("select sql, description from fin_saved_queries where slug = 'monthly_category_spend'").first<{ sql: string; description: string }>();
+      const merchants = await scratch.prepare("select sql, description from fin_saved_queries where slug = 'largest_merchants'").first<{ sql: string; description: string }>();
+      assert.match(monthly!.sql, /join agent_accounts/i);
+      assert.match(monthly!.sql, /in_base_currency/);
+      assert.match(monthly!.description, /hidden accounts and other currencies left out/i);
+      assert.equal(merchants!.sql, customSql, "user-edited SQL is preserved");
+      assert.equal(merchants!.description, customDesc, "user-edited description is preserved");
+    } finally {
+      scratch.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("0013_spend_scope rewrites unedited largest_merchants and preserves description-only edits", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "spend-scope-mig2-"));
+    const scratch = openNodeSqlite(":memory:");
+    try {
+      for (const f of readdirSync("migrations").filter((f) => f.endsWith(".sql") && !f.startsWith("0013"))) {
+        cpSync(path.join("migrations", f), path.join(dir, f));
+      }
+      await migrate(scratch, dir);
+
+      const customDesc = "My custom category description";
+      await scratch.prepare("update fin_saved_queries set description = ?1 where slug = 'monthly_category_spend'").bind(customDesc).run();
+
+      cpSync("migrations/0013_spend_scope.sql", path.join(dir, "0013_spend_scope.sql"));
+      assert.deepEqual(await migrate(scratch, dir), ["0013_spend_scope.sql"]);
+
+      const monthly = await scratch.prepare("select sql, description from fin_saved_queries where slug = 'monthly_category_spend'").first<{ sql: string; description: string }>();
+      const merchants = await scratch.prepare("select sql, description from fin_saved_queries where slug = 'largest_merchants'").first<{ sql: string; description: string }>();
+      assert.match(monthly!.sql, /join agent_accounts/i);
+      assert.match(monthly!.sql, /in_base_currency/);
+      assert.equal(monthly!.description, customDesc, "description-only custom edit is preserved when sql updates");
+      assert.match(merchants!.sql, /join agent_accounts/i);
+      assert.match(merchants!.sql, /in_base_currency/);
+      assert.match(merchants!.description, /hidden accounts and other currencies left out/i);
+    } finally {
+      scratch.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("an injection attempt in a text parameter is just an inert value", async () => {
