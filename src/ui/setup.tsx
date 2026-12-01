@@ -8,6 +8,7 @@ import { ActionButton, CopyField, PlaidLinkButton, SyncPoller } from "../islands
 import { PlaidKeysForm } from "../islands/setup-forms";
 import { ProviderConnectForm, providerName } from "./provider-forms";
 import { IconCheck, IconWarn } from "./icons";
+import { SETUP_STEP_TITLES } from "./setup-steps";
 
 type State = "done" | "current" | "todo" | "fail" | "optional";
 type Step = { key: string; title: string; required: boolean; done: boolean; failed?: boolean; aside?: Child; detail?: Child };
@@ -19,23 +20,23 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
   const steps: Step[] = [];
 
   steps.push({
-    key: "env", title: "Secret (OWNER_PASSPHRASE)", required: true, done: infra.env.ok, failed: !infra.env.ok,
+    key: "env", title: SETUP_STEP_TITLES.env, required: true, done: infra.env.ok, failed: !infra.env.ok,
     detail: <>
       <div className="errbox">{infra.env.detail}</div>
       <p>Add the missing values in Cloudflare: Workers &amp; Pages → your Worker → Settings → Variables and Secrets. <code>OWNER_PASSPHRASE</code> is the secret you chose at deploy time; it is also your setup code. Then redeploy.</p>
     </>,
   });
   steps.push({
-    key: "db", title: "Database (D1) and migrations", required: true, done: infra.db.ok, failed: !infra.db.ok,
+    key: "db", title: SETUP_STEP_TITLES.db, required: true, done: infra.db.ok, failed: !infra.db.ok,
     detail: <div className="errbox">{infra.db.detail}</div>,
   });
   steps.push({
-    key: "enc", title: "Encryption key", required: true, done: infra.encryption.ok, failed: !infra.encryption.ok,
+    key: "enc", title: SETUP_STEP_TITLES.enc, required: true, done: infra.encryption.ok, failed: !infra.encryption.ok,
     aside: infra.encryption.ok ? `from ${infra.encryption.detail}` : undefined,
     detail: <div className="errbox">{infra.encryption.detail}</div>,
   });
   steps.push({
-    key: "signin", title: "Sign in as the owner", required: true, done: signedIn,
+    key: "signin", title: SETUP_STEP_TITLES.signin, required: true, done: signedIn,
     aside: signedIn ? `${passkeys.length} ${passkeys.length === 1 ? "passkey" : "passkeys"}` : undefined,
     detail: <>
       <p>Enter your setup code and create a passkey. Face ID, Touch ID, Windows Hello or your password manager then signs you in.</p>
@@ -54,7 +55,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       return names;
     })();
     steps.push({
-      key: "source", title: "Choose a data source", required: true, done: data.configured.length > 0 || hasConn,
+      key: "source", title: SETUP_STEP_TITLES.source, required: true, done: data.configured.length > 0 || hasConn,
       aside: sourceNames.length ? sourceNames.join(" + ") : undefined,
       detail: <>
         <p><b>Plaid</b> connects almost every US bank, card and brokerage, with 24 months of history and categories. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a> and copy your keys from <b>Developers → Keys</b>. Sandbox works right away. For real accounts, apply for Plaid&rsquo;s free <a className="card-link" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noreferrer">Trial plan</a> (US and Canada, up to 10 bank connections); approval is usually quick.</p>
@@ -72,7 +73,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       </>,
     });
     steps.push({
-      key: "connect", title: "Connect your first account", required: true, done: hasConn && !syncing,
+      key: "connect", title: SETUP_STEP_TITLES.connect, required: true, done: hasConn && !syncing,
       aside: hasConn ? (syncing ? "Importing…" : `${data.conns.length} connected`) : undefined,
       detail: hasConn && syncing ? <>
         <p className="row"><span className="spinner" />Importing from {data.conns.find((c) => c.syncing)?.institution_name ?? "your bank"}… This usually takes under a minute. The page updates when it&rsquo;s done.</p>
@@ -91,7 +92,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       </>,
     });
     steps.push({
-      key: "ai", title: "Connect your AI assistant", required: false, done: !!data.mcp,
+      key: "ai", title: SETUP_STEP_TITLES.ai, required: false, done: !!data.mcp,
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
         <p>Add this address to your AI assistant as a custom connector. Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT and other MCP clients all work. You'll be asked to approve it with your passkey.</p>
