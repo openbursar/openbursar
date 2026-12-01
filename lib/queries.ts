@@ -14,6 +14,18 @@ async function dates() {
 /** Transfers between your own accounts and credit-card payments are not spending (providers/rules set is_transfer). */
 const NOT_TRANSFER = sql`not is_transfer`;
 
+/** Household base currency from fin_settings (default USD), matching migrations/0002_views.sql. */
+const BASE_CURRENCY = sql`(select coalesce((select json_extract(value,'$') from fin_settings where key='base_currency'),'USD'))`;
+
+/** Accounts that count toward totals: not hidden and in the household's base currency. */
+const ACCOUNT_IN_TOTALS = sql`account_id in (select id from fin_accounts where not hidden and coalesce(currency, ${BASE_CURRENCY}) = ${BASE_CURRENCY})`;
+
+/**
+ * Scope for spending/income totals and rankings: non-hidden, base-currency accounts and non-foreign transactions.
+ * Listings (searchTransactions, transactionTotals) intentionally omit this so hidden and other-currency rows stay visible.
+ */
+const IN_TOTALS = sql`(${ACCOUNT_IN_TOTALS} and (currency is null or currency = ${BASE_CURRENCY}))`;
+
 /**
  * agent_transactions without its two joins. D1 bills rows READ and the view reads a transaction + its account + its
  * connection per row, so every aggregate over it costs 3x. Use this for anything that only needs transaction columns
@@ -130,7 +142,7 @@ export async function searchTransactions(f: TxFilters, opts: { reviewState?: boo
   return { transactions, truncated: rows.length > limit, next_offset: rows.length > limit ? offset + limit : null };
 }
 
-/** Count and net total of the filtered set (Transactions page header). */
+/** Count and net total of the filtered listing (Transactions page header/pager; unfiltered by hidden/currency like searchTransactions). */
 export async function transactionTotals(f: TxFilters) {
   const r = await first(sql`select count(*) as n, round(coalesce(sum(amount), 0), 2) as net from ${TX_FLAT} where ${txWhere(f)}`);
   return { count: Number(r?.n ?? 0), net: Number(r?.net ?? 0) };
@@ -156,6 +168,7 @@ export async function spendingSummary(o: {
   const timeGroup = o.group_by === "month" || o.group_by === "week";
   const where = (start: string, end: string) => sql`
     date between ${start} and ${end}
+    and ${IN_TOTALS}
     ${o.exclude_transfers !== false ? sql`and ${NOT_TRANSFER}` : sql``}
     ${o.include_pending === false ? sql`and not pending` : sql``}
     ${o.account_id ? sql`and account_id = ${o.account_id}` : sql``}`;
@@ -292,7 +305,7 @@ export async function recurring(o: { direction?: "outflow" | "inflow"; active_on
     select id, direction, merchant, description, category, frequency, average_amount, last_amount,
            last_date, predicted_next_date, is_active, status, account
     from agent_recurring
-    where true
+    where (account_id is null or ${ACCOUNT_IN_TOTALS})
       ${o.direction ? sql`and direction = ${o.direction}` : sql``}
       ${o.active_only !== false ? sql`and is_active` : sql``}
     order by abs(average_amount) desc nulls last`);
@@ -324,14 +337,15 @@ export async function overview() {
     all(sql`select round(avg(spent), 2) as avg_spent from (
           select strftime('%Y-%m', date) as m, sum(case when amount < 0 then -amount else 0 end) as spent
           from ${TX_FLAT}
-          where date >= ${threeMonthsAgo.toISOString().slice(0, 10)} and date < ${monthStart} and ${NOT_TRANSFER}
+          where date >= ${threeMonthsAgo.toISOString().slice(0, 10)} and date < ${monthStart} and ${NOT_TRANSFER} and ${IN_TOTALS}
           group by 1)`),
     spendingSummary({ start_date: monthStart, end_date: today, group_by: "category", limit: 5 }),
     all(sql`select merchant, average_amount, predicted_next_date, frequency from agent_recurring
         where is_active and direction = 'outflow' and predicted_next_date between ${today} and ${isoDaysAgo(-14)}
+          and (account_id is null or ${ACCOUNT_IN_TOTALS})
         order by predicted_next_date`),
     all(sql`select date, merchant, amount, category, account from agent_transactions
-        where date >= ${isoDaysAgo(7)} and amount < 0 and ${NOT_TRANSFER} order by amount asc limit 5`),
+        where date >= ${isoDaysAgo(7)} and amount < 0 and ${NOT_TRANSFER} and ${IN_TOTALS} order by amount asc limit 5`),
     all(sql`select (select min(date) from fin_balance_snapshots) as history_since,
                (select min(date) from fin_transactions) as transactions_since,
                (select max(date) from fin_transactions) as latest_transaction`),
@@ -391,7 +405,7 @@ export async function spendingPace() {
     select substr(date, 1, 7) as m, cast(substr(date, 9, 2) as integer) as d,
            sum(case when amount < 0 then -amount else 0 end) as spent
     from ${TX_FLAT}
-    where date >= ${prev[0] + "-01"} and date <= ${today} and ${NOT_TRANSFER}
+    where date >= ${prev[0] + "-01"} and date <= ${today} and ${NOT_TRANSFER} and ${IN_TOTALS}
     group by 1, 2`);
   const daily = new Map<string, Map<number, number>>();
   for (const r of rows) {
@@ -431,7 +445,7 @@ export async function incomeThisMonth() {
   const { today } = await dates();
   const r = await first(sql`
     select round(coalesce(sum(amount), 0), 2) as income from ${TX_FLAT}
-    where date >= ${today.slice(0, 8) + "01"} and amount > 0 and not is_transfer`);
+    where date >= ${today.slice(0, 8) + "01"} and amount > 0 and ${NOT_TRANSFER} and ${IN_TOTALS}`);
   return Number(r?.income ?? 0);
 }
 

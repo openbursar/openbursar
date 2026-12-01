@@ -12,7 +12,7 @@ const INSTRUCTIONS = `Read-only access to the owner's synced bank, credit card a
 - Sign convention everywhere: NEGATIVE amount = money out, POSITIVE = money in. Summaries also give \`spent\` and \`received\` as positive magnitudes.
 - Dates are YYYY-MM-DD. Balance/holdings history only exists from the day the account was first connected (see overview.data.history_since).
 - Transfers between own accounts and credit-card payments (is_transfer) are excluded from spending by default.
-- Totals are in the base currency; accounts in other currencies are listed separately.
+- Totals are in the base currency; totals leave out hidden accounts and accounts in other currencies (these are listed separately).
 - Data refreshes automatically; call \`refresh\` only if the user needs up-to-the-minute data.
 - For questions the tools don't cover, use \`query_sql\` against the agent_* views (SQLite dialect).`;
 
@@ -43,14 +43,14 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("overview", {
     title: "Financial overview",
-    description: "Call first. Net worth (with 30/365-day change), accounts by type, this month's spending vs last month and the 3-month average, top categories, upcoming bills, recent large purchases, and data freshness / connection problems.",
+    description: "Call first. Net worth (with 30/365-day change), accounts by type, this month's spending vs last month and the 3-month average, top categories, upcoming bills, recent large purchases, and data freshness / connection problems. Totals leave out hidden accounts and accounts in other currencies (these are listed separately).",
     inputSchema: {},
     annotations: RO,
   }, async () => json(await q.overview()));
 
   server.registerTool("list_accounts", {
     title: "List accounts",
-    description: "All accounts with current balances, type, institution and connection status, plus asset/liability/net-worth totals. Liabilities (credit, loan) count negative in net_worth_contribution.",
+    description: "All accounts with current balances, type, institution and connection status, plus asset/liability/net-worth totals. Liabilities (credit, loan) count negative in net_worth_contribution. Totals leave out hidden accounts and accounts in other currencies (these are listed separately).",
     inputSchema: { include_hidden: z.boolean().optional() },
     annotations: RO,
   }, async (a) => json(await q.listAccounts({ includeHidden: a.include_hidden })));
@@ -73,7 +73,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("spending_summary", {
     title: "Spending summary",
-    description: "Totals grouped by category, category_detailed, merchant, month, week or account over a date range. Each group has spent and received (positive magnitudes), net (signed) and a transaction count. Excludes transfers/card payments by default. Set compare_previous to also get the preceding period of equal length.",
+    description: "Totals grouped by category, category_detailed, merchant, month, week or account over a date range. Each group has spent and received (positive magnitudes), net (signed) and a transaction count. Excludes transfers/card payments by default. Set compare_previous to also get the preceding period of equal length. Totals leave out hidden accounts and accounts in other currencies.",
     inputSchema: {
       start_date: date.optional().describe("Default: 30 days ago"), end_date: date.optional().describe("Default: today"),
       group_by: z.enum(q.GROUP_BY).default("category"),
@@ -89,7 +89,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("get_net_worth", {
     title: "Net worth history",
-    description: "Current net worth plus a history series (last observation per day/week/month) with assets and liabilities. History starts when accounts were first connected.",
+    description: "Current net worth plus a history series (last observation per day/week/month) with assets and liabilities. History starts when accounts were first connected. Totals leave out hidden accounts and accounts in other currencies (these are listed separately).",
     inputSchema: { start_date: date.optional(), end_date: date.optional(), interval: interval.optional() },
     annotations: RO,
   }, async (a) => {
@@ -123,7 +123,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("find_recurring", {
     title: "Recurring charges and income",
-    description: "Subscriptions, bills and income streams detected by the data provider, with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total.",
+    description: "Subscriptions, bills and income streams detected by the data provider, with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total. Totals leave out hidden accounts and accounts in other currencies.",
     inputSchema: { direction: z.enum(["outflow", "inflow"]).optional(), active_only: z.boolean().optional() },
     annotations: RO,
   }, async (a) => json(await q.recurring(a)));
