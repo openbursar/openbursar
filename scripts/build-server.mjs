@@ -9,7 +9,7 @@ import { generatePlugins, reportPluginSizes } from "./gen-plugins.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export async function buildServer({ outfile = path.join(root, "dist/server.mjs"), logLevel = "warning" } = {}) {
-  generatePlugins();
+  const plugins = await generatePlugins();
   const result = await build({
     entryPoints: [path.join(root, "src/node.ts")],
     outfile, bundle: true, format: "esm", platform: "node", target: "node22", metafile: true, logLevel,
@@ -20,11 +20,16 @@ export async function buildServer({ outfile = path.join(root, "dist/server.mjs")
     // Some CommonJS dependencies (plaid's axios) call require() for node builtins.
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   });
-  return { outfile, bytes: result.metafile.outputs[path.relative(process.cwd(), outfile)]?.bytes };
+  return { outfile, bytes: result.metafile.outputs[path.relative(process.cwd(), outfile)]?.bytes, plugins };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { outfile, bytes } = await buildServer();
-  console.log(`${path.relative(root, outfile)}  ${bytes ? (bytes / 1024).toFixed(1) + " KiB" : ""}`);
-  await reportPluginSizes();
+  try {
+    const { outfile, bytes, plugins } = await buildServer();
+    console.log(`${path.relative(root, outfile)}  ${bytes ? (bytes / 1024).toFixed(1) + " KiB" : ""}`);
+    await reportPluginSizes(plugins);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message.split("\n")[0] : String(err));
+    process.exit(1);
+  }
 }

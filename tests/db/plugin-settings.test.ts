@@ -35,7 +35,7 @@ before(async () => {
     tools: [{ name: "cfg", title: "c", description: "d", params: [], run: (_a, ctx) => ({ ...ctx.config }) }] };`);
   mkdirSync(path.join(dir, "plain"));
   writeFileSync(path.join(dir, "plain/index.js"), `export default { id: "plain", version: "1", apiVersion: 1, tools: [] };`);
-  generatePlugins({ pluginsDir: dir });
+  await generatePlugins({ pluginsDir: dir });
   const { pluginModules } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] };
   assert.deepEqual(registerPlugins(pluginModules).errors, []);
 });
