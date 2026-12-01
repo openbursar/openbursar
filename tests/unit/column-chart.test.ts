@@ -14,8 +14,8 @@ describe("ColumnChart", () => {
         ],
       }),
     );
-    assert.ok(html.includes('role="img"'));
-    assert.ok(html.includes('aria-label="Cash flow: 2 periods, total income $12,600, total spending $8,000"'));
+    assert.ok(html.includes('<div class="chart" role="img" aria-label="Cash flow: 2 periods, total income $12,600, total spending $8,000">'));
+    assert.ok(!html.includes('<figure class="col-chart" style="--chart-h:180px" role="img"'));
     assert.ok(html.includes("col-key-in"));
     assert.ok(html.includes("col-key-out"));
     assert.ok(html.includes("col-bar-in"));
