@@ -157,6 +157,35 @@ describe("saved queries: parameters are bound, never spliced", () => {
     }
   });
 
+  test("0013_spend_scope rewrites unedited largest_merchants and preserves description-only edits", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "spend-scope-mig2-"));
+    const scratch = openNodeSqlite(":memory:");
+    try {
+      for (const f of readdirSync("migrations").filter((f) => f.endsWith(".sql") && !f.startsWith("0013"))) {
+        cpSync(path.join("migrations", f), path.join(dir, f));
+      }
+      await migrate(scratch, dir);
+
+      const customDesc = "My custom category description";
+      await scratch.prepare("update fin_saved_queries set description = ?1 where slug = 'monthly_category_spend'").bind(customDesc).run();
+
+      cpSync("migrations/0013_spend_scope.sql", path.join(dir, "0013_spend_scope.sql"));
+      assert.deepEqual(await migrate(scratch, dir), ["0013_spend_scope.sql"]);
+
+      const monthly = await scratch.prepare("select sql, description from fin_saved_queries where slug = 'monthly_category_spend'").first<{ sql: string; description: string }>();
+      const merchants = await scratch.prepare("select sql, description from fin_saved_queries where slug = 'largest_merchants'").first<{ sql: string; description: string }>();
+      assert.match(monthly!.sql, /join agent_accounts/i);
+      assert.match(monthly!.sql, /in_base_currency/);
+      assert.equal(monthly!.description, customDesc, "description-only custom edit is preserved when sql updates");
+      assert.match(merchants!.sql, /join agent_accounts/i);
+      assert.match(merchants!.sql, /in_base_currency/);
+      assert.match(merchants!.description, /hidden accounts and other currencies left out/i);
+    } finally {
+      scratch.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("an injection attempt in a text parameter is just an inert value", async () => {
     const q = await validateQueryInput(def("select $1 as v, $2 as n, count(*) as c from agent_transactions where merchant = $1", [
       { name: "m", type: "text", required: true }, { name: "n", type: "number", required: false, default: 5 }]));

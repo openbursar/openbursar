@@ -205,6 +205,7 @@ describe("spending scope", () => {
     const basePace = await q.spendingPace();
     const baseIncome = await q.incomeThisMonth();
     const baseRec = await q.recurring();
+    const baseTotals = await q.transactionTotals({ start_date: prevMonthMid, end_date: t });
 
     const [acct] = await T`select id from fin_accounts where external_id = 'chk' and connection_id = ${connId}`;
     const [hiddenAcct] = await T`
@@ -253,6 +254,10 @@ describe("spending scope", () => {
       assert.ok(descs.has("EUR PURCHASE"), "EUR tx still listed");
       assert.ok(descs.has("Hidden Spend"), "hidden-account tx still listed");
       assert.ok(descs.has("Euro Account Spend"), "EUR-account tx still listed");
+
+      const afterTotals = await q.transactionTotals({ start_date: prevMonthMid, end_date: t });
+      assert.equal(afterTotals.count, baseTotals.count + 9, "transactionTotals remains unfiltered");
+      if (!listed.truncated) assert.equal(afterTotals.count, listed.transactions.length);
     } finally {
       await T`delete from fin_transactions where external_id = 'eur-tx'`;
       await T`delete from fin_accounts where id in (${hiddenAcct.id}, ${eurAcct.id})`;
@@ -308,9 +313,85 @@ describe("spending scope", () => {
       assert.ok(pageRows.length > 0);
       assert.deepEqual(mcpRows, pageRows);
       assert.deepEqual(sqRows, pageRows);
+
+      const merchantSummary = await q.spendingSummary({ start_date: monthStart, end_date: today(), group_by: "merchant", limit: 15 });
+      const largestMerchants = await mcpCall("q_largest_merchants", { since: monthStart });
+      const expectedMerchants = merchantSummary.groups
+        .filter((g) => Number(g.spent) > 0)
+        .map((g) => ({ merchant: String(g.key), total_spent: Number(g.spent), transactions: Number(g.transactions) }));
+      const actualMerchants = (largestMerchants.rows as { merchant: string; total_spent: number; transactions: number }[])
+        .map((r) => ({ merchant: String(r.merchant), total_spent: Number(r.total_spent), transactions: Number(r.transactions) }));
+      assert.ok(expectedMerchants.length > 0);
+      assert.deepEqual(actualMerchants, expectedMerchants);
     } finally {
       await T`delete from fin_transactions where external_id = 'agr-eur-tx'`;
       await T`delete from fin_accounts where id in (${hiddenAcct.id}, ${eurAcct.id})`;
+    }
+  });
+
+  test("base_currency = EUR includes EUR and NULL-currency accounts and excludes USD", async () => {
+    const t = today();
+    const monthStart = t.slice(0, 8) + "01";
+    const [eurAcct] = await T`
+      insert into fin_accounts (connection_id, external_id, name, type, currency, current_balance_cents, hidden)
+      values (${connId}, 'bc-eur', 'BC Euro', 'depository', 'EUR', 100000, 0) returning id`;
+    const [nullAcct] = await T`
+      insert into fin_accounts (connection_id, external_id, name, type, currency, current_balance_cents, hidden)
+      values (${connId}, 'bc-null', 'BC Null', 'depository', null, 50000, 0) returning id`;
+
+    await T`insert into fin_transactions (connection_id, external_id, account_id, date, amount_cents, currency, description, merchant, category_provider)
+            values (${connId}, 'bc-eur-out', ${eurAcct.id}, ${t}, -10000, 'EUR', 'Euro Coffee', 'Euro Cafe', 'FOOD_AND_DRINK'),
+                   (${connId}, 'bc-null-out', ${nullAcct.id}, ${t}, -5000, null, 'Null Acct Train', 'Null Rail', 'TRAVEL'),
+                   (${connId}, 'bc-eur-in', ${eurAcct.id}, ${t}, 20000, 'EUR', 'Euro Paycheck', 'Euro Employer', 'INCOME'),
+                   (${connId}, 'bc-usd-on-eur-out', ${eurAcct.id}, ${t}, -999900, 'USD', 'USD On Euro', 'USD Shop', 'GENERAL_MERCHANDISE'),
+                   (${connId}, 'bc-usd-on-eur-in', ${eurAcct.id}, ${t}, 888800, 'USD', 'USD Inflow On Euro', 'USD Employer', 'INCOME')`;
+    await T`insert into fin_recurring_streams (connection_id, external_id, account_id, direction, description, merchant, category, frequency, average_amount_cents, last_amount_cents, predicted_next_date, is_active, status)
+            values (${connId}, 'bc-rec-out', ${eurAcct.id}, 'outflow', 'Euro Stream', 'Euro Stream', 'GENERAL_SERVICES', 'MONTHLY', -2500, -2500, ${t}, 1, 'MATURE'),
+                   (${connId}, 'bc-rec-in', ${nullAcct.id}, 'inflow', 'Null Stream', 'Null Stream', 'INCOME', 'MONTHLY', 15000, 15000, ${t}, 1, 'MATURE')`;
+
+    let rid = 0;
+    const mcpCall = async (name: string, args: Record<string, unknown>) => {
+      const res = await serveMcp(new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name, arguments: args } }),
+      }), buildServer);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { result: { content: { text: string }[] } };
+      return JSON.parse(body.result.content[0].text);
+    };
+
+    await T`insert into fin_settings (key, value) values ('base_currency', '"EUR"')`;
+    try {
+      const sum = await q.spendingSummary({ start_date: t, end_date: t, group_by: "month" });
+      near(Number(sum.totals.spent), 150, "spendingSummary spent includes EUR and NULL, excludes USD");
+      near(Number(sum.totals.received), 200, "spendingSummary received includes EUR, excludes USD");
+
+      const ov = await q.overview();
+      near(ov.spending.month_to_date, 150, "overview month_to_date");
+
+      const inc = await q.incomeThisMonth();
+      near(inc, 200, "incomeThisMonth");
+
+      const rec = await q.recurring();
+      assert.equal(rec.streams.length, 2);
+      near(rec.monthly_outflow!, -25);
+      near(rec.monthly_inflow!, 150);
+
+      const catRes = await mcpCall("q_monthly_category_spend", { month: monthStart });
+      assert.deepEqual(
+        (catRes.rows as { category: string; spent: number }[]).map((r) => ({ category: r.category, spent: Number(r.spent) })),
+        [{ category: "FOOD_AND_DRINK", spent: 100 }, { category: "TRAVEL", spent: 50 }],
+      );
+
+      const merchRes = await mcpCall("q_largest_merchants", { since: monthStart });
+      assert.deepEqual(
+        (merchRes.rows as { merchant: string; total_spent: number }[]).map((r) => ({ merchant: r.merchant, total_spent: Number(r.total_spent) })),
+        [{ merchant: "Euro Cafe", total_spent: 100 }, { merchant: "Null Rail", total_spent: 50 }],
+      );
+    } finally {
+      await T`delete from fin_settings where key = 'base_currency'`;
+      await T`delete from fin_accounts where id in (${eurAcct.id}, ${nullAcct.id})`;
     }
   });
 });
