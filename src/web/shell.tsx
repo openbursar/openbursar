@@ -33,7 +33,7 @@ export async function AppShell({ c, children }: { c: C; children?: Child }) {
         </div>
       </header>
       <main className="wrap" id="main">{children}</main>
-      <nav className="tabs" aria-label="Primary"><NavLinks variant="tab" path={path} /></nav>
+      <nav className="tabs" aria-label="Primary (tabs)"><NavLinks variant="tab" path={path} /></nav>
     </>
   );
 }
