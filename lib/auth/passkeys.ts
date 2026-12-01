@@ -18,6 +18,7 @@ import { sessionCookie, sessionFromRequest } from "./session";
 import {
   clearSetupAttempts, getPasskey, listPasskeys, ownerId, reserveSetupAttempt, savePasskey, touchPasskey,
 } from "./store";
+import { captureTimezoneIfUnset } from "../settings";
 import type { AuthEnv } from "./types";
 
 const enc = new TextEncoder();
@@ -117,6 +118,7 @@ async function registerVerify(req: Request, env: AuthEnv): Promise<Response> {
     transports: credential.transports ?? [], deviceType: credentialDeviceType, backedUp: credentialBackedUp, label,
   }, ch.s);
   if (!stored) return err("Someone else claimed this instance first.", 409);
+  await captureTimezoneIfUnset(b.timezone, env.DB);
   const cookies = [clearCookie(CHALLENGE_COOKIE, insecureLocal(req))];
   if (ch.s) cookies.unshift(await sessionCookie(env, ch.u, undefined, insecureLocal(req)));
   return json({ ok: true, claimed: ch.s }, 200, cookies);
@@ -149,6 +151,7 @@ async function loginVerify(req: Request, env: AuthEnv): Promise<Response> {
   }
   if (!v.verified) return err("Could not verify the passkey.", 401);
   await touchPasskey(env.DB, cred.credential_id, v.authenticationInfo.newCounter);
+  await captureTimezoneIfUnset(b.timezone, env.DB);
   return json({ ok: true }, 200, [await sessionCookie(env, cred.user_id, undefined, insecureLocal(req)), clearCookie(CHALLENGE_COOKIE, insecureLocal(req))]);
 }
 
