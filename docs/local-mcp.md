@@ -1,3 +1,13 @@
+---
+slug: "local-mcp"
+title: "Local MCP (stdio and localhost)"
+time: "About 5 minutes"
+cost: "Free"
+needs: "OpenBursar running with Node or Docker on the same machine as your agent"
+outcome: "A terminal or desktop agent reading your data without public HTTPS"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # Local MCP (stdio and localhost)
 
 Two ways to connect an AI agent on the same machine with no public HTTPS and no OAuth. These work with the Node

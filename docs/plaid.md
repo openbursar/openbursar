@@ -1,3 +1,13 @@
+---
+slug: "plaid"
+title: "Plaid: from Sandbox to Production"
+time: "About 10 minutes for Sandbox; Production approval can take days"
+cost: "Plaid's free Trial plan covers up to 10 institutions; check Plaid's pricing beyond that"
+needs: "A Plaid account"
+outcome: "Banks, cards and brokerages syncing daily, with up to 24 months of history"
+time_checked: false  # estimate; time it on a clean account before publishing
+---
+
 # Plaid: from Sandbox to Production
 
 Plaid is OpenBursar's default data source: banks, cards and brokerages in one, with up to 24 months of history and categories. You start in **Sandbox**, which uses fake banks and works right away, and move to **Production** once Plaid approves your account.
