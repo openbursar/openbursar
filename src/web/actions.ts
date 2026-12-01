@@ -9,6 +9,7 @@ import { removePasskey } from "@/lib/auth/store";
 import { exec, first, sql } from "@/lib/db";
 import { authEnv } from "@/lib/owner";
 import { setSecret, setSetting } from "@/lib/settings";
+import { setBenchmarkEnabled } from "@/lib/benchmark";
 import { createConnection, disconnectConnection, recentRefresh, syncAll } from "@/lib/sync";
 import { providerCtx, ProviderError } from "@/lib/providers";
 import { createSandboxItem, plaidProvider } from "@/lib/providers/plaid";
@@ -105,6 +106,14 @@ actions.post("/prefs", async (c) => {
   try { new Intl.DateTimeFormat("en", { timeZone: tz }); await setSetting("timezone", tz); } catch { /* ignore invalid */ }
   if (/^[A-Z]{3}$/.test(cur)) await setSetting("base_currency", cur);
   return c.redirect("/settings#deployment", 303);
+});
+
+/** Form post from Settings -> Privacy & data. */
+actions.post("/benchmark", async (c) => {
+  const form = await c.req.parseBody();
+  if (form.on === "1") await setBenchmarkEnabled(true);
+  else if (form.on === "0") await setBenchmarkEnabled(false);
+  return c.redirect("/settings#privacy", 303);
 });
 
 actions.post("/theme", async (c) => {
