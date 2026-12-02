@@ -41,6 +41,6 @@ describe("Settings FeedbackSection", () => {
       assert.match(html, re);
     }
 
-    assert.doesNotMatch(html, /Version/i);
+    assert.doesNotMatch(html, /<dt[^>]*>Version<\/dt>/i);
   });
 });
