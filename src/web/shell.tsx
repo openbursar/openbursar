@@ -8,7 +8,7 @@ import { requestOrigin } from "@/lib/owner";
 import { formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
 import type { C } from "./ctx";
 
-export async function AppShell({ c, children }: { c: C; children?: Child }) {
+export async function AppShell({ c, wide = false, children }: { c: C; wide?: boolean; children?: Child }) {
   // Remember the public origin (webhook URLs, cron fan-out) for code that runs without a request.
   await rememberOrigin(requestOrigin(c.req.raw)).catch(() => undefined);
   const [conns, plaid, p] = await Promise.all([
@@ -21,11 +21,12 @@ export async function AppShell({ c, children }: { c: C; children?: Child }) {
   const sandbox = plaid.config?.env === "sandbox";
   const syncLine = formatSyncLine(syncConns, p.timezone);
   const longSync = isLongSync(syncLine, sandbox);
+  const wrapClass = wide ? "wrap w-wide" : "wrap";
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
       <header className="mast">
-        <div className="wrap">
+        <div className={wrapClass}>
           <div className="mast-top">
             <a className="word" href="/"><span className="word-b" aria-hidden="true">B</span>OpenBursar</a>
             <SyncStatus
@@ -45,7 +46,7 @@ export async function AppShell({ c, children }: { c: C; children?: Child }) {
           ) : null}
         </div>
       </header>
-      <main className="wrap" id="main">{children}</main>
+      <main className={wrapClass} id="main">{children}</main>
       <nav className="tabs" aria-label="Primary (tabs)"><NavLinks variant="tab" path={path} /></nav>
     </>
   );

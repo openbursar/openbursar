@@ -2,7 +2,7 @@
 
 Status: proposal for v0.1 / v0.2. Companion to `DESIGN.md`.
 
-**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Sections 2, 3, 4, 6, 7 and 8 match the code on `main` through Statement C ([PR #16](https://github.com/openbursar/openbursar/pull/16)) and Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)). Section 1, the per-page layouts in section 5, and section 9 still describe the earlier cards layout and will be rewritten as the remaining Statement PRs land.
+**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Sections 2, 3, 4, 5.1 (Overview), 5.3 (Spending), 5.4 (Investments), 6, 7 and 8 match the code on `main` through Statement C ([PR #16](https://github.com/openbursar/openbursar/pull/16)), Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)) and Statement D2 ([PR #39](https://github.com/openbursar/openbursar/pull/39)). Section 1, sections 5.2 and 5.5–5.9, and section 9 still describe the earlier cards layout and will be rewritten as the remaining Statement PRs land.
 
 Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. It predates Regalia and the Statement style, so take tokens from section 2, not from its `<style>` block.
 
@@ -228,7 +228,10 @@ One module, `lib/format.ts`, built on `Intl.NumberFormat` / `Intl.DateTimeFormat
 
 Every rounded number carries the exact value in a `title` attribute and in the table view.
 
-**Dimmed cents (`moneyParts` and `<Money>`):** `lib/format.ts` keeps `money()` as a plain string formatter and adds `moneyParts()` returning `{ sign, whole, cents, code }` (`cents` is empty for zero-decimal currencies such as JPY or KRW; `code` holds the ISO currency code for non-base currencies). In `src/ui/ui.tsx`, `<Money>` renders `cents` inside `<i class="ct">` (upright, weight 400, `--text-2`, `tabular-nums lining-nums`), dimming fractional cents behind the whole-unit digits.
+**Dimmed cents and zero-delta helpers (`src/ui/ui.tsx`):**
+- `lib/format.ts` keeps `money()` as a plain string formatter and adds `moneyParts()` returning `{ sign, whole, cents, code }` (`cents` is empty for zero-decimal currencies such as JPY or KRW; `code` holds the ISO currency code for non-base currencies). `<Money>` (transaction amounts with sign/transfer tone) and `<Amount>` (general monetary figures) both render `cents` inside `<i class="ct">` (upright, weight 400, `--text-2`, `tabular-nums lining-nums`).
+- `heroSizeClass(formatted)` steps `.hero-fig` down by integer digit count (`""` up to 6 digits, `"is-7"` at 7 digits, `"is-8"` at 8+ digits).
+- `formatSpendingDelta()` renders values rounding to `$0` as `"No change"` (`tone: "neutral"`, `--text-2`) rather than a signed zero. `formatGainLoss()` renders investment gains rounding to zero at display precision (`< $0.50` whole, `< $0.005` cents) as neutral unsigned `$0` / `$0.00` in `--text-2`.
 
 ### Percentages
 
@@ -320,49 +323,19 @@ Nothing scrolls horizontally at 375px except explicitly scrollable wide tables (
 
 ### 5.1 Overview
 
-**Purpose:** answer "where do I stand, and is the data current?" in five seconds. Mirrors the MCP `overview` tool so the human and the agent see the same facts. See `mockup.html`.
+**Purpose:** answer "where do I stand, and is the data current?" in five seconds. Mirrors the MCP `overview` tool so the human and the agent see the same facts. Updated to match `src/web/pages/overview.tsx` (Statement D2, [PR #39](https://github.com/openbursar/openbursar/pull/39)).
 
-```
-┌ banner: connection problem (only when one exists) ───────────────────────┐
-┌ Net worth ───────────────────────── [1M 3M 6M 1Y All] ┐ ┌ Spending this month ┐
-│ $284,913                                              │ │ $3,946              │
-│ ↑ +$3,412 (1.2%) past 30 days                         │ │ ↓ $312 less than    │
-│ $290K ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈╭──● │ │   typical by Nov 18 │
-│ $270K ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈╭────────╯           │ │ ─ This month ─ Typ. │
-│ $250K ┈┈┈┈┈╭──────────╯                            │ │      ╭──────── $5,400│
-│ $230K ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ │ │  ╭──● $3,946        │
-│        Jan ’26   Mar    May    Jul    Sep    Nov      │ │ Nov 1  10   20   30 │
-│ Assets $287,480.40   Liabilities −$2,567.40           │ │ View spending ›     │
-└───────────────────────────────────────── span 8 ──────┘ └────────── span 4 ───┘
-┌ Cash ────────┐ ┌ Investments ─┐ ┌ Credit cards ┐ ┌ Income this mo. ┐   4 × span 3
-│ $18,420  ⌇   │ │ $269,060  ⌇  │ │ −$2,567  ⌇   │ │ $6,240  ⌇       │
-│ ↑ +$1,204    │ │ ↑ +$2,655    │ │ ↓ −$447      │ │ On pace         │
-└──────────────┘ └──────────────┘ └──────────────┘ └─────────────────┘
-┌ Accounts ───────────────── Manage › ┐ ┌ Upcoming bills ── −$2,365.19 / 14 d ┐
-│ Cash                     $18,420.17 │ │ Nov 21  Citywide Power   −$84.20 est.│
-│ [NB] Everyday Checking    $4,286.03 │ │ Nov 22  Streamly             −$15.99 │
-│ [NB] High-Yield Savings  $14,134.14 │ └──────────────────────────────────────┘
-│ Credit cards             −$2,567.40 │ ┌ Recent transactions ───── View all › ┐
-│ [SC] Rewards Visa        −$1,912.85 │ │ Nov 18  Corner Market [Pending]      │
-│ [HC] Platinum ⚠ Reconnect  −$654.55 │ │              ● Food & drink  −$42.18 │
-│ Investments             $269,060.23 │ │ Nov 17  Payroll   ○ Income +$3,120.00│
-└───────────────────────── span 7 ────┘ └────────────────────────── span 5 ────┘
-```
+When no active connection exists, Overview renders `<PageHead title="Welcome to OpenBursar" />` and `<SetupChecklist>`. Otherwise it renders stacked full-width Statement `<section class="sec">` rows in this order:
 
-| Element | Chart / form | Why |
+| Margin label (`.sec-m`) | Body (`.sec-b`) | Notes |
 |---|---|---|
-| Net worth | Hero figure + single-series **line with a 10% area wash**, daily points, range presets | Trend of one quantity over time. The y-axis does **not** start at zero (it would flatten a year of change into a straight line); the area wash is therefore decorative, kept at 10% so it does not read as magnitude. |
-| Spending this month | **Cumulative pace lines**: this month in `--chart-1` with an end dot, typical month (mean of the last 3 full months, by day of month) in `--chart-other`. Y-axis from zero. | "Am I ahead or behind?" is a comparison of two running totals. A bar of month-to-date versus a monthly average always looks fine until the 30th; the pace line is right every day. |
-| Cash / Investments / Credit / Income | Stat tiles with 30-day sparkline | Single current values with a trend — a number, not a chart. |
-| Accounts | Grouped list with subtotals | Exact balances, read by name. |
-| Upcoming bills, recent transactions | Compact lists, five rows each | Lookup, not comparison. |
-
-Range presets are links (`?range=1y`), so the chart re-renders on the server; the default is 1Y, or All while there is less than a year of history.
-
-**Thin-history states (these are the common first-week experience, design them first):**
-- Fewer than 2 snapshots: hero number only, and in place of the chart a 120px panel: "Net-worth history starts today. This chart fills in as daily snapshots are recorded."
-- 2–13 snapshots: draw the line with a dot on every point; range presets hidden.
-- No full prior month of transactions: the spending card shows the figure and this month's line only; the delta line reads "Not enough history to compare yet."
+| **Net worth** (`.sec.is-strong`, + italic `.said` 30-day change summary) | `.hero-row` pairing `.figure.hero-fig` (sized via `heroSizeClass`) with `.ranges` (`1M`, `3M`, `6M`, `1Y`, `ALL`, hidden when `< 14` history days) → `LineChart` (`height={180}`) → `.figs` (`Assets`, `Liabilities` as unsigned magnitude, and `Change this year`, or `.figs.n2` without `change_365d`) + optional other-currency footnote | Default range is `1Y` when `histDays > 365`, else `ALL`. `< 2` snapshots renders `.chart-empty`. |
+| **Notice** (only when a connection has `needs_reauth` or `error`) | `<Banner>` with `Reconnect` (Plaid Link) or `Review` (`/settings`) | One banner for a single broken connection or a combined count for multiple. |
+| **Summary** | `.figs` / `.figs.n2` / `.figs.n4`: `Cash`, `Investments`, `Credit cards owed` (unsigned magnitude, `upIsGood: false`), and `Income this month`, each with optional `.sub` 30-day change (omitted when `$0`) | No sparklines. Account-type tiles render only when 30-day series data exists. |
+| **Position** | **Accounts** + `Manage` link → grouped by `Cash`, `Credit cards`, `Loans`, `Investments`, `Other`. Each group has `.gh` (label + `<Amount>` subtotal) and `ul.led.is-acct` rows linking to `/transactions?account=<id>` (no monogram tiles; broken rows show `.stale` `"Reconnect needed"`) → `.grand` `Net worth` total | Whole row is a link (`hover: var(--sel)`). |
+| **\<Current month\>** | `.duo` two-column split: left **Cash flow** (net `.figure`, `.said` summary, 6-month `ColumnChart` `height={130}` `mode="cashflow"`); right **Spending this month** (month-to-date `.figure`, `.said` pace summary, `.legend`, `LineChart` `height={130}` `fromZero` `xDays` `xTicks={4}` with optional dashed `Typical` compare line, `View spending` link) | Stacks vertically under `880px` with a `--hair-2` rule between the two blocks. |
+| **Ahead** (only when upcoming bills exist) | **Upcoming bills** + 14-day total → up to 5 rows in `ul.led` with merchant, predicted date + cadence, and unsigned `<Amount>` + `est.` | Uses `Math.abs` for display amounts. |
+| **Recent** | **Recent transactions** + `View all` link → 6 rows in `ul.led` with merchant (and optional `Pending` badge), date + `CategoryChip`, and `<Money>` | Below this, `<DashboardQueries>` renders any pinned saved queries. |
 
 ### 5.2 Transactions
 
@@ -397,76 +370,32 @@ Transactions                                              1,284 results · −$1
 - No chart on this page. A table is the right form for lookup; charts belong to Spending.
 - v0.2: clicking a row opens a right-hand drawer (400px; full-screen sheet on phones) with raw Plaid fields — original description, category detail, location, pending/posted dates.
 
-### 5.3 Spending (v0.2)
+### 5.3 Spending
 
-**Purpose:** where the money goes, how that is changing, and what recurs.
+**Purpose:** where the money goes, how that is changing, and what recurs. Updated to match `src/web/pages/spending.tsx` (Statement D2, [PR #39](https://github.com/openbursar/openbursar/pull/39)).
 
-```
-Spending                                    [This month ▾]  [All accounts ▾]
-┌ Spent ──────┐ ┌ vs. previous ──┐ ┌ Daily average ┐ ┌ Recurring / mo. ┐
-│ $3,946      │ │ ↓ −$312 (7.3%) │ │ $219          │ │ $2,481          │
-└─────────────┘ └────────────────┘ └───────────────┘ └─────────────────┘
-┌ By month ─────────────────────────────────────── ■ Food ■ Shopping ■ Rent … ■ Other ┐
-│ $6,000 ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈ │
-│ $4,000 ┈┈ ▇ ┈┈ ▇ ┈┈ ▆ ┈┈ ▇ ┈┈ █ ┈┈ ▇ ┈┈ ▆ ┈┈ ▇ ┈┈ ▇ ┈┈ █ ┈┈ ▇ ┈┈ ▅  (12 stacked columns) │
-│     $0 ── Dec ─ Jan ’26 ─ Feb ─ Mar ─ … ─ Nov ──────────────────────────────────── │
-└─────────────────────────────────────────────────────────────────── span 12 ───────┘
-┌ Categories ──────────── this period ┐ ┌ Top merchants ─────────────────────────┐
-│ ● Rent & utilities ████████ $2,234  │ │ Alder Street Apts  ████████   $2,150  │
-│   ↑ +$12 vs. prev.           56.6%  │ │ Corner Market      ███          $412  │
-│ ● Food & drink     ███        $742  │ │ Luna Trattoria     █            $186  │
-│ ● Shopping         ██         $418  │ │ …                         (top 10)    │
-└──────────────────────── span 6 ─────┘ └──────────────────────────── span 6 ────┘
-┌ Recurring ───────────────────────────────────────────────── $2,481 per month ┐
-│ Name              Cadence   Last       Next       Amount      Monthly equiv.  │
-│ Rent              Monthly   Nov 1      Dec 1      −$2,150.00      $2,150.00   │
-│ Streamly          Monthly   Oct 22     Nov 22       −$15.99          $15.99   │
-└───────────────────────────────────────────────────────────── span 12 ─────────┘
-```
+`PageHead` carries the subtitle `"Excludes transfers between your accounts and card payments."` and `.ranges` period links (`30D`, `90D`, `1Y` via `?days=30|90|365`, default `30`). If there are no transactions, `<EmptyState>` is shown. Otherwise it renders stacked Statement `<section class="sec">` rows:
 
-| Data | Chart | Why |
+| Margin label (`.sec-m`) | Body (`.sec-b`) | Notes |
 |---|---|---|
-| Categories over time | **Stacked columns**, one per month (12 months; weeks when the range is ≤ 90 days). Segments: the five largest of the fixed-colour categories over the range + Other. Stack order = slot order, the same in every column. | The total per month is the main read (column height); composition is the second read. Lines for 6+ categories turn to spaghetti; stacked areas distort every layer but the bottom one. |
-| Categories in the period | **Ranked horizontal bars**, all in one colour (`--chart-1`), largest first, value and share at the row end, change versus previous period underneath. A category dot before the name ties it to the stacked chart. | Comparing magnitudes across many (up to 13) categories. Bars on a shared baseline compare far better than donut slices, and 13 slices is past any colour cap. |
-| Top merchants | Ranked horizontal bars, one colour, top 10 | Same reason. No categorical colour: merchants have no stable identity colour. |
-| Recurring | Table | Mixed text, dates and amounts — lookup. |
+| **Spent, last N days** (`.sec.is-strong`, + italic `.said` delta vs. previous period) | `.figure.hero-fig` (via `heroSizeClass`) → 3-col `.figs`: `vs. previous N days` (`formatSpendingDelta`, `"No change"` on `$0`, with `%` `.sub`), `Daily average` (`across N days`), and `Recurring per month` (with bill count `.sub`) | Period deltas colour decreases green and increases red (`toneOf(delta, false)`). |
+| **Where it went** | **By category** (`.sp-cats`): 5-column grid (`Category`, `2px` square `.sp-bar` in category slot colour scaled to the largest category, `Share`, `Amount`, `vs. prev.` via `formatSpendingDelta` with `.is-over` bold ink when spending rose) → `.sp-total` (`border-top: 2px solid var(--rs)`). Each category row links to `/transactions?category=…&start_date=…&end_date=…` | At `≤ 720px`, `.sp-head` hides and each row folds into a two-row grid (`name + amount` over `bar + share + delta`). |
+| **Trend** (when ≥ 2 months have spending) | **Month by month** + 12-month average → 12-month `ColumnChart` (`height={190}`, `mode="spending"`, `dimBefore={11}` so the 11 prior months dim behind the current month) | Single-series ink bars, no legend, accessible `.sr-only` table outside `role="img"`. |
+| **Merchants** | **Top merchants** (up to 10, `ul.led.sp-merch`): merchant name, `2px` square `.sp-bar` in `--chart-1`, and `<Amount>` | At `≤ 720px`, `.sp-bar` wraps onto its own full-width line under the row. |
+| **Standing bills** (when recurring streams exist) | **Recurring** + monthly total → `ul.led` rows with merchant, cadence + `next <date>`, average `<Amount>`, and monthly equivalent `<small>` | Uses `Math.abs` for display amounts. |
 
-Transfers and income are excluded from every number on this page; a caption under the filter bar says so: "Excludes transfers between your accounts."
+### 5.4 Investments
 
-### 5.4 Investments (v0.2)
+**Purpose:** what is held, how it is split, how it has moved. Updated to match `src/web/pages/investments.tsx` (Statement D2, [PR #39](https://github.com/openbursar/openbursar/pull/39)).
 
-**Purpose:** what is held, how it is split, how it has moved.
+`PageHead` renders `"Investments"`. If there are no holdings, `<EmptyState>` is shown. Otherwise it renders stacked Statement `<section class="sec">` rows:
 
-```
-Investments                                          [1Y ▾]  [All accounts ▾]
-┌ Portfolio value ─────────────────────── span 8 ┐ ┌ Total gain ─────┐ ┌ Cost basis ─┐
-│ $269,060   ↑ +$21,480 (8.7%) past year         │ │ ↑ +$41,212      │ │ $227,848    │
-│  (line + area wash, same component as          │ │ +18.1%          │ │             │
-│   net worth)                                   │ └────────── span 2 ┘ └───── span 2 ┘
-└────────────────────────────────────────────────┘
-┌ Allocation ──────────────────────── [Asset class | Account] ───────── span 12 ┐
-│ ┌──────────────────────┬───────────────┬─────────┬──────┬───┐                 │
-│ │ 46%                  │ 28%           │ 14%     │ 8%   │   │   28px tall     │
-│ └──────────────────────┴───────────────┴─────────┴──────┴───┘                 │
-│ ■ Stocks $123,768   ■ ETFs $75,337   ■ Mutual funds $37,668   ■ Bonds $21,525 │
-│ ■ Cash $10,762                                                                │
-└───────────────────────────────────────────────────────────────────────────────┘
-┌ Positions ────────────────────────────────────────────────────────────────────┐
-│ Name                Account    Qty      Price      Value       Gain/loss  % port│
-│ VTSX  Total Market  Roth IRA   212.4    $187.44  $39,812.26  +$6,204 (18.5%) 14.8%│
-│ …                                                                             │
-└───────────────────────────────────────────────────────────────────────────────┘
-```
-
-| Data | Chart | Why |
+| Margin label (`.sec-m`) | Body (`.sec-b`) | Notes |
 |---|---|---|
-| Portfolio value over time | Line + area wash (the net-worth component) | One quantity over time. |
-| Allocation by asset class or account | **Tall segmented bar** (section 6), ≤ 6 parts | See the justification in section 6. |
-| Allocation by security | No chart: the `% port` column in the positions table with a 4px inline bar in each cell, sorted descending | Dozens of holdings exceed any colour budget; a sorted column is the honest form. |
-| Positions | Table, default sort by value descending. Gain/loss coloured (`--positive`/`--negative`) with sign — this is the one table where colour per row is right, because every cell is a delta. | Lookup and ranking. |
-
-- Missing cost basis (common from Plaid): gain/loss shows `—` and totals carry "Excludes 3 positions without cost basis."
-- Under 600px the positions table keeps Name, Value, Gain/loss and scrolls horizontally for the rest, first column pinned.
+| **Portfolio value** (`.sec.is-strong`, + italic `.said` past-year change) | `.figure.hero-fig` (via `heroSizeClass`) → `LineChart` (`height={200}`, `tone="ink"`, or `.chart-empty` when `< 2` points) → `.figs.n2.iv-figs` (`Cost basis` and `Unrealized gain` from `summarizePortfolioTotals()`, formatted with `formatGainLoss()`) | Positions with `cost_basis == null` or `unrealized_gain == null` are excluded consistently from totals. |
+| **Mix** | **Allocation** + asset-class count → `10px`-tall square `.iv-bar` (`2px` gaps, `min-width: 3px`, `role="img"`, no in-bar text) → `.iv-tbl.iv-al` (`Asset class` with `10×10` `.iv-sq` swatch, `Share`, `Value`, plus `Total` footer) | Table replaces the earlier `.legend` row so shares and values stay aligned and readable in both themes. |
+| **Positions** | **Holdings** grouped by account. Desktop (`> 720px`, `.only-desktop`): `.iv-tbl.iv-hold` (`Holding` ticker + security name, `Quantity`, `Price`, `Value`, `Gain or loss` via `formatGainLoss()`, `Share`), `.iv-gh` account subtotals, `.iv-tot` portfolio footer. Phone (`≤ 720px`, `.only-phone`): `.gh` account headers + two-line `ul.iv-hl` rows (ticker + share / value; security name + share count / gain-loss) + `.grand` total. | `.iv-foot` notes `"Excludes N position(s) without cost basis from gain totals."` when any position lacks cost basis. |
+| **Activity** (when investment activity exists) | **Recent activity** → up to 8 rows in `ul.led` (`investmentActivity({ limit: 8 })`) with description (or `type + ticker`), date + account, and `<Amount>` | |
 
 ### 5.5 Settings
 
@@ -634,13 +563,11 @@ All sizes in px. Updated to match `src/client/globals.css`, `src/client/csv-impo
 - Tile delta (`.tile-delta`): `13 / 1.35`, `margin-top: 4px`, arrow icon + coloured `.pos`/`.neg` span + muted period.
 - Standalone hero/section `Delta` (`.said.hero-delta`): Fraunces italic 400 `17 / 1.4`, `opsz` 36, `--text-2` with coloured `.pos`/`.neg` span and arrow (`IconUp` / `IconDown`).
 
-### Account list row (`.acct-group`, `.acct-head`, `.acct-row`)
-- Group header (`.acct-head`, `.gh`): `11 / 1.3` 600 uppercase 0.1em tracking `--text-2`, subtotal right in `13` 600 `--text`, bottom rule `1px solid var(--rs)`, padding `10px 0 6px`.
-- Row (`.acct-row`): `min-height: 56px`, padding `10px 0`, gap `14px`, top rule `1px solid var(--hair)` (omitted on the first row under a header), hover `--sel`, `outline-offset: -2px`. Whole row links to `/transactions?account=<id>`.
-- Monogram tile (`.mono-tile`): `32×32` square (`border-radius: 0`), `--surface-2` with `1px solid var(--hair-2)`, two letters `11 / 1` 600 `--text-2`.
-- Name (`.acct-name`): `14 / 20` 500; sub-line (`.acct-sub`): `12 / 16` `--text-2` (institution + tabular mask); balance (`.acct-bal`): `14` 500 tabular, right-aligned (`.is-stale` drops to `--text-2`).
-- Error variant: `Reconnect needed` (`.badge-warn`) inline after the name; balance uses `.is-stale`.
-- Grand total row (`.grand`, `.totals`): `border-top: 2px solid var(--rs)`, `padding-top: 12px`, 600.
+### Ledger and account list rows (`.led`, `.gh`, `.grand`, legacy `.acct-row`)
+- **Statement D2 ledger (`ul.led`):** two-column grid (`minmax(0, 1fr) auto`), `min-height: 56px` (`52px` on `.led.is-acct`), `padding: 9px 0`, `border-top: 1px solid var(--hair)` (`1px solid var(--rs)` on the first row unless immediately following `.gh`). Title `.t` is `15 / 1.3` 600; sub-line `.s` is `13 / 1.35` `--text-2`; right-aligned `.amt` is `15` 500 tabular (`.is-stale` drops to `--text-2`, `<small>` sub-label `11` 600 uppercase).
+- **Overview accounts (`ul.led.is-acct`):** no monogram tiles; each `<li><a>` spans the full row (`hover: var(--sel)`) linking to `/transactions?account=<id>`. Broken connections render an inline `.stale` (`10.5px` 600 uppercase with `2px solid var(--warning-mark)` underline) `"Reconnect needed"` mark.
+- **Group header (`.gh`) and grand total (`.grand`):** `.gh` carries uppercase `.lab` left, Fraunces `19px` (`17px` at ≤ 720px) `.tot` right, and a `1px solid var(--rs)` bottom rule. `.grand` carries a `2px solid var(--rs)` top rule and a Fraunces `26px` `.figure` total.
+- Legacy `.acct-row` / `.mono-tile` rules remain in `globals.css` for other pages (e.g. Settings).
 
 ### Shared and transaction tables (`.tbl`)
 - `<table>` with no header fill: `th` is `36px` tall, `11.5px` 600 uppercase 0.1em tracking `--text-2`, bottom rule `1px solid var(--rs)`.
@@ -662,9 +589,9 @@ All sizes in px. Updated to match `src/client/globals.css`, `src/client/csv-impo
 - Range links (`.ranges`): `gap: 16px`, `min-height: 32px`, `11.5px` 600 uppercase 0.1em tracking `--text-2`; active link (`aria-current="true"` or `"page"`) gets `--text` and a `2px solid var(--accent)` bottom rule.
 - Empty chart state (`.chart-empty`): `120px` tall, `--surface-2`, square (`border-radius: 0`), centred `13px` `--text-2` message.
 
-### Allocation: segmented bar (`.alloc` on Investments)
-- `20px` tall flex bar, `2px` gaps, square segments (`border-radius: 0`, `min-width: 2px`), `flex-grow` = value. No text is printed inside segments (removed in Statement D1 so light-mode fills never fail text contrast).
-- Legend beneath (`.legend`): `11.5 / 16` 600 uppercase 0.1em tracking `--text-2`, wrapping; each item shows a `10×10` square `.dot` swatch, asset class name, whole-dollar amount (`--text`, tabular) and rounded percentage `(<pct>%)` (`--text-2`, tabular).
+### Allocation: segmented bar and breakdown table (`.iv-bar`, `.iv-tbl.iv-al` on Investments)
+- `10px`-tall square flex bar (`.iv-bar`), `2px` gaps, `min-width: 3px` per segment, `flex` = value. No text is printed inside segments so light-mode fills never fail text contrast.
+- Breakdown table beneath (`.iv-tbl.iv-al`): columns `Asset class` (with `10×10` square `.iv-sq` swatch), `Share` (rounded whole percent), and `Value` (`<Amount>`), plus a `Total` footer row (`border-top: 2px solid var(--rs)`).
 - Bar container carries `role="img"` and an `aria-label` listing every class and percentage.
 
 ### Date-range picker and filter bar (`.filterbar`)
@@ -723,11 +650,11 @@ Replaced by the masthead status line in section 4 (Statement B): a 6px square pl
 
 ### Hand-rolled, server-rendered SVG and HTML. No chart library.
 
-Updated to match `lib/charts.ts`, `src/ui/line-chart.tsx`, `src/ui/column-chart.tsx`, `src/client/chart-hover.ts` and `src/client/globals.css` through Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)).
+Updated to match `lib/charts.ts`, `src/ui/line-chart.tsx`, `src/ui/column-chart.tsx`, `src/client/chart-hover.ts` and `src/client/globals.css` through Statement D2 ([PR #39](https://github.com/openbursar/openbursar/pull/39)).
 
 - `lib/charts.ts` — `niceTicks`, `sampleIndexes`, `toPct` (pure helpers, zero dependencies).
-- `src/ui/line-chart.tsx` (`LineChart`) — server-rendered single-series or comparison line chart. Supports `height` (default `180`, drops to `150` at ≤ 720px; Spending pace passes `168`), `fromZero`, `xDays`, `xTicks`, and `tone="series" | "ink"` (`tone="ink"` draws the Investments portfolio line in `--text`).
-- `src/ui/column-chart.tsx` (`ColumnChart`) — server-rendered grouped column chart for monthly income vs spending (added in Statement D1; wired onto Overview in D2).
+- `src/ui/line-chart.tsx` (`LineChart`) — server-rendered single-series or comparison line chart. Supports `height` (default `180`, drops to `150` at ≤ 720px; Overview Spending pace passes `130`, Investments passes `200`), `fromZero`, `xDays`, `xTicks`, and `tone="series" | "ink"` (`tone="ink"` draws the Investments portfolio line in `--text`). When the last point lies in the first fifth of the chart (`x <= 20%`), `.direct` gets `.is-above` (`transform: translate(0, calc(-100% - 12px))`) so early-month labels clear the point and comparison line.
+- `src/ui/column-chart.tsx` (`ColumnChart`) — server-rendered column chart supporting dual-series `mode="cashflow"` (paired Income/Spending bars with legend, wired to Overview's 6-month Cash flow at `height={130}`) and single-series `mode="spending"` (Spending bars only, no legend, optional `dimBefore` index dimming earlier bars via `.col-bar.is-dim` to `opacity: 0.3` in light / `0.42` in dark, wired to Spending's 12-month Trend at `height={190}`).
 - `src/client/chart-hover.ts` (`initChart`, attached by `src/client/behaviors.ts`) — reads `data-chart` and `data-keys` on `figure.chart`, snaps a crosshair and hover square to the nearest x on `pointermove` or keyboard input, and updates the tooltip using `textContent` only.
 
 **The technique that makes server rendering responsive:**
@@ -744,9 +671,9 @@ Updated to match `lib/charts.ts`, `src/ui/line-chart.tsx`, `src/ui/column-chart.
 |---|---|
 | Primary line (`.line`) | `1.25px`, miter joins, butt caps, `--chart-1` (`--text` with `tone="ink"` / `.chart-ink`). **Straight segments between points — no smoothing**, no area fill. |
 | Comparison / reference line (`.line-muted`) | `1px`, `--text-3`, dashed (`stroke-dasharray: 4 3`). |
-| End marker (`.end-dot`) & direct label (`.direct`) | `5×5` square in the series colour (`--chart-1` or `--text`), plus the final value in Fraunces 500 `14px` offset `8px` to the right (`.chart` reserves `72px` right padding, `60px` at ≤ 720px). |
-| Grouped columns (`.col-bar`) | `10px` wide, square (`border-radius: 0`), `3px` gap between paired bars: Income in `--chart-in` (`var(--positive)`), Spending in `--text`. |
-| Ranked horizontal bar (Spending) | `8px` tall bar beneath each row's label and figure, coloured by category slot or `--chart-1` for top merchants. |
+| End marker (`.end-dot`) & direct label (`.direct`) | `5×5` square in the series colour (`--chart-1` or `--text`), plus the final value in Fraunces 500 `14px` offset `8px` to the right (`.chart` reserves `72px` right padding, `60px` at ≤ 720px); when `x <= 20%`, `.direct.is-above` lifts the label above the point |
+| Columns (`.col-bar`) | `10px` wide, square (`border-radius: 0`), `3px` gap between paired bars in `mode="cashflow"`: Income in `--chart-in` (`var(--positive)`), Spending in `--text`. In `mode="spending"`, single Spending bar per period; bars before `dimBefore` get `.is-dim` (`opacity: 0.3` light / `0.42` dark) |
+| Ranked horizontal rule-bar (Spending `.sp-bar`) | `2px` tall square rule (`border-radius: 0`) on a `--hair` track, filled in category slot colour (`.sp-cats`) or `--chart-1` (Top merchants) |
 
 ### Axes, gridlines and legends
 
