@@ -4,7 +4,8 @@ import { portfolioReturnSeries, type PortfolioReturnResult } from "@/lib/portfol
 import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
-import { InvestmentsChart } from "../../ui/benchmark-chart";
+import { alignBenchmarkComparison } from "../../ui/benchmark";
+import { formatSinceMonth, InvestmentsChart } from "../../ui/benchmark-chart";
 import { Amount, EmptyState, formatGainLoss, heroSizeClass, isCashPosition, PageHead, summarizePortfolioTotals } from "../../ui/ui";
 
 const SLOT: Record<string, number> = { equity: 1, etf: 2, "mutual fund": 3, "fixed income": 4, cash: 5, cryptocurrency: 6 };
@@ -78,7 +79,33 @@ export async function InvestmentsPage(_c: C) {
       portfolioReturn = null;
     }
   }
-  const change = yearAgo ? Number(pos.total_value) - yearAgo.value : null;
+  const activeReturn = portfolioReturn && portfolioReturn.points.length >= 2 ? portfolioReturn : null;
+  const aligned = bench?.available
+    ? alignBenchmarkComparison(activeReturn ? activeReturn.points : chartSeries, bench.points)
+    : null;
+  let lede: string | null = null;
+  if (activeReturn?.mode === "twr") {
+    const pts = activeReturn.points;
+    const twrPct = aligned
+      ? aligned.portfolioPct
+      : pts[0].value > 0
+        ? ((pts[pts.length - 1].value / pts[0].value) - 1) * 100
+        : 0;
+    const startLabel = formatSinceMonth(aligned ? aligned.portfolio[0].date : pts[0].date);
+    lede = `Time-weighted return ${percent(twrPct, { sign: true, digits: 1 })}${startLabel ? ` since ${startLabel}` : ""}.`;
+  } else if (chartSeries.length >= 2) {
+    const endPt = chartSeries[chartSeries.length - 1];
+    const alignedStartDate = aligned?.portfolio[0].date;
+    const startPt = (alignedStartDate ? chartSeries.find((p) => p.date === alignedStartDate) : undefined) ?? chartSeries[0];
+    const change = endPt.value - startPt.value;
+    const spanDays = (Date.parse(`${endPt.date}T00:00:00Z`) - Date.parse(`${startPt.date}T00:00:00Z`)) / 86400_000;
+    const startLabel = spanDays < 330 ? formatSinceMonth(startPt.date) : null;
+    const periodPhrase = startLabel ? `since ${startLabel}` : "over the past year";
+    lede =
+      Math.round(change) === 0
+        ? `No change ${periodPhrase}.`
+        : `${change > 0 ? "Up" : "Down"} ${moneyWhole(Math.abs(change), { currency: cur })}${startPt.value ? ` (${percent(Math.abs((change / startPt.value) * 100))})` : ""} ${periodPhrase}.`;
+  }
   const total = Number(pos.total_value);
   const { totalCostBasis, unrealizedGain: portfolioGain, noBasisCount: noBasis } = summarizePortfolioTotals(pos.rows);
 
@@ -115,13 +142,7 @@ export async function InvestmentsPage(_c: C) {
       <section className="sec is-strong">
         <div className="sec-m">
           <h2 className="lab">Portfolio value</h2>
-          {change != null && yearAgo ? (
-            <p className="said">
-              {Math.round(change) === 0
-                ? "No change over the past year."
-                : `${change > 0 ? "Up" : "Down"} ${moneyWhole(Math.abs(change), { currency: cur })}${yearAgo.value ? ` (${percent(Math.abs((change / yearAgo.value) * 100))})` : ""} over the past year.`}
-            </p>
-          ) : null}
+          {lede ? <p className="said">{lede}</p> : null}
         </div>
         <div className="sec-b">
           <div className="hero-row">

@@ -3,11 +3,14 @@ import { island } from "./island";
 
 const STORAGE_KEY = "ob.investments.compareSp500";
 
-function readSaved(): boolean {
+function readSaved(defaultOn: boolean): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) !== "0";
+    const v = localStorage.getItem(STORAGE_KEY);
+    if (v === "1") return true;
+    if (v === "0") return false;
+    return defaultOn;
   } catch {
-    return true;
+    return defaultOn;
   }
 }
 
@@ -31,15 +34,17 @@ function applyState(el: HTMLElement | null, on: boolean) {
   });
 }
 
-export const PortfolioCompareToggle = island("PortfolioCompareToggle", function PortfolioCompareToggle() {
-  const [on, setOn] = useState(true);
-  const wrapRef = useRef<HTMLSpanElement>(null);
+export const PortfolioCompareToggle = island(
+  "PortfolioCompareToggle",
+  function PortfolioCompareToggle({ defaultOn = true }: { defaultOn?: boolean }) {
+    const [on, setOn] = useState(defaultOn);
+    const wrapRef = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => {
-    const saved = readSaved();
-    setOn(saved);
-    applyState(wrapRef.current, saved);
-  }, []);
+    useEffect(() => {
+      const saved = readSaved(defaultOn);
+      setOn(saved);
+      applyState(wrapRef.current, saved);
+    }, [defaultOn]);
 
   const toggle = () => {
     const next = !on;
