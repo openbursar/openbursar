@@ -116,7 +116,7 @@ export function classifyActivity(tx: {
   if (kind === "cash_transfer") {
     if (type !== "transfer") return "ambiguous";
     const secType = (tx.security_type ?? "").trim().toLowerCase();
-    return tx.security_id == null || secType === "cash" ? "flow" : "in_kind_transfer";
+    return !tx.security_id || secType === "cash" ? "flow" : "in_kind_transfer";
   }
   return "non_flow";
 }
@@ -195,10 +195,10 @@ function buildValueChangePoints(snapshotDays: string[], byDay: Map<string, Map<s
 }
 
 function kindLabel(tx: PortfolioActivityRow): string {
-  const st = tx.subtype?.trim();
-  const ty = tx.type?.trim();
-  if (st && ty && Object.hasOwn(ACTIVITY_CLASSIFICATION, st.toLowerCase())) {
-    const k = ACTIVITY_CLASSIFICATION[st.toLowerCase()];
+  const st = tx.subtype?.trim().toLowerCase();
+  const ty = tx.type?.trim().toLowerCase();
+  if (st && ty && Object.hasOwn(ACTIVITY_CLASSIFICATION, st)) {
+    const k = ACTIVITY_CLASSIFICATION[st];
     if (k === "flow" || k === "cash_transfer") return `${ty}/${st}`;
   }
   return st || ty || "unknown";
@@ -207,6 +207,7 @@ function kindLabel(tx: PortfolioActivityRow): string {
 /**
  * Pure portfolio return computation over snapshots, investment activity, and account metadata.
  * Exported separately from `portfolioReturnSeries` so unit tests run without a database.
+ * Expects `snapshots` to be carried forward per snapshot day (as returned by `agent_portfolio_value_daily`).
  */
 export function computePortfolioReturnSeries(input: {
   start_date: string;
@@ -380,6 +381,7 @@ export function computePortfolioReturnSeries(input: {
     warnings.push(`${noun} of an unrecognised kind ("${kind}") ${counted}; the return may be off.`);
   }
 
+  const twrWarnings: string[] = [];
   if (!downgrade) {
     for (const step of stepData) {
       const { d, vPrev, vD, flow } = step;
@@ -387,7 +389,7 @@ export function computePortfolioReturnSeries(input: {
       let r: number;
       if (denom < MIN_DENOM_DOLLARS) {
         r = 0;
-        warnings.push(`Portfolio value on ${d} is below $1.00 after cash flows; daily return set to 0%.`);
+        twrWarnings.push(`Portfolio value on ${d} is below $1.00 after cash flows; daily return set to 0%.`);
       } else {
         r = (vD - vPrev - flow) / denom;
         if (vPrev >= GUARD_MIN_PREV_DOLLARS && Math.abs(r) > GUARD_MAX_ABS_RETURN && Math.abs(flow) < ZERO_FLOW_EPS) {
@@ -409,6 +411,8 @@ export function computePortfolioReturnSeries(input: {
       warnings,
     };
   }
+
+  warnings.push(...twrWarnings);
 
   return {
     mode: "twr",
@@ -437,9 +441,15 @@ export async function portfolioReturnSeries(o: {
     all<PortfolioAccountMeta>(sql`
       select a.id as account_id, a.name as account, a.currency, c.provider,
              (select min(h.date) from fin_holding_snapshots h where h.account_id = a.id) as first_snapshot_date,
-             (select min(t.date) from fin_investment_transactions t where t.account_id = a.id) as earliest_tx_date
+             e.earliest_tx_date
       from fin_accounts a
       join fin_connections c on c.id = a.connection_id
+      left join (
+        select account_id, min(date) as earliest_tx_date
+        from fin_investment_transactions
+        ${o.account_id ? sql`where account_id = ${o.account_id}` : sql``}
+        group by account_id
+      ) e on e.account_id = a.id
       where not a.hidden
         and ${o.account_id ? sql`a.id = ${o.account_id}` : sql`exists (select 1 from fin_holding_snapshots h where h.account_id = a.id)`}`),
     all<PortfolioActivityRow>(sql`

@@ -76,7 +76,7 @@ async function startPlaidStub(invTransactions: unknown[]): Promise<string> {
 }
 
 describe("sign convention through real provider mappers (Condition 1)", () => {
-  test("Plaid deposit (-500 raw -> +500), Plaid withdrawal (+200 raw -> -200), SnapTrade CONTRIBUTION (+1000 -> +1000) keep TWR flat on cash flows", async () => {
+  test("Plaid deposit (-500 raw -> +500), Plaid withdrawal (+200 raw -> -200), SnapTrade CONTRIBUTION (+1000 -> +1000), and SnapTrade WITHDRAWAL (-300 -> -300) keep TWR flat on cash flows", async () => {
     const baseUrl = await startPlaidStub([
       {
         investment_transaction_id: "p-dep",
@@ -130,6 +130,15 @@ describe("sign convention through real provider mappers (Condition 1)", () => {
     assert.equal(snapMapped.tx.subtype, "contribution");
     assert.equal(snapMapped.tx.amount, 1000, "SnapTrade CONTRIBUTION stored positive (+1000)");
 
+    const snapWd = activityIn(
+      "snap-ira",
+      { transaction_id: "st-wd", type: "WITHDRAWAL", date: "2026-01-05", description: "Withdrawal", amount: -300 },
+      new Map(),
+    )!;
+    assert.equal(snapWd.tx.type, "cash");
+    assert.equal(snapWd.tx.subtype, "withdrawal");
+    assert.equal(snapWd.tx.amount, -300, "SnapTrade WITHDRAWAL stored negative (-300)");
+
     const accounts: PortfolioAccountMeta[] = [
       { account_id: "plaid-brk", account: "Plaid Brokerage", currency: "USD", provider: "plaid", earliest_tx_date: "2026-01-01" },
       { account_id: "snap-ira", account: "SnapTrade IRA", currency: "USD", provider: "snaptrade", earliest_tx_date: "2026-01-01" },
@@ -144,6 +153,8 @@ describe("sign convention through real provider mappers (Condition 1)", () => {
       { date: "2026-01-03", account_id: "snap-ira", account: "SnapTrade IRA", value: 1000 },
       { date: "2026-01-04", account_id: "plaid-brk", account: "Plaid Brokerage", value: 1300 },
       { date: "2026-01-04", account_id: "snap-ira", account: "SnapTrade IRA", value: 2000 }, // +1000 contribution
+      { date: "2026-01-05", account_id: "plaid-brk", account: "Plaid Brokerage", value: 1300 },
+      { date: "2026-01-05", account_id: "snap-ira", account: "SnapTrade IRA", value: 1700 }, // -300 withdrawal
     ];
     const activity: PortfolioActivityRow[] = [
       ...plaidRows.map((t) => ({
@@ -162,29 +173,37 @@ describe("sign convention through real provider mappers (Condition 1)", () => {
         security_id: snapMapped.tx.securityExternalId ?? null,
         amount: snapMapped.tx.amount ?? null,
       },
+      {
+        account_id: snapWd.tx.accountExternalId,
+        date: snapWd.tx.date,
+        type: snapWd.tx.type ?? null,
+        subtype: snapWd.tx.subtype ?? null,
+        security_id: snapWd.tx.securityExternalId ?? null,
+        amount: snapWd.tx.amount ?? null,
+      },
     ];
 
     const res = computePortfolioReturnSeries({
       start_date: "2026-01-01",
-      end_date: "2026-01-04",
+      end_date: "2026-01-05",
       interval: "day",
       accounts,
       snapshots,
       activity,
     });
     assert.equal(res.mode, "twr");
-    assert.deepEqual(res.points.map((p) => p.value), [100, 100, 100, 100]);
+    assert.deepEqual(res.points.map((p) => p.value), [100, 100, 100, 100, 100]);
 
     // Verify flipping any sign breaks the fixture (a deposit would show as a huge gain).
     const flipped = computePortfolioReturnSeries({
       start_date: "2026-01-01",
-      end_date: "2026-01-04",
+      end_date: "2026-01-05",
       interval: "day",
       accounts,
       snapshots,
       activity: activity.map((a) => ({ ...a, amount: a.amount == null ? null : -a.amount })),
     });
-    assert.notDeepEqual(flipped.points.map((p) => p.value), [100, 100, 100, 100]);
+    assert.notDeepEqual(flipped.points.map((p) => p.value), [100, 100, 100, 100, 100]);
   });
 });
 
@@ -400,6 +419,23 @@ describe("TWR math and edge cases (Conditions 2-6)", () => {
     assert.deepEqual(tripped.points.map((p) => p.value), [100, 160]);
     assert.equal(tripped.warnings.length, 1);
     assert.match(tripped.warnings[0], /2026-01-02/);
+
+    // Earlier <$1.00 denominator day does NOT leak "daily return set to 0%" if a later step downgrades to value_change
+    const subDollarThenDowngrade = computePortfolioReturnSeries({
+      start_date: "2026-01-01",
+      interval: "day",
+      accounts: [acct()],
+      snapshots: [
+        { date: "2026-01-01", account_id: "a1", account: "Brok", value: 0.5 },
+        { date: "2026-01-02", account_id: "a1", account: "Brok", value: 100 },
+        { date: "2026-01-03", account_id: "a1", account: "Brok", value: 160 },
+      ],
+      activity: [],
+    });
+    assert.equal(subDollarThenDowngrade.mode, "value_change");
+    assert.equal(subDollarThenDowngrade.warnings.length, 1);
+    assert.match(subDollarThenDowngrade.warnings[0], /2026-01-03/);
+    assert.ok(subDollarThenDowngrade.warnings.every((w) => !w.includes("daily return set to 0%")));
   });
 });
 
@@ -503,14 +539,17 @@ describe("Coverage, in-kind transfers, ambiguous and non-flow classification (Co
         { account_id: "a1", date: "2026-01-02", type: "transfer", subtype: "send", amount: -100 },
         { account_id: "a1", date: "2026-01-02", type: "transfer", subtype: "send", amount: -50 },
         { account_id: "a1", date: "2026-01-02", type: "other", subtype: "crypto airdrop", amount: 25 },
+        { account_id: "a1", date: "2026-01-02", type: "Cash", subtype: "Distribution", amount: 10 },
+        { account_id: "a1", date: "2026-01-02", type: "cash", subtype: "distribution", amount: 15 },
       ],
     });
     assert.equal(res.mode, "twr");
     // F = 0, so r = (1025 - 1000) / 1000 = +2.5%
     assert.deepEqual(res.points.map((p) => p.value), [100, 102.5]);
-    assert.equal(res.warnings.length, 2);
+    assert.equal(res.warnings.length, 3);
     assert.match(res.warnings[0], /2 activity items.*"send"/);
     assert.match(res.warnings[1], /1 activity item.*"crypto airdrop"/);
+    assert.match(res.warnings[2], /2 activity items.*"distribution"/);
   });
 
   test("Condition 9: every Plaid SDK InvestmentTransactionSubtype value is explicitly classified", () => {
@@ -529,6 +568,7 @@ describe("Coverage, in-kind transfers, ambiguous and non-flow classification (Co
     assert.equal(classifyActivity({ type: InvestmentTransactionType.Cash, subtype: InvestmentTransactionSubtype.Contribution }), "flow");
     assert.equal(classifyActivity({ type: InvestmentTransactionType.Cash, subtype: InvestmentTransactionSubtype.Withdrawal }), "flow");
     assert.equal(classifyActivity({ type: InvestmentTransactionType.Transfer, subtype: InvestmentTransactionSubtype.Transfer, security_id: null }), "flow");
+    assert.equal(classifyActivity({ type: InvestmentTransactionType.Transfer, subtype: InvestmentTransactionSubtype.Transfer, security_id: "" }), "flow");
     assert.equal(classifyActivity({ type: InvestmentTransactionType.Transfer, subtype: InvestmentTransactionSubtype.Transfer, security_id: "s1", security_type: "equity" }), "in_kind_transfer");
     assert.equal(classifyActivity({ type: InvestmentTransactionType.Transfer, subtype: InvestmentTransactionSubtype.TransferFee }), "non_flow");
     assert.equal(classifyActivity({ type: InvestmentTransactionType.Cancel, subtype: "cancel" }), "non_flow");
