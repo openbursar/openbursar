@@ -206,6 +206,9 @@ function renderSidebar({ activeSlug, guidesBySlug }) {
 }
 
 const SITE_ORIGIN = "https://openbursar.app";
+const OG_IMAGE_URL = `${SITE_ORIGIN}/og.png`;
+const OG_IMAGE_ALT =
+  "OpenBursar. Let the AI you already use read your finances. Read-only for your AI, on your own account, MIT license.";
 
 function wrapPage({
   title,
@@ -237,7 +240,13 @@ function wrapPage({
   <meta property="og:title" content="${escapeHtml(fullTitle)}">
   <meta property="og:description" content="${escapeHtml(desc)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="${escapeHtml(OG_IMAGE_URL)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${escapeHtml(OG_IMAGE_ALT)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="${escapeHtml(OG_IMAGE_URL)}">
+  <meta name="twitter:image:alt" content="${escapeHtml(OG_IMAGE_ALT)}">
   <link rel="preload" href="/fonts/fraunces-roman-5.3.0.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/source-sans-3-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/site.css">${extraHead ? `\n  ${extraHead}` : ""}
@@ -522,6 +531,8 @@ export function buildSite({
     const srcIcon = path.join(root, "public", icon);
     if (existsSync(srcIcon)) copyFileSync(srcIcon, path.join(outDir, icon));
   }
+  const srcOgImage = path.join(root, "site/og.png");
+  if (existsSync(srcOgImage)) copyFileSync(srcOgImage, path.join(outDir, "og.png"));
 
   // 3. CSS & JS assets
   const tokensCss = extractTokensCss(root);
