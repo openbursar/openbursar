@@ -76,10 +76,11 @@ export function MoreMenu({ children, label = "More actions" }: { children: Child
   );
 }
 
-export function PageHead({ title, subtitle, actions }: { title: string; subtitle?: Child; actions?: Child }) {
+export function PageHead({ title, eyebrow, subtitle, actions }: { title: string; eyebrow?: Child; subtitle?: Child; actions?: Child }) {
   return (
     <div className="page-head">
       <div>
+        {eyebrow ? <span className="lab page-eyebrow">{eyebrow}</span> : null}
         <h1>{title}</h1>
         {subtitle ? <p className="muted">{subtitle}</p> : null}
       </div>
@@ -227,13 +228,19 @@ export function formatGainLoss(
   return { text, tone, sign: "always", parts };
 }
 
-export function CategoryChip({ category }: { category: string | null }) {
+export type CategoryLookup = {
+  label(k: string | null | undefined): string;
+  color(k: string | null | undefined): string | null;
+};
+
+export function CategoryChip({ category, lookup }: { category: string | null; lookup?: CategoryLookup }) {
   if (!category || category === "UNCATEGORIZED") return <span className="chip chip-uncat">Needs a category</span>;
-  const color = categoryColor(category);
+  const color = lookup ? lookup.color(category) : categoryColor(category);
+  const label = lookup ? lookup.label(category) : categoryLabel(category);
   return (
     <span className="chip">
       <span className={`dot${color ? "" : " dot-none"}`} style={color ? ({ "--c": color } as Record<string, string>) : undefined} />
-      {categoryLabel(category)}
+      {label}
     </span>
   );
 }
