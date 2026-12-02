@@ -203,7 +203,8 @@ describe("InvestmentsChart states", () => {
     const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: availBench, portfolioReturn }));
     assert.ok(html.includes("+8.5%"));
     assert.ok(!html.includes("+20.4%"));
-    assert.ok(html.includes(`(${TWR_LABEL})`));
+    assert.ok(html.includes(TWR_LABEL));
+    assert.ok(!html.includes(`(${TWR_LABEL})`));
     assert.ok(!html.includes('class="iv-warn"'));
   });
 
@@ -222,7 +223,8 @@ describe("InvestmentsChart states", () => {
     };
     const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: availBench, portfolioReturn }));
     assert.ok(html.includes("+20.4%"));
-    assert.ok(html.includes(`(${VALUE_CHANGE_LABEL})`));
+    assert.ok(html.includes(VALUE_CHANGE_LABEL));
+    assert.ok(!html.includes(`(${VALUE_CHANGE_LABEL})`));
     assert.ok(html.includes('class="iv-warn" data-compare-only=""'));
     assert.ok(html.includes(warning));
   });
@@ -248,6 +250,22 @@ describe("InvestmentsChart states", () => {
     };
     const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: disabledBench, portfolioReturn }));
     assert.ok(html.includes("$120,400"));
+    assert.ok(!html.includes(TWR_LABEL));
+    assert.ok(!html.includes(warning));
+    assert.ok(!html.includes('class="iv-warn"'));
+  });
+
+  test("omits portfolioReturn label and warnings when portfolioReturn.points has fewer than 2 points", () => {
+    const warning = "In-kind transfer cannot be valued reliably.";
+    const portfolioReturn: PortfolioReturnResult = {
+      mode: "twr",
+      label: TWR_LABEL,
+      points: [{ date: "2026-01-02", value: 100 }],
+      excluded: [],
+      warnings: [warning],
+    };
+    const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: availBench, portfolioReturn }));
+    assert.ok(html.includes("+20.4%"));
     assert.ok(!html.includes(TWR_LABEL));
     assert.ok(!html.includes(warning));
     assert.ok(!html.includes('class="iv-warn"'));

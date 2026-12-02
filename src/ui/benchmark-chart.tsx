@@ -32,7 +32,8 @@ export function InvestmentsChart({
     );
   }
 
-  const portfolioSource = portfolioReturn && portfolioReturn.points.length >= 2 ? portfolioReturn.points : series;
+  const activeReturn = portfolioReturn && portfolioReturn.points.length >= 2 ? portfolioReturn : null;
+  const portfolioSource = activeReturn ? activeReturn.points : series;
   const aligned = bench?.available ? alignBenchmarkComparison(portfolioSource, bench.points) : null;
   if (!bench?.available || !aligned) {
     return (
@@ -64,7 +65,7 @@ export function InvestmentsChart({
           <span>
             <i className="iv-k" aria-hidden="true" />
             Portfolio <b>{percent(aligned.portfolioPct, { sign: true, digits: 1 })}</b>
-            {portfolioReturn?.label ? <span className="iv-mode">({portfolioReturn.label})</span> : null}
+            {activeReturn?.label ? <span className="iv-mode">— {activeReturn.label}</span> : null}
           </span>
           <span>
             <i className="iv-k is-idx" aria-hidden="true" />
@@ -73,9 +74,9 @@ export function InvestmentsChart({
         </p>
         <PortfolioCompareToggle />
       </div>
-      {portfolioReturn?.warnings?.length ? (
+      {activeReturn?.warnings?.length ? (
         <div className="iv-warn" data-compare-only="">
-          {portfolioReturn.warnings.map((w, i) => (
+          {activeReturn.warnings.map((w, i) => (
             <p key={i}>{w}</p>
           ))}
         </div>
