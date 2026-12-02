@@ -152,7 +152,11 @@ async function ensureUncategorizedLast() {
       ...reorderedSpend.map((c) => c.key),
       ...all.filter((c) => c.kind !== "spend").map((c) => c.key),
     ];
-    await reorderCategories(keys);
+    try {
+      await reorderCategories(keys);
+    } catch {
+      // Ignore concurrent tab reorder race; fall back to current list below.
+    }
     return listCategories();
   }
   return all;
@@ -168,7 +172,11 @@ actions.post("/categories", async (c) => {
       slot: parseCategorySlot(kind, f.slot),
     });
     const categories = category.kind === "spend" ? await ensureUncategorizedLast() : await listCategories();
-    return c.json({ ok: true, category, categories });
+    return c.json({
+      ok: true,
+      category: categories.find((x) => x.key === category.key) ?? category,
+      categories,
+    });
   } catch (e) {
     return categoryError(c, e);
   }
@@ -200,7 +208,11 @@ actions.post("/categories/:key/update", async (c) => {
     if (slot !== undefined) patch.slot = slot;
     const category = await updateCategory(key, patch);
     const categories = category.kind === "spend" ? await ensureUncategorizedLast() : await listCategories();
-    return c.json({ ok: true, category, categories });
+    return c.json({
+      ok: true,
+      category: categories.find((x) => x.key === category.key) ?? category,
+      categories,
+    });
   } catch (e) {
     return categoryError(c, e);
   }
