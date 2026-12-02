@@ -288,4 +288,29 @@ describe("buildSite end-to-end", () => {
       rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("uses meta.description for meta/og description without rendering an outcome box", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-meta-desc-"));
+    try {
+      const root = path.resolve(import.meta.dirname, "../..");
+      const docsDir = path.join(tmpRoot, "docs");
+      const outDir = path.join(tmpRoot, "dist-site");
+      mkdirSync(docsDir, { recursive: true });
+      writeFileSync(
+        path.join(docsDir, "custom.md"),
+        '---\nslug: "custom"\ntitle: "Custom Guide"\ndescription: "Custom summary for search and social."\n---\n\n# Custom Guide\n\nBody text.\n'
+      );
+
+      const { guides, linkProblems } = buildSite({ root, docsDir, outDir });
+      assert.deepEqual(guides, ["custom"]);
+      assert.deepEqual(linkProblems, []);
+
+      const customHtml = readFileSync(path.join(outDir, "guides/custom/index.html"), "utf8");
+      assert.match(customHtml, /<meta name="description" content="Custom summary for search and social\.">/);
+      assert.match(customHtml, /<meta property="og:description" content="Custom summary for search and social\.">/);
+      assert.doesNotMatch(customHtml, /You&#39;ll finish with|You'll finish with/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

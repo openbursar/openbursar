@@ -442,6 +442,7 @@ export function buildSite({
   </div>
 </main>`;
     const description =
+      meta.description ||
       meta.outcome ||
       (meta.slug === "security"
         ? "How OpenBursar protects your financial data, credentials, and read-only AI access."
