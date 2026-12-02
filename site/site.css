@@ -256,7 +256,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .st-shot { margin: 0; border: 1px solid var(--rs); background: var(--bg); }
 .st-bar { height: 30px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--hair-2); }
 .st-bar .s-lab { letter-spacing: .08em; text-transform: none; font-size: 12px; font-weight: 500; }
-.st-win { height: var(--wh); overflow: hidden; position: relative; }
+.st-win { aspect-ratio: 900 / 690; height: auto; overflow: hidden; position: relative; }
 .st-dots { display: none; }
 .st-scr .demo-cap { margin-top: 14px; }
 
@@ -420,6 +420,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .st-shot { order: 1; height: 501px; }
   .st-bar { height: 26px; padding: 0 8px; }
   .st-bar .s-lab { font-size: 11px; }
+  .st-win { height: var(--wh); aspect-ratio: auto; }
   .st-cap { order: 2; border-top: 0; padding: 14px 0 0; grid-template-columns: 30px minmax(0, 1fr); }
   .st-num { font-size: 26px; }
   .st-cap h3 { font-size: 19px; }
