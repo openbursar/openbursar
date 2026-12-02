@@ -296,11 +296,11 @@ actions.post("/merchant-category", async (c) => {
     } else {
       return fail(c, "Invalid category key.");
     }
-    const existing = await first<{ action: string; enabled: number }>(
-      sql`select action, enabled from fin_rules where ${MERCHANT_OVERRIDE_ONLY} and lower(trim(json_extract(match, '$.merchant_exact'))) = lower(${f.merchant.trim()}) order by priority, created_at, id limit 1`,
+    const existing = await first<{ action: string }>(
+      sql`select action from fin_rules where ${MERCHANT_OVERRIDE_ONLY} and enabled = 1 and lower(trim(json_extract(match, '$.merchant_exact'))) = lower(${f.merchant.trim()}) order by priority, created_at, id limit 1`,
     );
     let previousCategory: string | null = null;
-    if (existing && existing.enabled === 1) {
+    if (existing) {
       try {
         const parsed = JSON.parse(existing.action) as { category?: unknown };
         if (typeof parsed?.category === "string") previousCategory = parsed.category;
@@ -311,6 +311,7 @@ actions.post("/merchant-category", async (c) => {
     const result = await setMerchantCategory(f.merchant, categoryKey);
     return c.json({ ok: true, ...result, previousCategory });
   } catch (e) {
+    if (isDbError(e)) throw e;
     return fail(c, (e as Error).message);
   }
 });
