@@ -5,6 +5,14 @@ import { PortfolioCompareToggle } from "../islands/benchmark-toggle";
 import { alignBenchmarkComparison } from "./benchmark";
 import { LineChart, type Pt } from "./line-chart";
 
+const MONTH_YEAR_FMT = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+
+function formatSinceMonth(isoDate: string): string | null {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  return MONTH_YEAR_FMT.format(d);
+}
+
 export function InvestmentsChart({
   series,
   currency,
@@ -44,13 +52,17 @@ export function InvestmentsChart({
     );
   }
 
+  const portfolioSeriesLabel =
+    activeReturn?.mode === "twr" ? "Portfolio, time-weighted return" : "Portfolio value, includes deposits";
+  const startMonth = formatSinceMonth(aligned.portfolio[0].date);
+
   return (
     <div className="hero-chart" data-compare-root="">
       <div data-compare-panel="compare">
         <LineChart
           series={aligned.portfolio}
           compare={{ name: bench.label, points: aligned.benchmark }}
-          label="Portfolio"
+          label={portfolioSeriesLabel}
           currency={currency}
           height={200}
           tone="ink"
@@ -64,13 +76,13 @@ export function InvestmentsChart({
         <p className="iv-leg" data-compare-only="">
           <span>
             <i className="iv-k" aria-hidden="true" />
-            Portfolio <b>{percent(aligned.portfolioPct, { sign: true, digits: 1 })}</b>
-            {activeReturn?.label ? <span className="iv-mode">— {activeReturn.label}</span> : null}
+            {portfolioSeriesLabel} <b>{percent(aligned.portfolioPct, { sign: true, digits: 1 })}</b>
           </span>
           <span>
             <i className="iv-k is-idx" aria-hidden="true" />
             {bench.label} <b>{percent(aligned.benchmarkPct, { sign: true, digits: 1 })}</b>
           </span>
+          {startMonth ? <span className="iv-period">since {startMonth}</span> : null}
         </p>
         <PortfolioCompareToggle />
       </div>

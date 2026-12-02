@@ -60,11 +60,14 @@ export async function InvestmentsPage(_c: C) {
   }
 
   const series = hist.series.map((p) => ({ date: String(p.date), value: Number(p.value) }));
+  const yearAgo = series.find((p) => p.date >= new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10));
+  const yearSlice = yearAgo ? series.filter((p) => p.date >= yearAgo.date) : [];
+  const chartSeries = yearSlice.length >= 2 ? yearSlice : series;
   let bench: BenchmarkSeries | null = null;
   let portfolioReturn: PortfolioReturnResult | null = null;
-  if (series.length >= 2) {
-    const start_date = series[0].date;
-    const end_date = series[series.length - 1].date;
+  if (chartSeries.length >= 2) {
+    const start_date = chartSeries[0].date;
+    const end_date = chartSeries[chartSeries.length - 1].date;
     try {
       [bench, portfolioReturn] = await Promise.all([
         benchmarkSeries({ series: "sp500", start_date, end_date, interval: "day" }).catch(() => null),
@@ -75,7 +78,6 @@ export async function InvestmentsPage(_c: C) {
       portfolioReturn = null;
     }
   }
-  const yearAgo = series.find((p) => p.date >= new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10));
   const change = yearAgo ? Number(pos.total_value) - yearAgo.value : null;
   const total = Number(pos.total_value);
   const { totalCostBasis, unrealizedGain: portfolioGain, noBasisCount: noBasis } = summarizePortfolioTotals(pos.rows);
@@ -127,7 +129,7 @@ export async function InvestmentsPage(_c: C) {
               {heroFormatted}
             </div>
           </div>
-          <InvestmentsChart series={series} currency={cur} bench={bench} portfolioReturn={portfolioReturn} />
+          <InvestmentsChart series={chartSeries} currency={cur} bench={bench} portfolioReturn={portfolioReturn} />
           <dl className="figs n2 iv-figs">
             <div>
               <dt className="lab">Cost basis</dt>
