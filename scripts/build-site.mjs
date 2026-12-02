@@ -124,7 +124,7 @@ function renderIconSprite() {
   const defs = Object.entries(ICON_SYMBOLS)
     .map(([id, body]) => `<symbol id="i-${id}" viewBox="0 0 24 24">${body}</symbol>`)
     .join("");
-  return `<svg hidden aria-hidden="true"><defs>${defs}</defs></svg>`;
+  return `<svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><defs>${defs}</defs></svg>`;
 }
 
 function parseFirstMinutes(timeStr) {
@@ -346,7 +346,7 @@ function renderLandingPage({ root, securityHref }) {
     extraHead: '<link rel="stylesheet" href="/assets/mockups.css">',
     extraBodyStart: renderIconSprite(),
     extraScripts:
-      '<script src="/assets/charts.js" defer></script>\n  <script>document.addEventListener("DOMContentLoaded", function () { if (window.obCharts) window.obCharts(document); });</script>',
+      '<script src="/assets/charts.js" defer></script>\n  <script>document.addEventListener("DOMContentLoaded", function () { if (window.obCharts) window.obCharts(document); });</script>\n  <script src="/assets/fx.js" defer></script>',
   });
 }
 
@@ -384,6 +384,7 @@ export function buildSite({
   copyFileSync(path.join(root, "site/guides.js"), path.join(outDir, "assets/guides.js"));
   copyFileSync(path.join(root, "site/mockups/mockups.css"), path.join(outDir, "assets/mockups.css"));
   copyFileSync(path.join(root, "site/mockups/charts.js"), path.join(outDir, "assets/charts.js"));
+  copyFileSync(path.join(root, "site/fx.js"), path.join(outDir, "assets/fx.js"));
 
   // 4. Load docs with front matter
   const setupStepTitles = loadSetupStepTitles(root);

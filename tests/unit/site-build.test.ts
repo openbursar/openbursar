@@ -164,6 +164,7 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "assets/site.css")), true);
       assert.equal(existsSync(path.join(tmp, "assets/mockups.css")), true);
       assert.equal(existsSync(path.join(tmp, "assets/charts.js")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/fx.js")), true);
       assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
 
@@ -189,8 +190,14 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(indexHtml, /Terminal installer/);
       assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com/);
       assert.doesNotMatch(indexHtml, /Monarch Core|YNAB \$109/);
+      assert.match(indexHtml, /<script src="\/assets\/charts\.js" defer><\/script>[\s\S]*<script src="\/assets\/fx\.js" defer><\/script>/);
+
+      const fxJs = readFileSync(path.join(tmp, "assets/fx.js"), "utf8");
+      assert.match(fxJs, /prefers-reduced-motion:\s*reduce/);
+      assert.doesNotMatch(fxJs, /\[data-clone\]/);
 
       const pickerHtml = readFileSync(path.join(tmp, "guides/index.html"), "utf8");
+      assert.doesNotMatch(pickerHtml, /\/assets\/fx\.js/);
       assert.match(pickerHtml, /"cloudflare":/);
       assert.match(pickerHtml, /About 10 minutes/);
       assert.doesNotMatch(pickerHtml, /data-host="agent"/);
