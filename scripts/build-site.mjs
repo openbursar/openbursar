@@ -164,7 +164,7 @@ function renderFooter({ securityHref }) {
         <a href="/guides">Guides</a>
         <a href="${escapeHtml(securityHref)}">Security model</a>
         <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT licence</a>
+        <a href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT license</a>
       </nav>
       <span>Open-source personal finance</span>
     </div>
