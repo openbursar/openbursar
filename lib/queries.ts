@@ -1,7 +1,7 @@
 // Shared read layer over the agent_* views. Used by both the dashboard and the MCP tools,
 // so humans and agents always see the same numbers. SQLite dialect (D1); amounts come out of the views as dollars.
 import { all, first, inList, raw, sql, type Row, type Sql } from "./db";
-import { processRecurringStreams, type RawRecurringStream, type StreamTx } from "./recurring";
+import { isStreamActive, processRecurringStreams, type RawRecurringStream, type StreamTx } from "./recurring";
 import { localDate, prefs } from "./settings";
 
 const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
@@ -330,15 +330,18 @@ export async function recurring(o: { direction?: "outflow" | "inflow"; active_on
 
   if (!rawStreams.length) return { streams: [], monthly_outflow: 0, monthly_inflow: 0 };
 
-  const accountIds = [...new Set(rawStreams.map((r) => r.account_id).filter((id): id is string => !!id))];
-  const lastDates = rawStreams.map((r) => r.last_date).filter((d): d is string => !!d).sort();
+  const relevantStreams = o.active_only !== false ? rawStreams.filter((r) => isStreamActive(r, today)) : rawStreams;
+  const accountIds = [...new Set(relevantStreams.map((r) => r.account_id).filter((id): id is string => !!id))];
+  const lastDates = relevantStreams.map((r) => r.last_date).filter((d): d is string => !!d).sort();
   const minCutoff = isoDaysAgo(120);
-  const cutoff = lastDates.length && daysBeforeIso(lastDates[0], 7) < minCutoff ? daysBeforeIso(lastDates[0], 7) : minCutoff;
+  const maxCutoff = isoDaysAgo(400);
+  const earliestNeeded = lastDates.length ? daysBeforeIso(lastDates[0], 7) : minCutoff;
+  const cutoff = earliestNeeded < maxCutoff ? maxCutoff : earliestNeeded < minCutoff ? earliestNeeded : minCutoff;
 
   const recentTransactions = accountIds.length
     ? await all<StreamTx>(sql`
         select account_id, date, amount_cents / 100.0 as amount, merchant, description,
-               coalesce(is_transfer_rule, is_transfer) as is_transfer
+               coalesce(is_transfer_rule, is_transfer) as is_transfer, is_transfer_rule
         from fin_transactions
         where account_id in ${inList(accountIds)} and date >= ${cutoff}
         order by date desc`)

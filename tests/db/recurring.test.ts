@@ -217,15 +217,15 @@ describe("recurring and transfer accuracy (DB)", () => {
     assert.deepEqual(rec.streams.map((s) => s.merchant).sort(), ["City Electric Autopay", "Harbor Club"]);
     near(rec.monthly_outflow, -135);
 
-    // User rule marks "Harbor Club" as transfer -> stream is excluded; rule on "Apex Wealth" with is_transfer=false is preserved across sync.
+    // User rule marks "Harbor Club" as transfer -> stream is excluded; rule on "Apex Wealth" with is_transfer=false restores the stream and is preserved across sync.
     const cats = await listCategories();
     await insertRule(parseRule({ match: { merchant_contains: "Harbor Club" }, action: { is_transfer: true } }, cats));
     await insertRule(parseRule({ match: { merchant_contains: "Apex Wealth" }, action: { is_transfer: false } }, cats));
     await applyRulesToAll();
 
     rec = await q.recurring({ direction: "outflow" });
-    assert.deepEqual(rec.streams.map((s) => s.merchant), ["City Electric Autopay"]);
-    near(rec.monthly_outflow, -90);
+    assert.deepEqual(rec.streams.map((s) => s.merchant).sort(), ["Apex Wealth", "City Electric Autopay"]);
+    near(rec.monthly_outflow, -390);
 
     // Re-sync respects is_transfer_rule (never clobbers rule decision).
     await syncConnection(bankConn, "cron");
@@ -263,22 +263,22 @@ describe("recurring and transfer accuracy (DB)", () => {
     near(all.monthly_outflow, expectedMonthly, "inactive streams never inflate monthly_outflow");
   });
 
-  test("Finding 4: merges same subscription split across accounts but keeps distinct merchants apart", async () => {
+  test("Finding 4: merges same subscription split across accounts, preserves earliest first_date, and keeps distinct merchants apart", async () => {
     const connA = await createConnection("fakebank", { externalId: "card-a", institution: "Old Issuer" });
     const connB = await createConnection("fakecard", { externalId: "card-b", institution: "New Issuer" });
 
     fakeBank.onSync = () => ({
       accounts: [{ externalId: "oldcc", name: "Old Card", type: "credit", currency: "USD", current: 100 }],
       recurring: [
-        { externalId: "cs-old", accountExternalId: "oldcc", direction: "outflow", merchant: "CloudStream *4821", frequency: "MONTHLY", averageAmount: -19.99, lastAmount: -19.99, lastDate: daysAgo(60), predictedNextDate: daysAgo(30), isActive: true },
-        { externalId: "gym", accountExternalId: "oldcc", direction: "outflow", merchant: "Metro Gym", frequency: "MONTHLY", averageAmount: -19.99, lastAmount: -19.99, lastDate: daysAgo(10), predictedNextDate: daysAgo(-20), isActive: true },
+        { externalId: "cs-old", accountExternalId: "oldcc", direction: "outflow", merchant: "CloudStream *4821", frequency: "MONTHLY", averageAmount: -19.99, lastAmount: -19.99, firstDate: daysAgo(365), lastDate: daysAgo(60), predictedNextDate: daysAgo(30), isActive: true },
+        { externalId: "gym", accountExternalId: "oldcc", direction: "outflow", merchant: "Metro Gym", frequency: "MONTHLY", averageAmount: -19.99, lastAmount: -19.99, firstDate: daysAgo(180), lastDate: daysAgo(10), predictedNextDate: daysAgo(-20), isActive: true },
       ],
       cursor: { n: 1 },
     });
     fakeCard.onSync = () => ({
       accounts: [{ externalId: "newcc", name: "New Card", type: "credit", currency: "USD", current: 50 }],
       recurring: [
-        { externalId: "cs-new", accountExternalId: "newcc", direction: "outflow", merchant: "CloudStream Inc", frequency: "MONTHLY", averageAmount: -19.99, lastAmount: -19.99, lastDate: daysAgo(5), predictedNextDate: daysAgo(-25), isActive: true },
+        { externalId: "cs-new", accountExternalId: "newcc", direction: "outflow", merchant: "CloudStream Inc", frequency: "MONTHLY", averageAmount: -19.99, lastAmount: -19.99, firstDate: daysAgo(45), lastDate: daysAgo(5), predictedNextDate: daysAgo(-25), isActive: true },
       ],
       cursor: { n: 1 },
     });
@@ -290,6 +290,7 @@ describe("recurring and transfer accuracy (DB)", () => {
     assert.equal(rec.streams.length, 2);
     const cs = rec.streams.find((s) => s.account === "New Card")!;
     assert.equal(cs.merchant, "CloudStream Inc");
+    assert.equal(cs.first_date, daysAgo(365));
     assert.ok(rec.streams.some((s) => s.merchant === "Metro Gym"));
     near(rec.monthly_outflow, -39.98);
   });
@@ -409,5 +410,54 @@ describe("recurring and transfer accuracy (DB)", () => {
     const rec = await q.recurring();
     assert.equal(rec.streams.length, 1);
     assert.equal(rec.streams[0].merchant, "ORBIT BACKUP");
+  });
+
+  test("regression: unrelated checking bills, online retail refunds, and mortgage/auto autopays stay non-transfer", async () => {
+    const chkConn = await createConnection("fakebank", { externalId: "bank-reg", institution: "Harbor Bank" });
+    const ccConn = await createConnection("fakecard", { externalId: "card-reg", institution: "Summit Card" });
+    const d = daysAgo(5);
+    const next = daysAgo(-15);
+
+    fakeBank.onSync = () => ({
+      accounts: [{ externalId: "chk", name: "Harbor Checking", type: "depository", currency: "USD", current: 9000 }],
+      transactions: {
+        upsert: [
+          { externalId: "chk-water", accountExternalId: "chk", date: d, amount: -50, currency: "USD", description: "CITY WATER PAYMENT", merchant: null, category: "RENT_AND_UTILITIES", paymentChannel: "other" },
+          { externalId: "chk-online-buy", accountExternalId: "chk", date: d, amount: -85, currency: "USD", description: "HARBOR SUPPLY", merchant: "Harbor Supply", category: "GENERAL_MERCHANDISE", paymentChannel: "online" },
+          { externalId: "chk-mtg", accountExternalId: "chk", date: d, amount: -1800, currency: "USD", description: "AUTOPAY NORTHWEST MORTGAGE", merchant: "AUTOPAY NORTHWEST MORTGAGE", category: "LOAN_PAYMENTS", categoryDetailed: "LOAN_PAYMENTS_MORTGAGE_PAYMENT", paymentChannel: "other" },
+          { externalId: "chk-auto", accountExternalId: "chk", date: d, amount: -420, currency: "USD", description: "AUTOPAY WELLS FARGO AUTO", merchant: "AUTOPAY WELLS FARGO AUTO", category: "LOAN_PAYMENTS", categoryDetailed: "LOAN_PAYMENTS_CAR_PAYMENT", paymentChannel: "other" },
+        ],
+      },
+      recurring: [
+        { externalId: "r-water", accountExternalId: "chk", direction: "outflow", description: "CITY WATER PAYMENT", merchant: "", category: "RENT_AND_UTILITIES", frequency: "MONTHLY", averageAmount: -50, lastAmount: -50, lastDate: d, predictedNextDate: next, isActive: true },
+        { externalId: "r-mtg", accountExternalId: "chk", direction: "outflow", description: "AUTOPAY NORTHWEST MORTGAGE", merchant: "AUTOPAY NORTHWEST MORTGAGE", category: "LOAN_PAYMENTS", frequency: "MONTHLY", averageAmount: -1800, lastAmount: -1800, lastDate: d, predictedNextDate: next, isActive: true },
+        { externalId: "r-auto", accountExternalId: "chk", direction: "outflow", description: "AUTOPAY WELLS FARGO AUTO", merchant: "AUTOPAY WELLS FARGO AUTO", category: "LOAN_PAYMENTS", frequency: "MONTHLY", averageAmount: -420, lastAmount: -420, lastDate: d, predictedNextDate: next, isActive: true },
+        { externalId: "r-stale-old", accountExternalId: "chk", direction: "outflow", description: "ANCIENT BOX", merchant: "Ancient Box", category: "GENERAL_SERVICES", frequency: "MONTHLY", averageAmount: -25, lastAmount: -25, lastDate: daysAgo(800), predictedNextDate: daysAgo(770), isActive: true },
+      ],
+      cursor: { n: 1 },
+    });
+
+    fakeCard.onSync = () => ({
+      accounts: [{ externalId: "cc", name: "Summit Card", type: "credit", currency: "USD", current: 500 }],
+      transactions: {
+        upsert: [
+          { externalId: "cc-bistro", accountExternalId: "cc", date: d, amount: -50, currency: "USD", description: "CORNER BISTRO", merchant: "Corner Bistro", category: "FOOD_AND_DRINK", paymentChannel: "in store" },
+          { externalId: "cc-refund", accountExternalId: "cc", date: d, amount: 85, currency: "USD", description: "NORTHSTAR RETAIL", merchant: "Northstar Retail", category: "GENERAL_MERCHANDISE", paymentChannel: "online" },
+        ],
+      },
+      cursor: { n: 1 },
+    });
+
+    await syncConnection(chkConn, "connect");
+    await syncConnection(ccConn, "connect");
+
+    const xferRows = await T`select external_id, is_transfer from fin_transactions order by external_id`;
+    assert.ok(xferRows.every((r) => r.is_transfer === 0), `expected all non-transfer, got ${JSON.stringify(xferRows)}`);
+
+    const rec = await q.recurring({ direction: "outflow" });
+    assert.deepEqual(
+      rec.streams.map((s) => s.merchant).sort(),
+      ["AUTOPAY NORTHWEST MORTGAGE", "AUTOPAY WELLS FARGO AUTO", "CITY WATER PAYMENT"],
+    );
   });
 });
