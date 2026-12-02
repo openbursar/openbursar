@@ -4,7 +4,7 @@ title: "Set up OpenBursar on Cloudflare"
 time: "About 10 minutes"
 cost: "Workers Free plan works; Workers Paid is $5/month"
 needs: "Cloudflare and GitHub accounts, a password manager, a device with a passkey"
-outcome: "Your own site, claimed with a passkey, with a data source chosen"
+outcome: "Your own site, claimed with a passkey and ready to connect a data source"
 time_checked: false  # estimate; time it on a clean account before publishing
 ---
 
@@ -52,6 +52,8 @@ The setup checklist offers:
 - **Demo data:** a fictional household with 13 months of history, to try everything before you connect a bank. Remove it in Settings whenever you like.
 
 You can also bring in CSV exports from a bank, Mint, YNAB or Quicken anytime from **Import** (or **Settings → Data sources**); see [Importing CSV files](csv-import.md).
+
+Not ready to connect yet? Click **Skip for now** at the bottom of the data-source step to open the dashboard anyway. Until you connect an account, the top bar shows **Setup N of 7** and Overview shows a **Continue setup** button so you can come back to the checklist whenever you're ready.
 
 ## 4. Connect an account
 
