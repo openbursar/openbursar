@@ -142,6 +142,22 @@ function parseCategorySlot(kind: CategoryKind | undefined, raw: unknown): number
   return Number(raw);
 }
 
+async function ensureUncategorizedLast() {
+  const all = await listCategories();
+  const spend = all.filter((c) => c.kind === "spend");
+  const uncatIdx = spend.findIndex((c) => c.key === "UNCATEGORIZED");
+  if (uncatIdx !== -1 && uncatIdx !== spend.length - 1) {
+    const reorderedSpend = [...spend.filter((c) => c.key !== "UNCATEGORIZED"), spend[uncatIdx]];
+    const keys = [
+      ...reorderedSpend.map((c) => c.key),
+      ...all.filter((c) => c.kind !== "spend").map((c) => c.key),
+    ];
+    await reorderCategories(keys);
+    return listCategories();
+  }
+  return all;
+}
+
 actions.post("/categories", async (c) => {
   const f = await body<{ label?: unknown; kind?: unknown; slot?: unknown }>(c);
   try {
@@ -151,7 +167,8 @@ actions.post("/categories", async (c) => {
       kind,
       slot: parseCategorySlot(kind, f.slot),
     });
-    return c.json({ ok: true, category });
+    const categories = category.kind === "spend" ? await ensureUncategorizedLast() : await listCategories();
+    return c.json({ ok: true, category, categories });
   } catch (e) {
     return categoryError(c, e);
   }
@@ -182,7 +199,8 @@ actions.post("/categories/:key/update", async (c) => {
     const slot = parseCategorySlot(kind, f.slot);
     if (slot !== undefined) patch.slot = slot;
     const category = await updateCategory(key, patch);
-    return c.json({ ok: true, category });
+    const categories = category.kind === "spend" ? await ensureUncategorizedLast() : await listCategories();
+    return c.json({ ok: true, category, categories });
   } catch (e) {
     return categoryError(c, e);
   }

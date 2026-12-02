@@ -408,6 +408,11 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(created.json?.category?.kind, "spend");
     assert.equal(created.json?.category?.slot, 2);
     assert.equal(created.json?.category?.builtin, false);
+    const spendKeys = (created.json?.categories as Array<{ key: string; kind: string }>)
+      .filter((c) => c.kind === "spend")
+      .map((c) => c.key);
+    assert.equal(spendKeys[spendKeys.length - 1], "UNCATEGORIZED");
+    assert.equal(spendKeys[spendKeys.length - 2], "COFFEE_SHOPS");
 
     // Visible on GET /settings in both Categories and Rules select
     const s1 = await state.owner!.req("/settings");

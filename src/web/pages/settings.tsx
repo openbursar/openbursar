@@ -112,7 +112,7 @@ export async function SettingsPage(c: C) {
           <div className="card-head card-head-row">
             <h2 className="card-title">Categories</h2>
           </div>
-          <p className="help" style={{ padding: "0 16px 8px" }}>17 are built in. A custom category takes one of the nine colour marks, or the hollow mark, which is for income and transfers.</p>
+          <p className="help" style={{ padding: "0 16px 8px" }}>17 categories are built in. Add your own below and put them in any order. Spending categories carry a colour mark; income and transfers use the hollow mark.</p>
           <CategoriesManager categories={categories} maxCustom={MAX_CUSTOM_CATEGORIES} />
         </section>
 

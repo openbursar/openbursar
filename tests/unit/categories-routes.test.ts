@@ -41,6 +41,10 @@ describe("category write routes security", () => {
     assert.match(appSource, /web\.use\("\/actions\/\*",\s*needOwner\)/);
     assert.match(appSource, /web\.route\("\/actions",\s*actions\)/);
     assert.match(appSource, /UNSAFE\.has\(c\.req\.method\)/);
+
+    const actionsSource = readFileSync(path.join(root, "src", "web", "actions.ts"), "utf8");
+    assert.match(actionsSource, /actions\.post\("\/categories",/);
+    assert.match(actionsSource, /actions\.post\("\/categories\/:key\/update",/);
   });
 });
 
