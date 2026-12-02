@@ -172,6 +172,8 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.svg")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.ico")), true);
+      assert.equal(existsSync(path.join(tmp, "og.png")), true);
+      assert.deepEqual(readFileSync(path.join(tmp, "og.png")), readFileSync(path.join(root, "site/og.png")));
 
       const indexHtml = readFileSync(path.join(tmp, "index.html"), "utf8");
       assert.match(indexHtml, /<link rel="canonical" href="https:\/\/openbursar\.app\/">/);
@@ -182,7 +184,21 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<meta property="og:title" content="[^"]+">/);
       assert.match(indexHtml, /<meta property="og:description" content="[^"]+">/);
       assert.match(indexHtml, /<meta property="og:url" content="https:\/\/openbursar\.app\/">/);
-      assert.match(indexHtml, /<meta name="twitter:card" content="summary">/);
+      assert.match(indexHtml, /<meta name="twitter:card" content="summary_large_image">/);
+
+      const expectedOgUrl = "https://openbursar.app/og.png";
+      const expectedOgAlt =
+        "OpenBursar. Let the AI you already use read your finances. Read-only for your AI, on your own account, MIT license.";
+      for (const rel of ["index.html", "guides/index.html", "guides/cloudflare/index.html", "guides/security/index.html"]) {
+        const html = readFileSync(path.join(tmp, rel), "utf8");
+        assert.ok(html.includes(`<meta property="og:image" content="${expectedOgUrl}">`), `${rel}: og:image`);
+        assert.ok(html.includes('<meta property="og:image:width" content="1200">'), `${rel}: og:image:width`);
+        assert.ok(html.includes('<meta property="og:image:height" content="630">'), `${rel}: og:image:height`);
+        assert.ok(html.includes(`<meta property="og:image:alt" content="${expectedOgAlt}">`), `${rel}: og:image:alt`);
+        assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'), `${rel}: twitter:card`);
+        assert.ok(html.includes(`<meta name="twitter:image" content="${expectedOgUrl}">`), `${rel}: twitter:image`);
+        assert.ok(html.includes(`<meta name="twitter:image:alt" content="${expectedOgAlt}">`), `${rel}: twitter:image:alt`);
+      }
       assert.doesNotMatch(indexHtml, /<a>Recurring<\/a>/);
       assert.match(indexHtml, /<div class="lp">/);
       assert.match(indexHtml, /Let the AI <em>you already use<\/em> <span class="h1-tail">read your finances\.<\/span>/);
