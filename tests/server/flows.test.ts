@@ -338,7 +338,23 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.deepEqual(revoke.json, { ok: true });
   });
 
-  it("(8) Settings -> Categories: CRUD, reorder, auth, CSRF, and built-in protection", async () => {
+  it("(8) static assets: versioned fonts are immutable, app.css is short-lived, /_headers is not served", async () => {
+    const font = await new Client().req("/fonts/fraunces-roman-5.3.0.woff2");
+    assert.equal(font.status, 200);
+    assert.equal(font.headers.get("content-type"), "font/woff2");
+    assert.equal(font.headers.get("cache-control"), "public, max-age=31536000, immutable");
+
+    const css = await new Client().req("/assets/app.css");
+    assert.equal(css.status, 200);
+    assert.equal(css.headers.get("cache-control"), "public, max-age=300");
+
+    const hdrs = await new Client().req("/_headers");
+    assert.notEqual(hdrs.status, 200);
+    assert.ok(hdrs.status === 404 || hdrs.status === 302, `expected 404 or 302 for /_headers, got ${hdrs.status}`);
+    assert.doesNotMatch(hdrs.text, /Cache-Control:/);
+  });
+
+  it("(9) Settings -> Categories: CRUD, reorder, auth, CSRF, and built-in protection", async () => {
     // Unauthenticated POST -> 401 and cross-origin POST -> 403 on all category endpoints
     const authChecks: Array<[string, unknown]> = [
       ["/actions/categories", { label: "Coffee", kind: "spend", slot: 2 }],
