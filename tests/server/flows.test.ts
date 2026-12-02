@@ -339,16 +339,47 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
   });
 
   it("(8) Settings -> Categories: CRUD, reorder, auth, CSRF, and built-in protection", async () => {
-    // Unauthenticated POST /actions/categories -> 401
-    const unauth = await new Client().req("/actions/categories", { json: { label: "Coffee", kind: "spend", slot: 2 } });
-    assert.equal(unauth.status, 401);
+    // Unauthenticated POST -> 401 and cross-origin POST -> 403 on all category endpoints
+    const authChecks: Array<[string, unknown]> = [
+      ["/actions/categories", { label: "Coffee", kind: "spend", slot: 2 }],
+      ["/actions/categories/reorder", { keys: ["FOOD_AND_DRINK"] }],
+      ["/actions/categories/FOOD_AND_DRINK/update", { label: "Food" }],
+      ["/actions/categories/FOOD_AND_DRINK/delete", {}],
+    ];
+    for (const [path, payload] of authChecks) {
+      const unauth = await new Client().req(path, { json: payload });
+      assert.equal(unauth.status, 401, `expected 401 for unauth ${path}`);
 
-    // Cross-origin POST /actions/categories -> 403
-    const badOrigin = await state.owner!.req("/actions/categories", {
-      json: { label: "Coffee", kind: "spend", slot: 2 },
-      origin: "https://evil.example",
+      const badOrigin = await state.owner!.req(path, {
+        json: payload,
+        origin: "https://evil.example",
+      });
+      assert.equal(badOrigin.status, 403, `expected 403 for bad origin ${path}`);
+    }
+
+    // Invalid slot types must be rejected with 400
+    for (const badSlot of [[], true]) {
+      const res = await state.owner!.req("/actions/categories", {
+        json: { label: "Coffee", kind: "spend", slot: badSlot },
+      });
+      assert.equal(res.status, 400, `expected 400 for slot=${JSON.stringify(badSlot)}`);
+    }
+
+    // Invalid :key and non-string reassignTo must be rejected with 400
+    const badKeyUpdate = await state.owner!.req("/actions/categories/bad-key/update", {
+      json: { label: "Bad" },
     });
-    assert.equal(badOrigin.status, 403);
+    assert.equal(badKeyUpdate.status, 400);
+
+    const badKeyDelete = await state.owner!.req("/actions/categories/bad-key/delete", {
+      json: {},
+    });
+    assert.equal(badKeyDelete.status, 400);
+
+    const badReassign = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/delete", {
+      json: { reassignTo: 123 },
+    });
+    assert.equal(badReassign.status, 400);
 
     // Create custom spend category
     const created = await state.owner!.req("/actions/categories", {
@@ -379,11 +410,11 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
 
     // Reorder within spend: move COFFEE_SHOPS up one slot
     const db = new DatabaseSync(dbFile, { readOnly: true });
-    let keys: string[];
+    let rows: { key: string; kind: string }[];
     try {
-      const rows = db.prepare("select key from fin_categories order by position, key").all() as { key: string }[];
-      keys = rows.map((r) => r.key);
+      rows = db.prepare("select key, kind from fin_categories order by position, key").all() as { key: string; kind: string }[];
     } finally { db.close(); }
+    const keys = rows.map((r) => r.key);
     const idx = keys.indexOf("COFFEE_SHOPS");
     assert.ok(idx > 0);
     const reorderedKeys = [...keys];
@@ -391,6 +422,15 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     const reorder = await state.owner!.req("/actions/categories/reorder", { json: { keys: reorderedKeys } });
     assert.equal(reorder.status, 200);
     assert.deepEqual(reorder.json, { ok: true });
+
+    // Cross-kind reorder -> 400
+    const spendIdx = rows.findIndex((r) => r.kind === "spend");
+    const nonSpendIdx = rows.findIndex((r) => r.kind !== "spend");
+    assert.ok(spendIdx >= 0 && nonSpendIdx >= 0);
+    const crossKindKeys = [...keys];
+    [crossKindKeys[spendIdx], crossKindKeys[nonSpendIdx]] = [crossKindKeys[nonSpendIdx], crossKindKeys[spendIdx]];
+    const crossKindReorder = await state.owner!.req("/actions/categories/reorder", { json: { keys: crossKindKeys } });
+    assert.equal(crossKindReorder.status, 400);
 
     // Built-in category cannot be updated or deleted -> 400 { error }
     const updBuiltin = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/update", {
@@ -403,8 +443,10 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(delBuiltin.status, 400);
     assert.ok(typeof delBuiltin.json?.error === "string" && delBuiltin.json.error.length > 0);
 
-    // Delete custom category -> 200 { ok: true } and removed from GET /settings
-    const deleted = await state.owner!.req("/actions/categories/COFFEE_SHOPS/delete", { json: {} });
+    // Delete custom category with valid reassignTo target -> 200 { ok: true } and removed from GET /settings
+    const deleted = await state.owner!.req("/actions/categories/COFFEE_SHOPS/delete", {
+      json: { reassignTo: "FOOD_AND_DRINK" },
+    });
     assert.equal(deleted.status, 200);
     assert.equal(deleted.json?.ok, true);
 

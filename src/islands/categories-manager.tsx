@@ -228,6 +228,7 @@ export const CategoriesManager = island("CategoriesManager", function Categories
           <ul className="cat-list">
             {group.items.map((cat, idx) => {
               const isBusy = busyKey === cat.key;
+              const isAnyBusy = busyKey !== null;
               const isEditing = editingKey === cat.key;
               const isDeleting = deletingKey === cat.key;
               const reassignOptions = categories.filter((c) => c.key !== cat.key && c.key !== "UNCATEGORIZED");
@@ -244,7 +245,7 @@ export const CategoriesManager = island("CategoriesManager", function Categories
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm cat-move"
-                        disabled={idx === 0 || isBusy}
+                        disabled={idx === 0 || isAnyBusy}
                         aria-label={`Move ${cat.label} up`}
                         onClick={() => moveInGroup(group.kind, idx, -1)}
                       >
@@ -253,7 +254,7 @@ export const CategoriesManager = island("CategoriesManager", function Categories
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm cat-move"
-                        disabled={idx === group.items.length - 1 || isBusy}
+                        disabled={idx === group.items.length - 1 || isAnyBusy}
                         aria-label={`Move ${cat.label} down`}
                         onClick={() => moveInGroup(group.kind, idx, 1)}
                       >

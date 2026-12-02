@@ -125,11 +125,20 @@ actions.post("/theme", async (c) => {
 
 // ---- categories ----
 const CAT_KEY_RE = /^[A-Z][A-Z0-9_]{0,39}$/;
+const CAT_DB_ERR_RE = /SQLITE_|D1_|CHECK constraint|FOREIGN KEY|UNIQUE constraint|no such table|no such column|database is locked|syntax error/i;
+
+function categoryError(c: C, e: unknown) {
+  if (!(e instanceof Error) || !e.message || CAT_DB_ERR_RE.test(e.message)) {
+    return c.json({ error: "Could not save category changes." }, 500);
+  }
+  return fail(c, e.message);
+}
 
 function parseCategorySlot(kind: CategoryKind | undefined, raw: unknown): number | null | undefined {
   if (kind === "income" || kind === "transfer") return null;
   if (raw === undefined || (typeof raw === "string" && raw.trim() === "")) return undefined;
   if (raw === null) return null;
+  if (typeof raw !== "number" && typeof raw !== "string") return NaN;
   return Number(raw);
 }
 
@@ -144,7 +153,7 @@ actions.post("/categories", async (c) => {
     });
     return c.json({ ok: true, category });
   } catch (e) {
-    return fail(c, (e as Error).message);
+    return categoryError(c, e);
   }
 });
 
@@ -157,7 +166,7 @@ actions.post("/categories/reorder", async (c) => {
     await reorderCategories(f.keys);
     return c.json({ ok: true });
   } catch (e) {
-    return fail(c, (e as Error).message);
+    return categoryError(c, e);
   }
 });
 
@@ -175,7 +184,7 @@ actions.post("/categories/:key/update", async (c) => {
     const category = await updateCategory(key, patch);
     return c.json({ ok: true, category });
   } catch (e) {
-    return fail(c, (e as Error).message);
+    return categoryError(c, e);
   }
 });
 
@@ -183,13 +192,16 @@ actions.post("/categories/:key/delete", async (c) => {
   const key = c.req.param("key");
   if (!CAT_KEY_RE.test(key)) return fail(c, "Invalid category key.");
   const f = await body<{ reassignTo?: unknown }>(c);
+  if (f.reassignTo !== undefined && f.reassignTo !== null && typeof f.reassignTo !== "string") {
+    return fail(c, "Invalid category key.");
+  }
   const reassignTo = typeof f.reassignTo === "string" && f.reassignTo.trim() !== "" ? f.reassignTo.trim() : null;
   if (reassignTo !== null && !CAT_KEY_RE.test(reassignTo)) return fail(c, "Invalid category key.");
   try {
     const counts = await deleteCategory(key, { reassignTo });
     return c.json({ ok: true, ...counts });
   } catch (e) {
-    return fail(c, (e as Error).message);
+    return categoryError(c, e);
   }
 });
 
