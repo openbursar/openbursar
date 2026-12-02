@@ -9,6 +9,7 @@ import { checkSiteLinks } from "./site/check-links.mjs";
 import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdown.mjs";
 
 const REPO_URL = "https://github.com/openbursar/openbursar";
+const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
 
 const HEADERS_FILE = `/*
   X-Content-Type-Options: nosniff
@@ -29,6 +30,8 @@ const SIDEBAR_GROUPS = [
     label: "Hosting",
     items: [
       { slug: "cloudflare", label: "Cloudflare" },
+      { slug: "railway", label: "Railway" },
+      { slug: "pikapods", label: "PikaPods" },
       { slug: "docker", label: "Docker" },
     ],
   },
@@ -52,6 +55,8 @@ const SIDEBAR_GROUPS = [
 
 const PICKER_SUBTITLES = {
   cloudflare: "Your own copy of the code, built by Cloudflare",
+  railway: "Railway runs the Docker image on your own Railway account",
+  pikapods: "PikaPods runs the Docker image as an always-on pod",
   docker: "Run it on your own machine or server",
   plaid: "Keys, a test bank now, real accounts on the free Trial plan",
   simplefin: "Banks and cards via SimpleFIN Bridge",
@@ -63,6 +68,8 @@ const PICKER_SUBTITLES = {
 
 const GROUP_KICKERS = new Map([
   ["cloudflare", "Hosting"],
+  ["railway", "Hosting"],
+  ["pikapods", "Hosting"],
   ["docker", "Hosting"],
   ["plaid", "Data sources"],
   ["simplefin", "Data sources"],
@@ -247,7 +254,24 @@ function wrapPage({
 `;
 }
 
-function renderPickerPage({ guidesBySlug, securityHref }) {
+function renderPickerHostOptions(includeHosted) {
+  if (!includeHosted) {
+    return `<div class="opts">
+      <button type="button" class="opt" data-host="cloudflare" aria-pressed="true"><em>Recommended</em><b>Cloudflare</b><span>Your own copy of the code, built by Cloudflare. Free plan works.</span></button>
+      <button type="button" class="opt" data-host="docker" aria-pressed="false"><b>Docker, on this machine</b><span>Private to your computer or home network.</span></button>
+      <button type="button" class="opt" data-host="dockerpublic" aria-pressed="false"><b>Docker, reachable publicly</b><span>Your server and your own domain. Works with hosted chat assistants.</span></button>
+    </div>`;
+  }
+  return `<div class="opts is-hosted">
+      <button type="button" class="opt" data-host="cloudflare" aria-pressed="true"><em>Recommended</em><b>Cloudflare</b><span>Your own copy of the code, built by Cloudflare. Free plan works.</span></button>
+      <button type="button" class="opt" data-host="railway" aria-pressed="false"><b>Railway</b><span>Railway runs the Docker image on your account. Hobby plan is $5 a month.</span></button>
+      <button type="button" class="opt" data-host="pikapods" aria-pressed="false"><b>PikaPods</b><span>Always-on managed pod on your account. About $2.00 to $2.35 a month.</span></button>
+      <button type="button" class="opt" data-host="docker" aria-pressed="false"><b>Docker on this machine</b><span>Private to your computer or home network.</span></button>
+      <button type="button" class="opt" data-host="dockerpublic" aria-pressed="false"><b>Docker, public address</b><span>Your server and your own domain. Works with hosted chat assistants.</span></button>
+    </div>`;
+}
+
+function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false }) {
   const pickerData = {};
   for (const [slug, g] of guidesBySlug.entries()) {
     if (g.meta.picker === false) continue;
@@ -277,11 +301,7 @@ function renderPickerPage({ guidesBySlug, securityHref }) {
   </header>
   <div class="picker">
     <h2>1. Where will it run?</h2>
-    <div class="opts">
-      <button type="button" class="opt" data-host="cloudflare" aria-pressed="true"><em>Recommended</em><b>Cloudflare</b><span>Your own copy of the code, built by Cloudflare. Free plan works.</span></button>
-      <button type="button" class="opt" data-host="docker" aria-pressed="false"><b>Docker, on this machine</b><span>Private to your computer or home network.</span></button>
-      <button type="button" class="opt" data-host="dockerpublic" aria-pressed="false"><b>Docker, reachable publicly</b><span>Your server and your own domain. Works with hosted chat assistants.</span></button>
-    </div>
+    ${renderPickerHostOptions(includeHosted)}
     <h2 class="q">2. Where will your data come from?</h2>
     <div class="opts">
       <button type="button" class="opt" data-data="plaid" aria-pressed="false"><em>Default</em><b>Plaid</b><span>Banks, cards and brokerages. Real accounts on Plaid's free Trial plan; approval is usually quick.</span></button>
@@ -332,7 +352,98 @@ function wrapMockup(screen, html, theme) {
   return `<div class="ob sx sx-statement"${obAttr} data-screen="${escapeHtml(screen)}">${html}</div>`;
 }
 
-function renderLandingPage({ root, securityHref }) {
+function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
+  if (!includeHosted) {
+    return `<div class="ways is-one">
+      <div class="way">
+        <div>
+          <h3>Docker</h3>
+          <p class="for">For people who already run a home server or a NAS and want the data on their own disk.</p>
+          <a class="s-link" href="/guides/docker/">Docker guide<svg class="icon"><use href="#i-chev-right"/></svg></a>
+        </div>
+        <dl>
+          <div><dt>Setup</dt><dd>2 minutes on localhost. 15 with Tailscale. 30 or more to make it public.</dd></div>
+          <div><dt>Cost</dt><dd>Free, plus your hardware. A public address needs a domain.</dd></div>
+          <div><dt>Assistants</dt><dd>Agents on your own devices that can reach the site. Hosted chat assistants only with a public address.</dd></div>
+          <div><dt>Updates</dt><dd>Pull the new image and restart</dd></div>
+        </dl>
+      </div>
+    </div>`;
+  }
+
+  const railwayTime = guidesBySlug.get("railway")?.meta.time || "About 5 minutes";
+  const railwayCost =
+    guidesBySlug.get("railway")?.meta.cost || "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
+  const pikapodsTime = guidesBySlug.get("pikapods")?.meta.time || "About 5 minutes";
+  const pikapodsCost =
+    guidesBySlug.get("pikapods")?.meta.cost || "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)";
+
+  const columns = [
+    {
+      name: "Railway",
+      slug: "railway",
+      forLine: "For people who want the Docker version without running a server. Railway runs it on your account with them.",
+      linkLabel: "Railway guide",
+      rows: [
+        ["Setup", railwayTime],
+        ["Cost", railwayCost],
+        ["Your data", "On Railway's servers, in your account"],
+        ["Updates", "Auto-updates on the stable image, or click Redeploy"],
+        ["Assistants", "Any MCP client"],
+      ],
+    },
+    {
+      name: "PikaPods",
+      slug: "pikapods",
+      forLine: "For people who want the Docker version without running a server. PikaPods runs it on your account with them.",
+      linkLabel: "PikaPods guide",
+      rows: [
+        ["Setup", pikapodsTime],
+        ["Cost", pikapodsCost],
+        ["Your data", "On PikaPods' servers, in your account"],
+        ["Updates", "Automatic updates on stable releases"],
+        ["Assistants", "Any MCP client"],
+      ],
+    },
+    {
+      name: "Docker",
+      slug: "docker",
+      forLine: "For people who already run a home server or a NAS and want the data on their own disk.",
+      linkLabel: "Docker guide",
+      rows: [
+        ["Setup", "2 minutes on localhost. 15 with Tailscale. 30 or more to make it public."],
+        ["Cost", "Free, plus your hardware. A public address needs a domain."],
+        ["Your data", "On your own disk"],
+        ["Updates", "Pull the new image and restart"],
+        ["Assistants", "Agents on your own devices that can reach the site. Hosted chat assistants only with a public address."],
+      ],
+    },
+  ];
+
+  const colsHtml = columns
+    .map((col) => {
+      const dlRows = col.rows
+        .map(([dt, dd]) => `<div><dt>${escapeHtml(dt)}</dt><dd>${escapeHtml(dd)}</dd></div>`)
+        .join("");
+      return `<div class="way">
+        <h3>${escapeHtml(col.name)}</h3>
+        <p class="for">${escapeHtml(col.forLine)}</p>
+        <a class="s-link" href="/guides/${col.slug}/">${escapeHtml(col.linkLabel)}<svg class="icon"><use href="#i-chev-right"/></svg></a>
+        <dl>${dlRows}</dl>
+      </div>`;
+    })
+    .join("\n      ");
+
+  const disclosureHtml = hostedDisclosure
+    ? `\n    <p class="cmp-note">${escapeHtml(hostedDisclosure)}</p>`
+    : "";
+
+  return `<div class="ways is-3">
+      ${colsHtml}
+    </div>${disclosureHtml}`;
+}
+
+function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = false, hostedDisclosure = "" }) {
   const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
   const screens = {
     overview: rd("site/mockups/overview.html"),
@@ -341,8 +452,15 @@ function renderLandingPage({ root, securityHref }) {
     spending: rd("site/mockups/spending.html"),
   };
 
+  const waysSubline = includeHosted
+    ? "It is the short path, and the one the guides lead with. You can also have a host run the Docker image for you, or keep everything on your own hardware."
+    : "It is the short path, and the one the guides lead with. If you would rather keep everything on your own hardware, that works too.";
+  const compareYourData = includeHosted
+    ? "Your own Cloudflare account, a host you choose, or your machine"
+    : "Your own Cloudflare account, or your machine";
+
   const askHtml = rd("site/ask.html");
-  const compareHtml = rd("site/compare.html");
+  const compareHtml = rd("site/compare.html").replaceAll("{{compareYourData}}", escapeHtml(compareYourData));
   const screensHtml = rd("site/screens.html").replace(/<!--\s*screen:(\w+)\s*-->/g, (_, k) =>
     screens[k] ? wrapMockup(k, screens[k]) : ""
   );
@@ -353,6 +471,8 @@ function renderLandingPage({ root, securityHref }) {
     .replace("<!-- ask -->", askHtml)
     .replace("<!-- screens -->", screensHtml)
     .replace("<!-- compare -->", compareHtml)
+    .replace("{{waysSubline}}", escapeHtml(waysSubline))
+    .replace("{{otherWays}}", renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }))
     .replaceAll("{{securityHref}}", escapeHtml(securityHref));
 
   return wrapPage({
@@ -378,6 +498,8 @@ export function buildSite({
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   docsDir = path.join(root, "docs"),
   outDir = path.join(root, "dist-site"),
+  includeHosted = process.env.OB_HOSTED_INSTALLS === "1",
+  hostedDisclosure = process.env.OB_HOSTED_DISCLOSURE || "",
 } = {}) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(path.join(outDir, "assets"), { recursive: true });
@@ -421,6 +543,7 @@ export function buildSite({
     const raw = readFileSync(path.join(docsDir, file), "utf8");
     const { meta, body } = parseFrontMatter(raw);
     if (!meta || !meta.slug) continue;
+    if (!includeHosted && HOSTED_SLUGS.has(meta.slug)) continue;
     docs.push({ file, meta, body });
     guideSlugs.set(file, { slug: meta.slug, title: meta.title });
     guidesBySlug.set(meta.slug, { file, meta, body });
@@ -464,10 +587,18 @@ export function buildSite({
   }
 
   // 6. Render /guides/index.html (picker)
-  writeFileSync(path.join(outDir, "guides/index.html"), renderPickerPage({ guidesBySlug, securityHref }), "utf8");
+  writeFileSync(
+    path.join(outDir, "guides/index.html"),
+    renderPickerPage({ guidesBySlug, securityHref, includeHosted }),
+    "utf8"
+  );
 
   // 7. Render /index.html (static landing page)
-  writeFileSync(path.join(outDir, "index.html"), renderLandingPage({ root, securityHref }), "utf8");
+  writeFileSync(
+    path.join(outDir, "index.html"),
+    renderLandingPage({ root, securityHref, guidesBySlug, includeHosted, hostedDisclosure }),
+    "utf8"
+  );
 
   // 8. Check internal links & anchors
   const linkProblems = checkSiteLinks(outDir);
