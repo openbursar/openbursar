@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { BENCHMARK_ATTRIBUTION, BENCHMARK_LABEL, type BenchmarkSeries } from "../../lib/benchmark";
+import { TWR_LABEL, VALUE_CHANGE_LABEL, type PortfolioReturnResult } from "../../lib/portfolio-return";
 import { alignBenchmarkComparison } from "../../src/ui/benchmark";
 import { InvestmentsChart } from "../../src/ui/benchmark-chart";
 import { LineChart } from "../../src/ui/line-chart";
@@ -174,5 +175,81 @@ describe("InvestmentsChart states", () => {
     assert.ok(html.includes(BENCHMARK_ATTRIBUTION));
     assert.ok(html.includes("Compare with S&amp;P 500"));
     assert.ok(html.includes('data-island="PortfolioCompareToggle"'));
+  });
+
+  const availBench: BenchmarkSeries = {
+    available: true,
+    points: [
+      { date: "2026-01-02", value: 100 },
+      { date: "2026-02-02", value: 108 },
+      { date: "2026-03-02", value: 117.2 },
+    ],
+    label: BENCHMARK_LABEL,
+    attribution: BENCHMARK_ATTRIBUTION,
+  };
+
+  test("uses portfolioReturn.points for aligned comparison and renders TWR_LABEL verbatim", () => {
+    const portfolioReturn: PortfolioReturnResult = {
+      mode: "twr",
+      label: TWR_LABEL,
+      points: [
+        { date: "2026-01-02", value: 100 },
+        { date: "2026-02-02", value: 104 },
+        { date: "2026-03-02", value: 108.5 },
+      ],
+      excluded: [],
+      warnings: [],
+    };
+    const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: availBench, portfolioReturn }));
+    assert.ok(html.includes("+8.5%"));
+    assert.ok(!html.includes("+20.4%"));
+    assert.ok(html.includes(`(${TWR_LABEL})`));
+    assert.ok(!html.includes('class="iv-warn"'));
+  });
+
+  test("renders VALUE_CHANGE_LABEL verbatim and portfolioReturn.warnings when present", () => {
+    const warning = "In-kind transfer in Brokerage on 2026-02-01 cannot be valued reliably; showing value change instead.";
+    const portfolioReturn: PortfolioReturnResult = {
+      mode: "value_change",
+      label: VALUE_CHANGE_LABEL,
+      points: [
+        { date: "2026-01-02", value: 100 },
+        { date: "2026-02-02", value: 110 },
+        { date: "2026-03-02", value: 120.4 },
+      ],
+      excluded: [],
+      warnings: [warning],
+    };
+    const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: availBench, portfolioReturn }));
+    assert.ok(html.includes("+20.4%"));
+    assert.ok(html.includes(`(${VALUE_CHANGE_LABEL})`));
+    assert.ok(html.includes('class="iv-warn" data-compare-only=""'));
+    assert.ok(html.includes(warning));
+  });
+
+  test("omits portfolioReturn label and warnings when bench.reason is disabled", () => {
+    const disabledBench: BenchmarkSeries = {
+      available: false,
+      reason: "disabled",
+      points: [],
+      label: BENCHMARK_LABEL,
+      attribution: BENCHMARK_ATTRIBUTION,
+    };
+    const warning = "1 activity item of an unrecognised kind was not counted.";
+    const portfolioReturn: PortfolioReturnResult = {
+      mode: "twr",
+      label: TWR_LABEL,
+      points: [
+        { date: "2026-01-02", value: 100 },
+        { date: "2026-03-02", value: 108.5 },
+      ],
+      excluded: [],
+      warnings: [warning],
+    };
+    const html = String(InvestmentsChart({ series: portfolio, currency: "USD", bench: disabledBench, portfolioReturn }));
+    assert.ok(html.includes("$120,400"));
+    assert.ok(!html.includes(TWR_LABEL));
+    assert.ok(!html.includes(warning));
+    assert.ok(!html.includes('class="iv-warn"'));
   });
 });

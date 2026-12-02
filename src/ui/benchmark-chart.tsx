@@ -1,5 +1,6 @@
 import type { BenchmarkSeries } from "@/lib/benchmark";
 import { percent } from "@/lib/format";
+import type { PortfolioReturnResult } from "@/lib/portfolio-return";
 import { PortfolioCompareToggle } from "../islands/benchmark-toggle";
 import { alignBenchmarkComparison } from "./benchmark";
 import { LineChart, type Pt } from "./line-chart";
@@ -8,10 +9,12 @@ export function InvestmentsChart({
   series,
   currency,
   bench,
+  portfolioReturn,
 }: {
   series: Pt[];
   currency: string;
   bench: BenchmarkSeries | null;
+  portfolioReturn?: PortfolioReturnResult | null;
 }) {
   if (series.length < 2) {
     return (
@@ -29,7 +32,8 @@ export function InvestmentsChart({
     );
   }
 
-  const aligned = bench?.available ? alignBenchmarkComparison(series, bench.points) : null;
+  const portfolioSource = portfolioReturn && portfolioReturn.points.length >= 2 ? portfolioReturn.points : series;
+  const aligned = bench?.available ? alignBenchmarkComparison(portfolioSource, bench.points) : null;
   if (!bench?.available || !aligned) {
     return (
       <div className="hero-chart">
@@ -58,16 +62,24 @@ export function InvestmentsChart({
       <div className="iv-legend">
         <p className="iv-leg" data-compare-only="">
           <span>
-            <i className="iv-k" />
+            <i className="iv-k" aria-hidden="true" />
             Portfolio <b>{percent(aligned.portfolioPct, { sign: true, digits: 1 })}</b>
+            {portfolioReturn?.label ? <span className="iv-mode">({portfolioReturn.label})</span> : null}
           </span>
           <span>
-            <i className="iv-k is-idx" />
+            <i className="iv-k is-idx" aria-hidden="true" />
             {bench.label} <b>{percent(aligned.benchmarkPct, { sign: true, digits: 1 })}</b>
           </span>
         </p>
         <PortfolioCompareToggle />
       </div>
+      {portfolioReturn?.warnings?.length ? (
+        <div className="iv-warn" data-compare-only="">
+          {portfolioReturn.warnings.map((w, i) => (
+            <p key={i}>{w}</p>
+          ))}
+        </div>
+      ) : null}
       <p className="iv-attr" data-compare-only="">{bench.attribution}</p>
     </div>
   );

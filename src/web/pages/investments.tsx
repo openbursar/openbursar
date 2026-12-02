@@ -1,5 +1,6 @@
 import type { C } from "../ctx";
 import { benchmarkSeries, type BenchmarkSeries } from "@/lib/benchmark";
+import { portfolioReturnSeries, type PortfolioReturnResult } from "@/lib/portfolio-return";
 import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
@@ -60,16 +61,18 @@ export async function InvestmentsPage(_c: C) {
 
   const series = hist.series.map((p) => ({ date: String(p.date), value: Number(p.value) }));
   let bench: BenchmarkSeries | null = null;
+  let portfolioReturn: PortfolioReturnResult | null = null;
   if (series.length >= 2) {
+    const start_date = series[0].date;
+    const end_date = series[series.length - 1].date;
     try {
-      bench = await benchmarkSeries({
-        series: "sp500",
-        start_date: series[0].date,
-        end_date: series[series.length - 1].date,
-        interval: "day",
-      });
+      [bench, portfolioReturn] = await Promise.all([
+        benchmarkSeries({ series: "sp500", start_date, end_date, interval: "day" }).catch(() => null),
+        portfolioReturnSeries({ start_date, end_date, interval: "day" }).catch(() => null),
+      ]);
     } catch {
       bench = null;
+      portfolioReturn = null;
     }
   }
   const yearAgo = series.find((p) => p.date >= new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10));
@@ -124,7 +127,7 @@ export async function InvestmentsPage(_c: C) {
               {heroFormatted}
             </div>
           </div>
-          <InvestmentsChart series={series} currency={cur} bench={bench} />
+          <InvestmentsChart series={series} currency={cur} bench={bench} portfolioReturn={portfolioReturn} />
           <dl className="figs n2 iv-figs">
             <div>
               <dt className="lab">Cost basis</dt>
