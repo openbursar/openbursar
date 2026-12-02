@@ -188,7 +188,8 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<a href="\/#compare">Compare<\/a>/);
       assert.match(indexHtml, /<b>Monarch<\/b><span>Core plan<\/span>[\s\S]*?Official connector to your own assistant, read-only or read and write/);
       assert.match(indexHtml, /<b>YNAB<\/b><span>Subscription<\/span>[\s\S]*?Official connector to your own assistant, read-only or read and write/);
-      assert.match(indexHtml, /Open source: your own rules, saved queries and plugins/);
+      assert.match(indexHtml, /Open source: your own categories, rules, saved queries and plugins/);
+      assert.match(indexHtml, /Add your own categories, rules, saved queries and plugins\./);
       assert.match(indexHtml, /checked on 2 December 2026/);
       assert.match(indexHtml, /CSV or demo data/);
       assert.match(indexHtml, /\$15 a year/);
@@ -197,7 +198,6 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(indexHtml, /MIT licence/);
 
       assert.doesNotMatch(indexHtml, /Not stated on its site/);
-      assert.doesNotMatch(indexHtml, /your own categories/);
       assert.doesNotMatch(indexHtml, /Set it up with your AI/);
       assert.doesNotMatch(indexHtml, /Reserved: hosted option/);
       assert.doesNotMatch(indexHtml, /Terminal installer/);
