@@ -71,6 +71,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
           </div>
         </details>
         <p className="help mt-2">Just looking around? <ActionButton url="/actions/demo" className="btn-link" label="Try it with demo data" /> &mdash; a fictional household with 13 months of history. Remove it any time.</p>
+        <p className="help mt-2">Not ready to connect yet? <a className="card-link" href="/?skip=1">Skip for now</a> and explore the dashboard.</p>
       </>,
     });
     steps.push({

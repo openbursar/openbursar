@@ -63,7 +63,6 @@ export async function ConnectAiPage(c: C) {
       <section className="sec im-sec">
         <div className="sec-m im-m"><span className="im-n">3</span><span className="lab">Allow it, then ask</span></div>
         <div className="sec-b">
-          <div className="sec-h"><h2>This page updates when an assistant connects.</h2></div>
           <ConnectWatcher initialGrantIds={grants.map((g) => g.id)} />
           <p className="lab cy-tl">Then try one of these</p>
           <ul className="cy-ask">
