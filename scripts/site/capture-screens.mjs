@@ -521,7 +521,7 @@ async function main() {
       {
         name: "desktop",
         width: 900,
-        height: 633,
+        height: 690,
         deviceScaleFactor: 4 / 3,
         mobile: false,
         screens: allScreens,
@@ -529,7 +529,7 @@ async function main() {
       {
         name: "phone",
         width: 390,
-        height: 698,
+        height: 688,
         deviceScaleFactor: 2,
         mobile: true,
         screens: allScreens,

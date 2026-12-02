@@ -247,7 +247,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 
 /* ---- the dashboard (static 2x2 grid) ---- */
 .st-scr-scene { margin-top: 44px; }
-.st-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 32px; --z: .4119; --wh: 340px; }
+.st-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 32px; --z: .4119; --wh: 386px; }
 .st-item { min-width: 0; display: block; }
 .st-cap { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 6px; padding: 12px 0 16px; border-top: 1px solid var(--rs); }
 .st-num { font: 400 36px/1 var(--serif); color: var(--accent); font-variant-numeric: lining-nums; }
@@ -414,10 +414,10 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .st-more { margin-top: 28px; }
   .fx-on .st-req.is-in { transition-delay: 0s; }
   .st-scr-scene { margin-top: 28px; }
-  .st-items { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 4px; --z: .687; --wh: 480px; max-width: 100%; }
+  .st-items { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 4px; --z: .687; --wh: 473px; max-width: 100%; }
   .st-items::-webkit-scrollbar { display: none; }
   .st-item { flex: none; width: 270px; scroll-snap-align: start; display: flex; flex-direction: column; }
-  .st-shot { order: 1; height: 508px; }
+  .st-shot { order: 1; height: 501px; }
   .st-bar { height: 26px; padding: 0 8px; }
   .st-bar .s-lab { font-size: 11px; }
   .st-cap { order: 2; border-top: 0; padding: 14px 0 0; grid-template-columns: 30px minmax(0, 1fr); }

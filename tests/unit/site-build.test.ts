@@ -229,7 +229,7 @@ describe("buildSite end-to-end", () => {
 
       const dashPng = readFileSync(path.join(tmp, "assets/screens/overview-desktop-light.png"));
       assert.equal(dashPng.readUInt32BE(16), 1200, "overview-desktop-light.png width");
-      assert.equal(dashPng.readUInt32BE(20), 844, "overview-desktop-light.png height");
+      assert.equal(dashPng.readUInt32BE(20), 920, "overview-desktop-light.png height");
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.svg")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.ico")), true);
@@ -313,11 +313,11 @@ describe("buildSite end-to-end", () => {
         }
       }
       assert.match(indexHtml, /<img src="\/assets\/screens\/overview-hero-desktop-light\.png" width="1180" height="830" alt="OpenBursar Overview page with demo data:[^"]+"/);
-      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-phone-dark\.png" width="390" height="698" alt=""/);
-      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-desktop-light\.png" width="900" height="633" alt="OpenBursar Overview page with demo data:[^"]+"/);
-      assert.match(indexHtml, /<img src="\/assets\/screens\/transactions-desktop-light\.png" width="900" height="633" alt="OpenBursar Transactions page with demo data:[^"]+"/);
-      assert.match(indexHtml, /<img src="\/assets\/screens\/investments-desktop-light\.png" width="900" height="633" alt="OpenBursar Investments page with demo data:[^"]+"/);
-      assert.match(indexHtml, /<img src="\/assets\/screens\/spending-desktop-light\.png" width="900" height="633" alt="OpenBursar Spending page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-phone-dark\.png" width="390" height="688" alt=""/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-desktop-light\.png" width="900" height="690" alt="OpenBursar Overview page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/transactions-desktop-light\.png" width="900" height="690" alt="OpenBursar Transactions page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/investments-desktop-light\.png" width="900" height="690" alt="OpenBursar Investments page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/spending-desktop-light\.png" width="900" height="690" alt="OpenBursar Spending page with demo data:[^"]+"/);
       assert.match(indexHtml, /Demo data/);
       assert.match(indexHtml, /<script src="\/assets\/fx\.js" defer><\/script>/);
       assert.doesNotMatch(indexHtml, /Design mockup/);
