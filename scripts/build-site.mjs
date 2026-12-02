@@ -508,6 +508,9 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const compareYourData = includeHosted
     ? "Your own Cloudflare account, a host you choose, or your machine"
     : "Your own Cloudflare account, or your machine";
+  const compareDataLives = includeHosted
+    ? "It lives in your own Cloudflare account, with a host you choose, or on your machine."
+    : "It lives in your own Cloudflare account or on your machine.";
   const compareCost = includeHosted ? "$0 to $15 on Cloudflare or Docker" : "$0 to $15";
   let compareHostedNote = "";
   if (includeHosted) {
@@ -523,6 +526,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const askHtml = rd("site/ask.html");
   const compareHtml = rd("site/compare.html")
     .replaceAll("{{compareYourData}}", escapeHtml(compareYourData))
+    .replaceAll("{{compareDataLives}}", escapeHtml(compareDataLives))
     .replaceAll("{{compareCost}}", escapeHtml(compareCost))
     .replaceAll("{{compareHostedNote}}", escapeHtml(compareHostedNote));
   const screensHtml = rd("site/screens.html").replace(/<!--\s*screen:(\w+)\s*-->/g, (_, k) =>

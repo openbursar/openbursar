@@ -33,6 +33,13 @@ export function netCountLabel(count: number): string {
   return `Net of ${count.toLocaleString("en-US")} ${count === 1 ? "transaction" : "transactions"}`;
 }
 
+export function transactionsEyebrow(totalCount: number, unreviewedCount: number): string {
+  const base = `${totalCount.toLocaleString("en-US")} ${totalCount === 1 ? "transaction" : "transactions"}`;
+  return unreviewedCount > 0
+    ? `${base} · ${unreviewedCount.toLocaleString("en-US")} to review`
+    : base;
+}
+
 export function buildFilterPills(
   sp: TxQueryParams,
   opts: {
@@ -166,9 +173,7 @@ export async function TransactionsPage(c: C) {
     reviewedAt: t.reviewed_at ? String(t.reviewed_at) : null,
   }));
 
-  const eyebrow = unreviewedCount > 0
-    ? `${totals.count.toLocaleString("en-US")} transactions · ${unreviewedCount.toLocaleString("en-US")} to review`
-    : `${totals.count.toLocaleString("en-US")} transactions`;
+  const eyebrow = transactionsEyebrow(totals.count, unreviewedCount);
 
   return (
     <>
