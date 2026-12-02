@@ -16,6 +16,7 @@ import { generatePlugins } from "../../scripts/gen-plugins.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 let dir: string;
+let pluginModules: PluginModule[] = [];
 
 const probe = `
 export default {
@@ -58,8 +59,8 @@ before(async () => {
   bad("dupid", `export default { id: "coffee", version: "1", apiVersion: 1, tools: [${t("habit")}] };`);
   bad("empty", `export default {};`);
   await generatePlugins({ pluginsDir: dir });
-  const { pluginModules } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] };
-  registerPlugins(pluginModules, { timeoutMs: 300 });
+  ({ pluginModules } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] });
+  registerPlugins(pluginModules);
 });
 after(async () => { registerPlugins([]); rmSync(dir, { recursive: true, force: true }); await closeDb(); });
 beforeEach(async () => { await W`delete from fin_data`; await W`delete from fin_settings where key like 'plugin:%'`; delete process.env.OB_PLUGIN_PROBE_API_KEY; });
@@ -173,22 +174,27 @@ describe("plugin tools over the MCP endpoint", () => {
   });
 
   test("a plugin that throws, one that never resolves, and an oversized result leave other tools working; errors are recorded", async () => {
-    const boom = await call("x_probe_boom");
-    assert.equal(boom.isError, true);
-    assert.match(boom.text, /Plugin tool error: kaboom/);
-    const started = Date.now();
-    const hang = await call("x_probe_hang");
-    assert.equal(hang.isError, true);
-    assert.match(hang.text, /timed out/);
-    assert.ok(Date.now() - started < 5000);
-    const big = await call("x_probe_big");
-    assert.equal(big.isError, true);
-    assert.match(big.text, /larger than/);
+    registerPlugins(pluginModules, { timeoutMs: 300 });
+    try {
+      const boom = await call("x_probe_boom");
+      assert.equal(boom.isError, true);
+      assert.match(boom.text, /Plugin tool error: kaboom/);
+      const started = Date.now();
+      const hang = await call("x_probe_hang");
+      assert.equal(hang.isError, true);
+      assert.match(hang.text, /timed out/);
+      assert.ok(Date.now() - started < 5000);
+      const big = await call("x_probe_big");
+      assert.equal(big.isError, true);
+      assert.match(big.text, /larger than/);
+      const p = getPluginRegistry().plugins.find((x) => x.id === "probe")!;
+      assert.ok(p.lastErrors.some((e) => /kaboom/.test(e)) && p.lastErrors.some((e) => /timed out/.test(e)));
+      assert.ok(p.lastErrors.length <= 10);
+    } finally {
+      registerPlugins(pluginModules);
+    }
     assert.equal((await call("x_coffee_habit")).isError, false);
     assert.equal((await call("list_accounts")).isError, false);
-    const p = getPluginRegistry().plugins.find((x) => x.id === "probe")!;
-    assert.ok(p.lastErrors.some((e) => /kaboom/.test(e)) && p.lastErrors.some((e) => /timed out/.test(e)));
-    assert.ok(p.lastErrors.length <= 10);
   });
 
   test("with no plugins registered nothing x_* is listed and the built-in tools are unchanged", async () => {
@@ -198,8 +204,7 @@ describe("plugin tools over the MCP endpoint", () => {
       assert.equal(result.tools.filter((t: any) => t.name.startsWith("x_")).length, 0);
       assert.ok(result.tools.some((t: any) => t.name === "query_sql"));
     } finally {
-      const { pluginModules } = (await import(pathToFileURL(path.join(dir, ".registry.ts")).href)) as { pluginModules: PluginModule[] };
-      registerPlugins(pluginModules, { timeoutMs: 300 });
+      registerPlugins(pluginModules);
     }
   });
 });

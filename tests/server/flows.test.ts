@@ -307,7 +307,7 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.match(page.text, /Connect your AI/);
     assert.match(page.text, /Let the AI you already use read your finances\./);
     assert.ok(page.text.includes(`${origin}/api/mcp`) || page.text.includes(`http://127.0.0.1:${port}/api/mcp`), "renders site MCP URL");
-    assert.match(page.text, /Read-only: \d+ tools?, none can move money\./);
+    assert.match(page.text, /\d+ tools?\. None can edit your data or move money\./);
     assert.match(page.text, /Steps were last checked on 1 December 2026\./);
     assert.match(page.text, /Claude Code/);
 
@@ -475,5 +475,61 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(s2.status, 200);
     assert.doesNotMatch(s2.text, /Specialty coffee/);
     assert.doesNotMatch(s2.text, /COFFEE_SHOPS/);
+  });
+
+  it("(10) baseline security headers across routes, redirects, API, static assets, and /authorize CSP", async () => {
+    const assertBaselineHeaders = (r: Res, expectedCsp = "frame-ancestors 'none'") => {
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+      assert.equal(r.headers.get("x-frame-options"), "DENY");
+      assert.equal(r.headers.get("content-security-policy"), expectedCsp);
+    };
+
+    const health = await new Client().req("/healthz");
+    assert.equal(health.status, 200);
+    assertBaselineHeaders(health);
+
+    const login = await new Client().req("/login?next=%2F");
+    assert.equal(login.status, 200);
+    assertBaselineHeaders(login);
+
+    const anonRoot = await new Client().req("/");
+    assert.equal(anonRoot.status, 302);
+    assertBaselineHeaders(anonRoot);
+
+    const authRoot = await state.owner!.req("/");
+    assert.equal(authRoot.status, 200);
+    assertBaselineHeaders(authRoot);
+
+    const notFound = await state.owner!.req("/no-such-page-xyz");
+    assert.equal(notFound.status, 404);
+    assertBaselineHeaders(notFound);
+
+    const mcpUnauth = await rpc(undefined, "tools/list");
+    assert.equal(mcpUnauth.status, 401);
+    assertBaselineHeaders(mcpUnauth);
+
+    const asset = await new Client().req("/assets/app.js");
+    assert.equal(asset.status, 200);
+    assertBaselineHeaders(asset);
+
+    // /authorize error/expired page sets a stricter CSP that must be preserved untouched
+    const authErr = await state.owner!.req("/authorize", { form: { handle: "expired-handle", decision: "allow" } });
+    assert.equal(authErr.status, 400);
+    assertBaselineHeaders(authErr, "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+  });
+
+  it("(11) Node server startup and backup command emit no CIMD / wrangler.jsonc warning", () => {
+    assert.doesNotMatch(log, /CIMD/);
+    assert.doesNotMatch(log, /wrangler\.jsonc/);
+    const backupDest = path.join(dir, "backup-check.db");
+    const res = spawnSync(process.execPath, [path.join(root, "dist/server.mjs"), "backup", backupDest], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, OWNER_PASSPHRASE: PASSPHRASE, BASE_URL: origin, OB_DB_PATH: dbFile },
+    });
+    assert.equal(res.status, 0, res.stderr + res.stdout);
+    assert.doesNotMatch(res.stderr, /CIMD/);
+    assert.doesNotMatch(res.stderr, /wrangler\.jsonc/);
   });
 });

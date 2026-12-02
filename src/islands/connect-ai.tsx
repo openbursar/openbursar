@@ -205,35 +205,44 @@ export const ConnectWatcher = island("ConnectWatcher", function ConnectWatcher({
 
   if (connected) {
     return (
-      <div className="cy-done" aria-live="polite">
-        <span className="st st-ok">Connected</span>
-        <div>
-          <b>{connected.clientName}</b> can now read your data.{" "}
-          <span className="muted">
-            Connected just now{connected.redirectHost ? ` · returns to ${connected.redirectHost}` : ""}
-          </span>
-          {error ? <span className="err" role="alert"> {error}</span> : null}
+      <>
+        <div className="sec-h"><h2>An assistant is connected.</h2></div>
+        <div className="cy-done" aria-live="polite">
+          <span className="st st-ok">Connected</span>
+          <div>
+            <b>{connected.clientName}</b> can now read your data.{" "}
+            <span className="muted">
+              Connected just now{connected.redirectHost ? ` · returns to ${connected.redirectHost}` : ""}
+            </span>
+            {error ? <span className="err" role="alert"> {error}</span> : null}
+          </div>
+          <button type="button" className="btn btn-quiet" disabled={revoking} onClick={handleRevoke}>
+            {revoking ? "Revoking…" : "Revoke"}
+          </button>
         </div>
-        <button type="button" className="btn btn-quiet" disabled={revoking} onClick={handleRevoke}>
-          {revoking ? "Revoking…" : "Revoke"}
-        </button>
-      </div>
+      </>
     );
   }
 
   if (revoked) {
     return (
-      <div className="cy-wait" aria-live="polite">
-        <span className="st st-review">Waiting for your assistant</span>
-        <span className="muted">Access revoked. Approve again if needed.</span>
-      </div>
+      <>
+        <div className="sec-h"><h2>This page updates when an assistant connects.</h2></div>
+        <div className="cy-wait" aria-live="polite">
+          <span className="st st-review">Waiting for your assistant</span>
+          <span className="muted">Access revoked. Approve again if needed.</span>
+        </div>
+      </>
     );
   }
 
   return (
-    <div className="cy-wait" aria-live="polite">
-      <span className="st st-review">Waiting for your assistant</span>
-      <span className="muted">Nothing connected in this session yet.</span>
-    </div>
+    <>
+      <div className="sec-h"><h2>This page updates when an assistant connects.</h2></div>
+      <div className="cy-wait" aria-live="polite">
+        <span className="st st-review">Waiting for your assistant</span>
+        <span className="muted">Nothing connected in this session yet.</span>
+      </div>
+    </>
   );
 });

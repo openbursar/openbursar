@@ -116,7 +116,7 @@ function resolveGuideTarget(rawHref, guideSlugs) {
 /**
  * Rewrite a Markdown link target for the static site.
  * - `../README.md` -> `https://github.com/openbursar/openbursar#readme` (or `#hash`)
- * - `./foo.md#bar` or `foo.md#bar` -> `/guides/<slug>#bar` if `foo.md` has a slug,
+ * - `./foo.md#bar` or `foo.md#bar` -> `/guides/<slug>/#bar` if `foo.md` has a slug,
  *   else `https://github.com/openbursar/openbursar/blob/main/docs/foo.md#bar`
  */
 export function rewriteHref(rawHref, guideSlugs = new Map()) {
@@ -136,7 +136,7 @@ export function rewriteHref(rawHref, guideSlugs = new Map()) {
     const baseName = cleanFile.replace(/^docs\//, "");
     const entry = resolveGuideEntry(guideSlugs, baseName);
     if (entry?.slug) {
-      return `/guides/${entry.slug}${hash}`;
+      return `/guides/${entry.slug}/${hash}`;
     }
     return `https://github.com/openbursar/openbursar/blob/main/docs/${baseName}${hash}`;
   }

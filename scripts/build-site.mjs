@@ -23,7 +23,7 @@ const HEADERS_FILE = `/*
 const SIDEBAR_GROUPS = [
   {
     label: "Start",
-    items: [{ slug: "start", href: "/guides", title: "Choose your path", time: "" }],
+    items: [{ slug: "start", href: "/guides/", title: "Choose your path", time: "" }],
   },
   {
     label: "Hosting",
@@ -138,7 +138,7 @@ function renderNav({ active, securityHref }) {
   <div class="s-wrap">
     <div class="site-top">
       <a class="site-brand" href="/"><i>B</i><span>OpenBursar</span></a>
-      <a class="s-btn s-btn-primary s-btn-sm" href="/guides/cloudflare">Deploy on Cloudflare</a>
+      <a class="s-btn s-btn-primary s-btn-sm" href="/guides/cloudflare/">Deploy on Cloudflare</a>
     </div>
     <div class="site-dbl" aria-hidden="true"></div>
     <nav class="site-links" aria-label="Primary">
@@ -147,7 +147,7 @@ function renderNav({ active, securityHref }) {
       <a href="/#sources">Data sources</a>
       <a href="/#compare">Compare</a>
       <a href="${escapeHtml(securityHref)}"${active === "security" ? ' class="is-on" aria-current="page"' : ""}>Security</a>
-      <a href="/guides"${active === "guides" ? ' class="is-on" aria-current="page"' : ""}>Guides</a>
+      <a href="/guides/"${active === "guides" ? ' class="is-on" aria-current="page"' : ""}>Guides</a>
       <a class="sp" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>
   </div>
@@ -161,7 +161,7 @@ function renderFooter({ securityHref }) {
     <div class="site-foot-in">
       <a class="site-brand" href="/"><i>B</i><span>OpenBursar</span></a>
       <nav aria-label="Footer">
-        <a href="/guides">Guides</a>
+        <a href="/guides/">Guides</a>
         <a href="${escapeHtml(securityHref)}">Security model</a>
         <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT license</a>
@@ -184,7 +184,7 @@ function renderSidebar({ activeSlug, guidesBySlug }) {
 
     parts.push(`<div class="lbl">${escapeHtml(group.label)}</div>`);
     for (const item of visibleItems) {
-      const href = item.href || `/guides/${item.slug}`;
+      const href = item.href || `/guides/${item.slug}/`;
       const isCurrent = item.slug === activeSlug;
       const g = guidesBySlug.get(item.slug);
       const label = item.label || item.title || g?.meta.title || item.slug;
@@ -198,9 +198,12 @@ function renderSidebar({ activeSlug, guidesBySlug }) {
   return `<aside class="dg-side" aria-label="Guides navigation">\n${parts.join("\n")}\n</aside>`;
 }
 
+const SITE_ORIGIN = "https://openbursar.app";
+
 function wrapPage({
   title,
   description,
+  canonicalPath = "/",
   bodyHtml,
   activeNav,
   securityHref,
@@ -209,13 +212,25 @@ function wrapPage({
   extraBodyStart = "",
   extraScripts = "",
 }) {
+  const fullTitle = `${title} — OpenBursar`;
+  const desc = description || "Open-source personal finance dashboard and read-only MCP server.";
+  const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(title)} — OpenBursar</title>
-  ${description ? `<meta name="description" content="${escapeHtml(description)}">` : ""}
+  <title>${escapeHtml(fullTitle)}</title>
+  <meta name="description" content="${escapeHtml(desc)}">
+  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <meta property="og:site_name" content="OpenBursar">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="${escapeHtml(fullTitle)}">
+  <meta property="og:description" content="${escapeHtml(desc)}">
+  <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta name="twitter:card" content="summary">
   <link rel="preload" href="/fonts/fraunces-roman-5.3.0.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/source-sans-3-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/site.css">${extraHead ? `\n  ${extraHead}` : ""}
@@ -250,7 +265,7 @@ function renderPickerPage({ guidesBySlug, securityHref }) {
     .map((slug) => {
       const d = pickerData[slug] || { title: slug, subtitle: "", time: "" };
       const mins = parseFirstMinutes(d.time);
-      return `<li><a class="path-link" href="/guides/${escapeHtml(slug)}"><span><b>${escapeHtml(d.title)}</b><span>${escapeHtml(d.subtitle)}</span></span><small>${mins ? `${mins} min` : ""}</small></a></li>`;
+      return `<li><a class="path-link" href="/guides/${escapeHtml(slug)}/"><span><b>${escapeHtml(d.title)}</b><span>${escapeHtml(d.subtitle)}</span></span><small>${mins ? `${mins} min` : ""}</small></a></li>`;
     })
     .join("\n          ");
 
@@ -304,6 +319,7 @@ function renderPickerPage({ guidesBySlug, securityHref }) {
   return wrapPage({
     title: "Choose your path",
     description: "Answer two questions to get the short list of OpenBursar setup guides for your setup.",
+    canonicalPath: "/guides/",
     bodyHtml: layoutHtml,
     activeNav: "guides",
     securityHref,
@@ -342,6 +358,7 @@ function renderLandingPage({ root, securityHref }) {
   return wrapPage({
     title: "Personal finance for your AI assistant",
     description: "Open-source personal finance dashboard and read-only MCP server you run on your own Cloudflare account or in Docker.",
+    canonicalPath: "/",
     bodyHtml: `<main>${landingHtml}</main>`,
     activeNav: "home",
     securityHref,
@@ -370,7 +387,7 @@ export function buildSite({
   // 1. _headers
   writeFileSync(path.join(outDir, "_headers"), HEADERS_FILE, "utf8");
 
-  // 2. Self-hosted fonts
+  // 2. Self-hosted fonts & favicons
   const fontsSrcDir = path.join(root, "public/fonts");
   if (existsSync(fontsSrcDir)) {
     for (const file of readdirSync(fontsSrcDir)) {
@@ -378,6 +395,10 @@ export function buildSite({
         copyFileSync(path.join(fontsSrcDir, file), path.join(outDir, "fonts", file));
       }
     }
+  }
+  for (const icon of ["favicon.svg", "favicon.ico"]) {
+    const srcIcon = path.join(root, "public", icon);
+    if (existsSync(srcIcon)) copyFileSync(srcIcon, path.join(outDir, icon));
   }
 
   // 3. CSS & JS assets
@@ -406,7 +427,7 @@ export function buildSite({
   }
 
   const securityHref = guideSlugs.has("security.md")
-    ? `/guides/${guideSlugs.get("security.md").slug}`
+    ? `/guides/${guideSlugs.get("security.md").slug}/`
     : `${REPO_URL}/blob/main/docs/security.md`;
 
   // 5. Render each guide page
@@ -420,9 +441,16 @@ export function buildSite({
     ${articleHtml}
   </div>
 </main>`;
+    const description =
+      meta.description ||
+      meta.outcome ||
+      (meta.slug === "security"
+        ? "How OpenBursar protects your financial data, credentials, and read-only AI access."
+        : `Setup and usage guide for ${meta.title} in OpenBursar.`);
     const pageHtml = wrapPage({
       title: meta.title,
-      description: meta.outcome || "",
+      description,
+      canonicalPath: `/guides/${meta.slug}/`,
       bodyHtml: layoutHtml,
       activeNav: meta.slug === "security" ? "security" : "guides",
       securityHref,

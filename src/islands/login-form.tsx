@@ -57,7 +57,7 @@ export const LoginForm = island("LoginForm", function LoginForm({ mode, next, pr
       {mode === "signin" && !problem ? (
         <details className="mt-4">
           <summary className="btn-link">Lost your passkey?</summary>
-          <p className="help mt-2">If you can open your Cloudflare dashboard, change the <code>RESET_OWNER</code> secret on this Worker to any new value and reload this page. You can then set up again with your setup code. Bank connections and data are kept.</p>
+          <p className="help mt-2">Set or change the <code>RESET_OWNER</code> environment variable or secret where OpenBursar is hosted to any new value, restart or redeploy if needed, and reload this page. You can then set up again with your setup code. Bank connections and data are kept.</p>
         </details>
       ) : null}
     </div>

@@ -461,11 +461,19 @@ async function batchRun(statements: Sql[]) {
   if (statements.length) await d.batch(statements.map((q) => prepare(q, d)));
 }
 
+export class ConnectionNotFoundError extends Error {
+  constructor(connectionId: string) {
+    super(`Connection not found: ${connectionId}`);
+    this.name = "ConnectionNotFoundError";
+  }
+}
+
 /** Sync every active connection (or one) sequentially and log a sync_runs row. */
 export async function syncAll(reason: SyncReason, opts: { connectionId?: string } = {}) {
   const conns = opts.connectionId
     ? await all<{ id: string }>(sql`select id from fin_connections where id = ${opts.connectionId}`)
     : await all<{ id: string }>(sql`select id from fin_connections where status <> 'disconnected' order by created_at`);
+  if (opts.connectionId && !conns.length) throw new ConnectionNotFoundError(opts.connectionId);
   const run = await first<{ id: number }>(sql`insert into fin_sync_runs (kind, connection_id) values (${reason}, ${opts.connectionId ?? null}) returning id`);
   const results: SyncSummary[] = [];
   for (const c of conns) {

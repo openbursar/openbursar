@@ -20,6 +20,7 @@ import { maybeReset, ownerId } from "../lib/auth/store";
 import type { AuthEnv, CtxLike } from "../lib/auth/types";
 import { handleAuthorize } from "./authorize";
 import { CORS, noteUse, serveMcp, unauthorizedJson, type McpCaller } from "./mcp-endpoint";
+import { withSecurityHeaders } from "./security-headers";
 
 export type WorkerEnv = AuthEnv & { OAUTH_KV: unknown; OAUTH_PROVIDER: OAuthHelpers; [binding: string]: unknown };
 type WebApp = { fetch(req: Request, env: any, ctx: any): Promise<Response> | Response };
@@ -135,13 +136,17 @@ export function createWorker(deps: Deps) {
   return {
     async fetch(req: Request, env: WorkerEnv, ctx: CtxLike): Promise<Response> {
       const u = new URL(req.url);
-      if (u.pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) return healthz(env);
-      if (u.pathname === "/.well-known/oauth-protected-resource" && req.method === "GET") {
+      let res: Response;
+      if (u.pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
+        res = await healthz(env);
+      } else if (u.pathname === "/.well-known/oauth-protected-resource" && req.method === "GET") {
         // Root form of RFC 9728 metadata (the provider only serves the path form), for clients that probe it without
         // following WWW-Authenticate.
-        return Response.json({ resource: u.origin + MCP_PATH, authorization_servers: [u.origin], bearer_methods_supported: ["header"], resource_name: "OpenBursar" });
+        res = Response.json({ resource: u.origin + MCP_PATH, authorization_servers: [u.origin], bearer_methods_supported: ["header"], resource_name: "OpenBursar" });
+      } else {
+        res = await providerFor(u.origin).fetch(req, env, ctx as any);
       }
-      return providerFor(u.origin).fetch(req, env, ctx as any) as Promise<Response>;
+      return withSecurityHeaders(res);
     },
     async scheduled(_event: unknown, env: WorkerEnv, ctx: CtxLike) {
       ctx.waitUntil(deps.runScheduledSync(env, ctx).catch((e) => console.error("scheduled sync failed:", (e as Error).message)));

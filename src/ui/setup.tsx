@@ -14,30 +14,61 @@ import { SETUP_STEP_TITLES } from "./setup-steps";
 type State = "done" | "current" | "todo" | "fail" | "optional";
 type Step = { key: string; title: string; required: boolean; done: boolean; failed?: boolean; aside?: Child; detail?: Child };
 
+type InfraChecks = Awaited<ReturnType<typeof infraChecks>>;
+type DataChecks = Awaited<ReturnType<typeof dataChecks>>;
+
+function stepDoneFlags(infra: InfraChecks, signedIn: boolean, data: DataChecks | null) {
+  const hasConn = data ? data.conns.length > 0 : false;
+  const syncing = data ? data.conns.some((c) => c.syncing) : false;
+  return {
+    env: infra.env.ok,
+    db: infra.db.ok,
+    enc: infra.encryption.ok,
+    signin: signedIn,
+    hasConn,
+    syncing,
+    source: data ? data.configured.length > 0 || hasConn : false,
+    connect: hasConn && !syncing,
+    ai: data ? !!data.mcp : false,
+  };
+}
+
+/** Compute the exact setup checklist progress (done / total) shared by SetupChecklist and AppShell. */
+export async function setupChecklistProgress(signedIn: boolean): Promise<{ done: number; total: number }> {
+  const [infra, data] = await Promise.all([
+    infraChecks(),
+    signedIn ? dataChecks() : Promise.resolve(null),
+  ]);
+  const f = stepDoneFlags(infra, signedIn, data);
+  const statuses = [f.env, f.db, f.enc, f.signin, ...(data ? [f.source, f.connect, f.ai] : [])];
+  return { done: statuses.filter(Boolean).length, total: statuses.length };
+}
+
 export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; site: string }) {
   const infra = await infraChecks();
   const passkeys = signedIn ? await listPasskeys(authEnv().DB).catch(() => []) : [];
   const data = signedIn ? await dataChecks() : null;
+  const f = stepDoneFlags(infra, signedIn, data);
   const steps: Step[] = [];
 
   steps.push({
-    key: "env", title: SETUP_STEP_TITLES.env, required: true, done: infra.env.ok, failed: !infra.env.ok,
+    key: "env", title: SETUP_STEP_TITLES.env, required: true, done: f.env, failed: !f.env,
     detail: <>
       <div className="errbox">{infra.env.detail}</div>
-      <p>Add the missing values in Cloudflare: Workers &amp; Pages → your Worker → Settings → Variables and Secrets. <code>OWNER_PASSPHRASE</code> is the secret you chose at deploy time; it is also your setup code. Then redeploy.</p>
+      <p>Add the missing environment variables or secrets in your hosting settings (for Cloudflare: Workers &amp; Pages → your Worker → Settings → Variables and Secrets; for Docker/hosts: your container environment). <code>OWNER_PASSPHRASE</code> is the secret you chose at setup time; it is also your setup code. Then redeploy or restart.</p>
     </>,
   });
   steps.push({
-    key: "db", title: SETUP_STEP_TITLES.db, required: true, done: infra.db.ok, failed: !infra.db.ok,
+    key: "db", title: SETUP_STEP_TITLES.db, required: true, done: f.db, failed: !f.db,
     detail: <div className="errbox">{infra.db.detail}</div>,
   });
   steps.push({
-    key: "enc", title: SETUP_STEP_TITLES.enc, required: true, done: infra.encryption.ok, failed: !infra.encryption.ok,
-    aside: infra.encryption.ok ? `from ${infra.encryption.detail}` : undefined,
+    key: "enc", title: SETUP_STEP_TITLES.enc, required: true, done: f.enc, failed: !f.enc,
+    aside: f.enc ? `from ${infra.encryption.detail}` : undefined,
     detail: <div className="errbox">{infra.encryption.detail}</div>,
   });
   steps.push({
-    key: "signin", title: SETUP_STEP_TITLES.signin, required: true, done: signedIn,
+    key: "signin", title: SETUP_STEP_TITLES.signin, required: true, done: f.signin,
     aside: signedIn ? `${passkeys.length} ${passkeys.length === 1 ? "passkey" : "passkeys"}` : undefined,
     detail: <>
       <p>Enter your setup code and create a passkey. Face ID, Touch ID, Windows Hello or your password manager then signs you in.</p>
@@ -47,8 +78,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
   });
 
   if (data) {
-    const hasConn = data.conns.length > 0;
-    const syncing = data.conns.some((c) => c.syncing);
+    const { hasConn, syncing } = f;
     const sourceNames = (() => {
       const names = [...new Set(data.conns.map((c) => providerName(String(c.provider))))];
       for (const p of data.configured) if (!names.includes(p.name)) names.push(p.name);
@@ -56,7 +86,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       return names;
     })();
     steps.push({
-      key: "source", title: SETUP_STEP_TITLES.source, required: true, done: data.configured.length > 0 || hasConn,
+      key: "source", title: SETUP_STEP_TITLES.source, required: true, done: f.source,
       aside: sourceNames.length ? sourceNames.join(" + ") : undefined,
       detail: <>
         <p><b>Plaid</b> connects almost every US bank, card and brokerage, with 24 months of history and categories. Create a free account at <a className="card-link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">dashboard.plaid.com</a> and copy your keys from <b>Developers → Keys</b>. Sandbox works right away. For real accounts, apply for Plaid&rsquo;s free <a className="card-link" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noreferrer">Trial plan</a> (US and Canada, up to 10 bank connections); approval is usually quick.</p>
@@ -71,10 +101,11 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
           </div>
         </details>
         <p className="help mt-2">Just looking around? <ActionButton url="/actions/demo" className="btn-link" label="Try it with demo data" /> &mdash; a fictional household with 13 months of history. Remove it any time.</p>
+        <p className="help mt-2">Not ready to connect yet? <a className="card-link" href="/?skip=1">Skip for now</a> and explore the dashboard.</p>
       </>,
     });
     steps.push({
-      key: "connect", title: SETUP_STEP_TITLES.connect, required: true, done: hasConn && !syncing,
+      key: "connect", title: SETUP_STEP_TITLES.connect, required: true, done: f.connect,
       aside: hasConn ? (syncing ? "Importing…" : `${data.conns.length} connected`) : undefined,
       detail: hasConn && syncing ? <>
         <p className="row"><span className="spinner" />Importing from {data.conns.find((c) => c.syncing)?.institution_name ?? "your bank"}… This usually takes under a minute. The page updates when it&rsquo;s done.</p>
@@ -93,7 +124,7 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       </>,
     });
     steps.push({
-      key: "ai", title: SETUP_STEP_TITLES.ai, required: false, done: !!data.mcp,
+      key: "ai", title: SETUP_STEP_TITLES.ai, required: false, done: f.ai,
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
         <p>Add this address to your AI assistant as a custom connector. Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT and other MCP clients all work. You'll be asked to approve it with your passkey.</p>

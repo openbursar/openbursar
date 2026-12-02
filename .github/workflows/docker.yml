@@ -4,6 +4,8 @@ on:
   push:
     branches: [cloudflare, main]
     tags: ["v*"]
+    # In GitHub Actions, `paths` applies to branch pushes only and is ignored for tag pushes,
+    # so any `v*` tag push always runs both `smoke` and `multiarch`.
     paths: ["Dockerfile", ".dockerignore", "docker-compose.yml", ".github/workflows/docker.yml", "src/**", "lib/**", "migrations/**", "scripts/**", "package*.json"]
   pull_request:
     paths: ["Dockerfile", ".dockerignore", "docker-compose.yml", ".github/workflows/docker.yml", "src/**", "lib/**", "migrations/**", "scripts/**", "package*.json"]
@@ -114,7 +116,7 @@ jobs:
         run: docker logs ob || true
 
   multiarch:
-    name: Build amd64 + arm64${{ github.event_name == 'push' && (github.ref_type == 'tag' || github.ref_name == 'main') && ' and publish' || '' }}
+    name: Build amd64 + arm64${{ github.event_name == 'push' && (github.ref_type == 'tag' || (github.ref_type == 'branch' && github.ref_name == 'main')) && ' and publish' || '' }}
     needs: smoke
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -126,8 +128,18 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - id: pub
+        shell: bash
         run: |
-          if [ "${{ github.event_name }}" = push ] && { [ "${{ github.ref_type }}" = tag ] || [ "${{ github.ref_name }}" = main ]; } && [ "${{ github.repository_owner }}" != "" ]; then echo "push=true" >> "$GITHUB_OUTPUT"; else echo "push=false" >> "$GITHUB_OUTPUT"; fi
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]] && [[ "${GITHUB_REF_TYPE}" == "tag" || ( "${GITHUB_REF_TYPE}" == "branch" && "${GITHUB_REF_NAME}" == "main" ) ]] && [[ -n "${GITHUB_REPOSITORY_OWNER}" ]]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "is_stable_tag=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_stable_tag=false" >> "$GITHUB_OUTPUT"
+          fi
       - if: steps.pub.outputs.push == 'true'
         uses: docker/login-action@v3
         with:
@@ -138,11 +150,19 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/openbursar
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=release,enable=${{ github.ref_type == 'tag' }}
-            type=raw,value=edge,enable=${{ github.ref_name == 'main' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.pub.outputs.is_stable_tag == 'true' }}
+            type=raw,value=latest,enable=${{ steps.pub.outputs.is_stable_tag == 'true' }}
+            type=raw,value=stable,enable=${{ steps.pub.outputs.is_stable_tag == 'true' }}
+            type=raw,value=release,enable=${{ steps.pub.outputs.is_stable_tag == 'true' }}
+            type=raw,value=edge,enable=${{ github.ref_type == 'branch' && github.ref_name == 'main' }}
             type=sha
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.description=OpenBursar — private personal finance dashboard and read-only MCP server
       - uses: docker/build-push-action@v6
         with:
           context: .
