@@ -143,7 +143,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .hx-rule { height: 6px; border-top: 2px solid var(--rs); border-bottom: 1px solid var(--rs); transform-origin: 0 50%; }
 .hx-frames { position: relative; margin-top: 20px; padding-bottom: 96px; }
 .hx-browser { width: calc(100% - 210px); border: 1px solid var(--rs); background: var(--bg); }
-.hx-browser .direct { display: none; }
+.hx-browser .chart-end, .hx-browser .direct { display: none; }
 .hx-bar { padding: 9px 14px 8px; border-bottom: 1px solid var(--hair-2); }
 .hx-bar .s-lab { font-size: 11px; color: var(--text-3); }
 .hx-view { height: 480px; overflow: hidden; position: relative; pointer-events: none; }

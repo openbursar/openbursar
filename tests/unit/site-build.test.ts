@@ -196,6 +196,9 @@ describe("buildSite end-to-end", () => {
       assert.match(fxJs, /prefers-reduced-motion:\s*reduce/);
       assert.doesNotMatch(fxJs, /\[data-clone\]/);
 
+      const siteCss = readFileSync(path.join(tmp, "assets/site.css"), "utf8");
+      assert.match(siteCss, /\.hx-browser\s+\.chart-end[^}]*\{[^}]*display:\s*none/);
+
       const pickerHtml = readFileSync(path.join(tmp, "guides/index.html"), "utf8");
       assert.doesNotMatch(pickerHtml, /\/assets\/fx\.js/);
       assert.match(pickerHtml, /"cloudflare":/);
