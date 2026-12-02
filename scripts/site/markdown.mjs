@@ -247,6 +247,20 @@ function parseBlocks(lines) {
       continue;
     }
 
+    // HTML comment (single-line or multi-line)
+    if (/^\s*<!--/.test(line)) {
+      if (line.includes("-->")) {
+        i++;
+        continue;
+      }
+      i++;
+      while (i < lines.length && !lines[i].includes("-->")) {
+        i++;
+      }
+      if (i < lines.length) i++;
+      continue;
+    }
+
     // Heading
     const headingMatch = HEADING_RE.exec(line);
     if (headingMatch) {
@@ -292,6 +306,7 @@ function parseBlocks(lines) {
     while (
       i < lines.length &&
       lines[i].trim() !== "" &&
+      !/^\s*<!--/.test(lines[i]) &&
       !HEADING_RE.test(lines[i]) &&
       !FENCE_RE.test(lines[i]) &&
       !/^\s*>\s?/.test(lines[i]) &&

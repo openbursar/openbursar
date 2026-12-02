@@ -101,7 +101,7 @@
   <div class="lp-kicker">Ways to run it</div>
   <div class="lp-body">
     <h2>Start on Cloudflare.</h2>
-    <p class="sub">It is the short path, and the one the guides lead with. If you would rather keep everything on your own hardware, that works too.</p>
+    <p class="sub">{{waysSubline}}</p>
     <div class="way-main">
       <div>
         <span class="rec">Recommended</span>
@@ -119,21 +119,7 @@
       </dl>
     </div>
     <h3 class="way-h">Other ways to run it</h3>
-    <div class="ways is-one">
-      <div class="way">
-        <div>
-          <h3>Docker</h3>
-          <p class="for">For people who already run a home server or a NAS and want the data on their own disk.</p>
-          <a class="s-link" href="/guides/docker/">Docker guide<svg class="icon"><use href="#i-chev-right"/></svg></a>
-        </div>
-        <dl>
-          <div><dt>Setup</dt><dd>2 minutes on localhost. 15 with Tailscale. 30 or more to make it public.</dd></div>
-          <div><dt>Cost</dt><dd>Free, plus your hardware. A public address needs a domain.</dd></div>
-          <div><dt>Assistants</dt><dd>Agents on your own devices that can reach the site. Hosted chat assistants only with a public address.</dd></div>
-          <div><dt>Updates</dt><dd>Pull the new image and restart</dd></div>
-        </dl>
-      </div>
-    </div>
+    {{otherWays}}
   </div>
 </div></div></section>
 
