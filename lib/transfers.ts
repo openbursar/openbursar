@@ -187,6 +187,35 @@ export function daysBetweenIso(a: string, b: string): number {
   return Math.round((tb - ta) / 86400_000);
 }
 
+/** Shift a YYYY-MM-DD date string by `days` calendar days in UTC. */
+export function shiftIsoDate(d: string, days: number): string {
+  return new Date(Date.parse(d + "T00:00:00Z") + days * 86400_000).toISOString().slice(0, 10);
+}
+
+export type AccountInstitutionInput = {
+  connection_id: string;
+  name: string | null;
+  type: string | null;
+  institution_name: string | null;
+  status: string;
+};
+
+/** Collect active investment account names and investment-only institution names for brokerage transfer matching. */
+export function collectInvestmentInstitutions(accounts: readonly AccountInstitutionInput[]): string[] {
+  const connHasNonInv = new Set<string>();
+  for (const a of accounts) {
+    if (a.type !== "investment") connHasNonInv.add(a.connection_id);
+  }
+  return [
+    ...new Set(
+      accounts
+        .filter((a) => a.type === "investment" && a.status !== "disconnected")
+        .flatMap((a) => [a.name, connHasNonInv.has(a.connection_id) ? null : a.institution_name])
+        .filter((s): s is string => !!s?.trim()),
+    ),
+  ];
+}
+
 /** Extract meaningful lowercase alphanumeric tokens (length >= 4, excluding generic financial stopwords). */
 export function meaningfulTokens(text: string): Set<string> {
   const out = new Set<string>();
