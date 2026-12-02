@@ -529,7 +529,7 @@ async function main() {
       {
         name: "phone",
         width: 390,
-        height: 688,
+        height: 690,
         deviceScaleFactor: 2,
         mobile: true,
         screens: allScreens,

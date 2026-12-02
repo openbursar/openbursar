@@ -539,7 +539,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-phone-light.png">
   <source type="image/webp" srcset="/assets/screens/overview-phone-dark.webp">
-  <img src="/assets/screens/overview-phone-dark.png" width="390" height="688" alt="" loading="eager" decoding="async">
+  <img src="/assets/screens/overview-phone-dark.png" width="390" height="690" alt="" loading="eager" decoding="async">
 </picture>`;
 
   const landingHtml = rd("site/landing.html")

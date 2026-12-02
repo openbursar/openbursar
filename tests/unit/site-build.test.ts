@@ -313,7 +313,7 @@ describe("buildSite end-to-end", () => {
         }
       }
       assert.match(indexHtml, /<img src="\/assets\/screens\/overview-hero-desktop-light\.png" width="1180" height="830" alt="OpenBursar Overview page with demo data:[^"]+"/);
-      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-phone-dark\.png" width="390" height="688" alt=""/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-phone-dark\.png" width="390" height="690" alt=""/);
       assert.match(indexHtml, /<img src="\/assets\/screens\/overview-desktop-light\.png" width="900" height="690" alt="OpenBursar Overview page with demo data:[^"]+"/);
       assert.match(indexHtml, /<img src="\/assets\/screens\/transactions-desktop-light\.png" width="900" height="690" alt="OpenBursar Transactions page with demo data:[^"]+"/);
       assert.match(indexHtml, /<img src="\/assets\/screens\/investments-desktop-light\.png" width="900" height="690" alt="OpenBursar Investments page with demo data:[^"]+"/);
