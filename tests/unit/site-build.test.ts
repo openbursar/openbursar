@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -480,6 +480,9 @@ describe("buildSite end-to-end", () => {
           copyFileSync(path.join(liveDocsDir, file), path.join(docsDir, file));
         }
       }
+      if (existsSync(path.join(liveDocsDir, "screenshots"))) {
+        cpSync(path.join(liveDocsDir, "screenshots"), path.join(docsDir, "screenshots"), { recursive: true });
+      }
       writeFileSync(
         path.join(docsDir, "railway.md"),
         '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
@@ -537,6 +540,9 @@ describe("buildSite end-to-end", () => {
         if (file.endsWith(".md")) {
           copyFileSync(path.join(liveDocsDir, file), path.join(docsDir, file));
         }
+      }
+      if (existsSync(path.join(liveDocsDir, "screenshots"))) {
+        cpSync(path.join(liveDocsDir, "screenshots"), path.join(docsDir, "screenshots"), { recursive: true });
       }
       writeFileSync(
         path.join(docsDir, "railway.md"),
