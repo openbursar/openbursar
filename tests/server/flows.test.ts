@@ -337,4 +337,80 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(revoke.status, 200);
     assert.deepEqual(revoke.json, { ok: true });
   });
+
+  it("(8) Settings -> Categories: CRUD, reorder, auth, CSRF, and built-in protection", async () => {
+    // Unauthenticated POST /actions/categories -> 401
+    const unauth = await new Client().req("/actions/categories", { json: { label: "Coffee", kind: "spend", slot: 2 } });
+    assert.equal(unauth.status, 401);
+
+    // Cross-origin POST /actions/categories -> 403
+    const badOrigin = await state.owner!.req("/actions/categories", {
+      json: { label: "Coffee", kind: "spend", slot: 2 },
+      origin: "https://evil.example",
+    });
+    assert.equal(badOrigin.status, 403);
+
+    // Create custom spend category
+    const created = await state.owner!.req("/actions/categories", {
+      json: { label: "Coffee shops", kind: "spend", slot: 2 },
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.json?.ok, true);
+    assert.equal(created.json?.category?.key, "COFFEE_SHOPS");
+    assert.equal(created.json?.category?.label, "Coffee shops");
+    assert.equal(created.json?.category?.kind, "spend");
+    assert.equal(created.json?.category?.slot, 2);
+    assert.equal(created.json?.category?.builtin, false);
+
+    // Visible on GET /settings in both Categories and Rules select
+    const s1 = await state.owner!.req("/settings");
+    assert.equal(s1.status, 200);
+    assert.match(s1.text, /Coffee shops/);
+    assert.match(s1.text, /value="COFFEE_SHOPS"/);
+
+    // Update custom category
+    const updated = await state.owner!.req("/actions/categories/COFFEE_SHOPS/update", {
+      json: { label: "Specialty coffee", kind: "spend", slot: 5 },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.json?.ok, true);
+    assert.equal(updated.json?.category?.label, "Specialty coffee");
+    assert.equal(updated.json?.category?.slot, 5);
+
+    // Reorder within spend: move COFFEE_SHOPS up one slot
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    let keys: string[];
+    try {
+      const rows = db.prepare("select key from fin_categories order by position, key").all() as { key: string }[];
+      keys = rows.map((r) => r.key);
+    } finally { db.close(); }
+    const idx = keys.indexOf("COFFEE_SHOPS");
+    assert.ok(idx > 0);
+    const reorderedKeys = [...keys];
+    [reorderedKeys[idx - 1], reorderedKeys[idx]] = [reorderedKeys[idx], reorderedKeys[idx - 1]];
+    const reorder = await state.owner!.req("/actions/categories/reorder", { json: { keys: reorderedKeys } });
+    assert.equal(reorder.status, 200);
+    assert.deepEqual(reorder.json, { ok: true });
+
+    // Built-in category cannot be updated or deleted -> 400 { error }
+    const updBuiltin = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/update", {
+      json: { label: "Food" },
+    });
+    assert.equal(updBuiltin.status, 400);
+    assert.ok(typeof updBuiltin.json?.error === "string" && updBuiltin.json.error.length > 0);
+
+    const delBuiltin = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/delete", { json: {} });
+    assert.equal(delBuiltin.status, 400);
+    assert.ok(typeof delBuiltin.json?.error === "string" && delBuiltin.json.error.length > 0);
+
+    // Delete custom category -> 200 { ok: true } and removed from GET /settings
+    const deleted = await state.owner!.req("/actions/categories/COFFEE_SHOPS/delete", { json: {} });
+    assert.equal(deleted.status, 200);
+    assert.equal(deleted.json?.ok, true);
+
+    const s2 = await state.owner!.req("/settings");
+    assert.equal(s2.status, 200);
+    assert.doesNotMatch(s2.text, /Specialty coffee/);
+    assert.doesNotMatch(s2.text, /COFFEE_SHOPS/);
+  });
 });

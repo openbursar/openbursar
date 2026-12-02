@@ -10,7 +10,8 @@ import { dataChecks } from "@/lib/setup";
 import { initials, mask, money, plainDate, relativeTime } from "@/lib/format";
 import { listRules } from "@/lib/rules";
 import { listSavedQueries } from "@/lib/saved-queries";
-import { categoryLabel } from "@/lib/categories";
+import { categoryLookup, listCategories, MAX_CUSTOM_CATEGORIES } from "@/lib/categories";
+import { CategoriesManager } from "../../islands/categories-manager";
 import { AddRuleForm, ReapplyButton } from "../../islands/rules-forms";
 import { QueryForm, QueryTest } from "../../islands/query-forms";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller, ThemeSwitch } from "../../islands/client";
@@ -36,14 +37,16 @@ function disconnectBody(provider: string): string {
 }
 
 export async function SettingsPage(c: C) {
-  const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries, benchOn] = await Promise.all([
+  const [conns, { accounts }, data, p, lastCron, lastHook, theme, rules, queries, benchOn, categories] = await Promise.all([
     q.connections(), q.listAccounts({ includeHidden: true }), dataChecks(), prefs(),
     first<{ started_at: string; ok: number | null }>(sql`select started_at, ok from fin_sync_runs where kind = 'cron' order by started_at desc limit 1`),
     first<{ started_at: string }>(sql`select started_at from fin_sync_runs where kind = 'webhook' order by started_at desc limit 1`),
     getCookie(c, "theme"),
     listRules(), listSavedQueries(),
     getBenchmarkEnabled(),
+    listCategories(),
   ]);
+  const catLookup = categoryLookup(categories);
   const syncing = data.conns.some((c) => c.syncing);
   const active = conns.filter((c) => c.status !== "disconnected");
   const connectError = (c.req.query("connect_error") ?? "").slice(0, 300) || null;
@@ -105,6 +108,14 @@ export async function SettingsPage(c: C) {
 
         <SecuritySection />
 
+        <section className="card card-flush" id="categories">
+          <div className="card-head card-head-row">
+            <h2 className="card-title">Categories</h2>
+          </div>
+          <p className="help" style={{ padding: "0 16px 8px" }}>17 are built in. A custom category takes one of the nine colour marks, or the hollow mark, which is for income and transfers.</p>
+          <CategoriesManager categories={categories} maxCustom={MAX_CUSTOM_CATEGORIES} />
+        </section>
+
         <section className="card card-flush" id="rules">
           <div className="card-head card-head-row">
             <h2 className="card-title">Rules</h2>
@@ -118,9 +129,9 @@ export async function SettingsPage(c: C) {
               r.match.description_contains ? `description contains “${r.match.description_contains}”` : null,
               r.match.amount_min != null || r.match.amount_max != null ? `amount ${r.match.amount_min != null ? money(r.match.amount_min, { currency: p.baseCurrency }) : "any"} to ${r.match.amount_max != null ? money(r.match.amount_max, { currency: p.baseCurrency }) : "any"}` : null,
               r.match.account_id ? "one account" : null,
-              r.match.provider_category ? `bank category ${categoryLabel(r.match.provider_category)}` : null,
+              r.match.provider_category ? `bank category ${catLookup.label(r.match.provider_category)}` : null,
             ].filter(Boolean).join(" · ");
-            const does = [r.action.category ? `→ ${categoryLabel(r.action.category)}` : null, r.action.is_transfer === true ? "mark as transfer" : r.action.is_transfer === false ? "not a transfer" : null].filter(Boolean).join(", ");
+            const does = [r.action.category ? `→ ${catLookup.label(r.action.category)}` : null, r.action.is_transfer === true ? "mark as transfer" : r.action.is_transfer === false ? "not a transfer" : null].filter(Boolean).join(", ");
             return (
               <div key={r.id} className={`rule-row ${r.enabled ? "" : "is-off"}`}>
                 <span className="acct-main">
@@ -134,7 +145,7 @@ export async function SettingsPage(c: C) {
               </div>
             );
           })}
-          <AddRuleForm />
+          <AddRuleForm categories={categories.map(({ key, label, kind }) => ({ key, label, kind }))} />
         </section>
 
         <section className="card card-flush" id="queries">

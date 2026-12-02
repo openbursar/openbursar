@@ -14,7 +14,7 @@ import { createConnection, disconnectConnection, recentRefresh, syncAll } from "
 import { providerCtx, ProviderError } from "@/lib/providers";
 import { createSandboxItem, plaidProvider } from "@/lib/providers/plaid";
 import { demoProvider } from "@/lib/providers/demo";
-import { listCategories } from "@/lib/categories";
+import { createCategory, deleteCategory, listCategories, reorderCategories, updateCategory, type CategoryKind } from "@/lib/categories";
 import { applyRulesToAll, deleteRuleRow, insertRule, parseRule, setMerchantCategory, setRuleEnabledRow } from "@/lib/rules";
 import { deleteSavedQuery, getSavedQuery, runSavedQuery, saveQuery as storeQuery, validateQueryInput } from "@/lib/saved-queries";
 import { UUID_RE } from "@/lib/http";
@@ -121,6 +121,76 @@ actions.post("/theme", async (c) => {
   if (theme === "light" || theme === "dark") setCookie(c, "theme", theme, { path: "/", maxAge: 31536000, sameSite: "Lax" });
   else deleteCookie(c, "theme", { path: "/" });
   return c.json({ ok: true });
+});
+
+// ---- categories ----
+const CAT_KEY_RE = /^[A-Z][A-Z0-9_]{0,39}$/;
+
+function parseCategorySlot(kind: CategoryKind | undefined, raw: unknown): number | null | undefined {
+  if (kind === "income" || kind === "transfer") return null;
+  if (raw === undefined || (typeof raw === "string" && raw.trim() === "")) return undefined;
+  if (raw === null) return null;
+  return Number(raw);
+}
+
+actions.post("/categories", async (c) => {
+  const f = await body<{ label?: unknown; kind?: unknown; slot?: unknown }>(c);
+  try {
+    const kind = f.kind === undefined ? undefined : (String(f.kind) as CategoryKind);
+    const category = await createCategory({
+      label: f.label as string,
+      kind,
+      slot: parseCategorySlot(kind, f.slot),
+    });
+    return c.json({ ok: true, category });
+  } catch (e) {
+    return fail(c, (e as Error).message);
+  }
+});
+
+actions.post("/categories/reorder", async (c) => {
+  const f = await body<{ keys?: unknown }>(c);
+  if (!Array.isArray(f.keys) || !f.keys.every((k) => typeof k === "string")) {
+    return fail(c, "Reorder needs a list of category keys.");
+  }
+  try {
+    await reorderCategories(f.keys);
+    return c.json({ ok: true });
+  } catch (e) {
+    return fail(c, (e as Error).message);
+  }
+});
+
+actions.post("/categories/:key/update", async (c) => {
+  const key = c.req.param("key");
+  if (!CAT_KEY_RE.test(key)) return fail(c, "Invalid category key.");
+  const f = await body<{ label?: unknown; kind?: unknown; slot?: unknown }>(c);
+  try {
+    const kind = f.kind === undefined ? undefined : (String(f.kind) as CategoryKind);
+    const patch: { label?: string; kind?: CategoryKind; slot?: number | null } = {};
+    if (f.label !== undefined) patch.label = f.label as string;
+    if (kind !== undefined) patch.kind = kind;
+    const slot = parseCategorySlot(kind, f.slot);
+    if (slot !== undefined) patch.slot = slot;
+    const category = await updateCategory(key, patch);
+    return c.json({ ok: true, category });
+  } catch (e) {
+    return fail(c, (e as Error).message);
+  }
+});
+
+actions.post("/categories/:key/delete", async (c) => {
+  const key = c.req.param("key");
+  if (!CAT_KEY_RE.test(key)) return fail(c, "Invalid category key.");
+  const f = await body<{ reassignTo?: unknown }>(c);
+  const reassignTo = typeof f.reassignTo === "string" && f.reassignTo.trim() !== "" ? f.reassignTo.trim() : null;
+  if (reassignTo !== null && !CAT_KEY_RE.test(reassignTo)) return fail(c, "Invalid category key.");
+  try {
+    const counts = await deleteCategory(key, { reassignTo });
+    return c.json({ ok: true, ...counts });
+  } catch (e) {
+    return fail(c, (e as Error).message);
+  }
 });
 
 // ---- categorization rules ----
