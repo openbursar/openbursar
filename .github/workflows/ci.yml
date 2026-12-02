@@ -37,5 +37,8 @@ jobs:
       - name: Build (client bundle)
         run: npm run build
 
+      - name: Build static site and check links
+        run: npm run build:site
+
       - name: Bundle size (gzip) against the 3 MiB free-plan limit
         run: npx wrangler deploy --dry-run --outdir .wrangler/dry 2>&1 | tail -5
