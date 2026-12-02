@@ -195,6 +195,7 @@ describe("buildSite end-to-end", () => {
       assert.deepEqual(linkProblems, []);
       assert.equal(existsSync(path.join(tmp, "_headers")), true);
       assert.equal(existsSync(path.join(tmp, "index.html")), true);
+      assert.equal(existsSync(path.join(tmp, "404.html")), true);
       assert.equal(existsSync(path.join(tmp, "guides/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "guides/security/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "assets/site.css")), true);
@@ -260,6 +261,19 @@ describe("buildSite end-to-end", () => {
         assert.ok(html.includes(`<meta name="twitter:image" content="${expectedOgUrl}">`), `${rel}: twitter:image`);
         assert.ok(html.includes(`<meta name="twitter:image:alt" content="${expectedOgAlt}">`), `${rel}: twitter:image:alt`);
       }
+
+      const notFoundHtml = readFileSync(path.join(tmp, "404.html"), "utf8");
+      assert.ok(notFoundHtml.includes("<title>Page not found — OpenBursar</title>"), "404.html: title");
+      assert.ok(notFoundHtml.includes('<meta name="robots" content="noindex">'), "404.html: noindex");
+      assert.ok(notFoundHtml.includes('<header class="site-nav">'), "404.html: site-nav");
+      assert.ok(notFoundHtml.includes('<footer class="site-foot">'), "404.html: site-foot");
+      assert.ok(notFoundHtml.includes('href="/"'), "404.html: home link");
+      assert.ok(notFoundHtml.includes('href="/guides/"'), "404.html: guides link");
+      assert.ok(notFoundHtml.includes(`<meta property="og:image" content="${expectedOgUrl}">`), "404.html: og:image");
+      assert.equal(notFoundHtml.includes('<link rel="canonical"'), false, "404.html: no canonical");
+      assert.equal(notFoundHtml.includes("og:url"), false, "404.html: no og:url");
+      assert.equal(notFoundHtml.includes('aria-current="page"'), false, "404.html: no aria-current");
+
       assert.doesNotMatch(indexHtml, /<a>Recurring<\/a>/);
       assert.match(indexHtml, /<div class="lp">/);
       assert.match(indexHtml, /Let the AI <em>you already use<\/em> <span class="h1-tail">read your finances\.<\/span>/);
