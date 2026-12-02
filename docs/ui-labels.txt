@@ -13,6 +13,9 @@ Connect a bank or card
 Connect a brokerage
 user_good
 First Platypus Bank (test)
+Skip for now
+Continue setup
+Setup {} of {}
 
 # Settings sections and controls
 Accounts

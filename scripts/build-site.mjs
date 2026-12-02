@@ -7,8 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSiteLinks } from "./site/check-links.mjs";
 import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdown.mjs";
+import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
-const REPO_URL = "https://github.com/openbursar/openbursar";
 const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
 
 const HEADERS_FILE = `/*
@@ -170,6 +170,7 @@ function renderFooter({ securityHref }) {
       <nav aria-label="Footer">
         <a href="/guides/">Guides</a>
         <a href="${escapeHtml(securityHref)}">Security model</a>
+        <a href="${DISCUSSIONS_URL}" target="_blank" rel="noopener noreferrer">Feedback</a>
         <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT license</a>
       </nav>
@@ -206,6 +207,9 @@ function renderSidebar({ activeSlug, guidesBySlug }) {
 }
 
 const SITE_ORIGIN = "https://openbursar.app";
+const OG_IMAGE_URL = `${SITE_ORIGIN}/og.png`;
+const OG_IMAGE_ALT =
+  "OpenBursar. Let the AI you already use read your finances. Read-only for your AI, on your own account, MIT license.";
 
 function wrapPage({
   title,
@@ -237,7 +241,13 @@ function wrapPage({
   <meta property="og:title" content="${escapeHtml(fullTitle)}">
   <meta property="og:description" content="${escapeHtml(desc)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="${escapeHtml(OG_IMAGE_URL)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${escapeHtml(OG_IMAGE_ALT)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="${escapeHtml(OG_IMAGE_URL)}">
+  <meta name="twitter:image:alt" content="${escapeHtml(OG_IMAGE_ALT)}">
   <link rel="preload" href="/fonts/fraunces-roman-5.3.0.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/source-sans-3-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/site.css">${extraHead ? `\n  ${extraHead}` : ""}
@@ -252,6 +262,23 @@ function wrapPage({
 </body>
 </html>
 `;
+}
+
+function renderGuideFeedback({ isPicker = false, isSecurity = false } = {}) {
+  const securityLine = isSecurity
+    ? `\n  <p>To report a vulnerability, use the <a class="s-ilink" href="${FEEDBACK_URLS.security}" target="_blank" rel="noopener noreferrer">private report form</a>, not a public post.</p>`
+    : "";
+  const bugLink = isPicker
+    ? ""
+    : ` <span aria-hidden="true">&middot;</span> <a class="s-link" href="${FEEDBACK_URLS.bug}" target="_blank" rel="noopener noreferrer">Report a problem with this guide</a>`;
+
+  return `<section class="g-feedback" aria-label="Feedback">
+  <span class="s-lab">Stuck, or found a mistake?</span>
+  <p>Ask in the Q&amp;A and someone who runs OpenBursar will answer. If the guide itself is wrong or out of date, report it and we will fix the page.</p>${securityLine}
+  <div class="g-feedback-links">
+    <a class="s-link" href="${FEEDBACK_URLS.qa}" target="_blank" rel="noopener noreferrer">Ask a question</a>${bugLink}
+  </div>
+</section>`;
 }
 
 function renderPickerHostOptions(includeHosted) {
@@ -331,6 +358,7 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
   ${renderSidebar({ activeSlug: "start", guidesBySlug })}
   <div class="dg-main">
     ${mainHtml}
+    ${renderGuideFeedback({ isPicker: true })}
   </div>
 </main>`;
 
@@ -473,7 +501,8 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     .replace("<!-- compare -->", compareHtml)
     .replace("{{waysSubline}}", escapeHtml(waysSubline))
     .replace("{{otherWays}}", renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }))
-    .replaceAll("{{securityHref}}", escapeHtml(securityHref));
+    .replaceAll("{{securityHref}}", escapeHtml(securityHref))
+    .replaceAll("{{discussionsHref}}", escapeHtml(DISCUSSIONS_URL));
 
   return wrapPage({
     title: "Personal finance for your AI assistant",
@@ -522,6 +551,8 @@ export function buildSite({
     const srcIcon = path.join(root, "public", icon);
     if (existsSync(srcIcon)) copyFileSync(srcIcon, path.join(outDir, icon));
   }
+  const srcOgImage = path.join(root, "site/og.png");
+  if (existsSync(srcOgImage)) copyFileSync(srcOgImage, path.join(outDir, "og.png"));
 
   // 3. CSS & JS assets
   const tokensCss = extractTokensCss(root);
@@ -562,6 +593,7 @@ export function buildSite({
   ${renderSidebar({ activeSlug: meta.slug, guidesBySlug })}
   <div class="dg-main">
     ${articleHtml}
+    ${renderGuideFeedback({ isSecurity: meta.slug === "security" })}
   </div>
 </main>`;
     const description =
