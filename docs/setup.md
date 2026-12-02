@@ -47,15 +47,15 @@ After that, your passkey signs you in. You can add more passkeys, or remove one,
 
 The setup checklist offers:
 
-- **Plaid (default):** banks, cards and brokerages in one, with up to 24 months of history and categories. Paste your keys from [dashboard.plaid.com](https://dashboard.plaid.com) and click **Test and save keys**. Sandbox works right away; for real accounts, apply for Plaid's free [Trial plan](https://plaid.com/docs/account/billing/#trial-plans) (US and Canada, up to 10 bank connections). Approval is usually quick. See [plaid.md](plaid.md).
-- **SimpleFIN + SnapTrade:** no approval needed. SimpleFIN costs about $15/year and covers banks and cards ([simplefin.md](simplefin.md)); SnapTrade Personal is free and covers brokerages ([snaptrade.md](snaptrade.md)). You paste each one's token or keys in **Settings → Data sources**.
-- **CSV import:** for exports from a bank, Mint, YNAB or Quicken. See [csv-import.md](csv-import.md).
+- **Plaid (default):** banks, cards and brokerages in one, with up to 24 months of history and categories. Paste your keys from [dashboard.plaid.com](https://dashboard.plaid.com) and click **Test and save keys**. Sandbox works right away; for real accounts, apply for Plaid's free [Trial plan](https://plaid.com/docs/account/billing/#trial-plans) (US and Canada, up to 10 bank connections). Approval is usually quick. See [Plaid: from Sandbox to Production](plaid.md).
+- **SimpleFIN + SnapTrade:** no approval needed. SimpleFIN costs about $15/year and covers banks and cards ([SimpleFIN](simplefin.md)); SnapTrade Personal is free and covers brokerages ([SnapTrade (investments)](snaptrade.md)). You paste each one's token or keys in **Settings → Data sources**.
+- **CSV import:** for exports from a bank, Mint, YNAB or Quicken. See [Importing CSV files](csv-import.md).
 - **Demo data:** a fictional household with 13 months of history, to try everything before you connect a bank. Remove it in Settings whenever you like.
 
 ## 4. Connect an account
 
 - **Plaid Sandbox:** click **add a test bank instantly**, or use **Connect a bank or card** with `user_good` / `pass_good`.
-- **Plaid Production:** paste your Production secret on the setup page or in **Settings → Data sources**. No redeploy is needed. Banks that sign you in on their own site (Chase, Bank of America, and others) need the redirect address `https://<your-site>/plaid/oauth-return` registered in Plaid; the setup page shows it with a copy button. Details in [plaid.md](plaid.md#production).
+- **Plaid Production:** paste your Production secret on the setup page or in **Settings → Data sources**. No redeploy is needed. Banks that sign you in on their own site (Chase, Bank of America, and others) need the redirect address `https://<your-site>/plaid/oauth-return` registered in Plaid; the setup page shows it with a copy button. Details in [Plaid: from Sandbox to Production](plaid.md#production).
 - **SimpleFIN:** paste the setup token from the SimpleFIN Bridge. Connect SnapTrade in **Settings → Data sources**.
 
 Your data then syncs once a day (a Cron Trigger at 11:17 UTC) and whenever Plaid reports new data.
@@ -64,7 +64,7 @@ Your data then syncs once a day (a Cron Trigger at 11:17 UTC) and whenever Plaid
 
 ## 5. Connect your AI assistant
 
-Add `https://<your-site>/api/mcp` to your AI assistant as a custom connector and approve it with your passkey. Steps for Claude Duet, dots in ChatGPT, Claude, ChatGPT, terminal agents and other MCP clients are in [connect-your-assistant.md](connect-your-assistant.md). There is nothing to configure on the Cloudflare side.
+Add `https://<your-site>/api/mcp` to your AI assistant as a custom connector and approve it with your passkey. Steps for Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT, terminal agents and other MCP clients are in [Connect your AI assistant](connect-your-assistant.md). There is nothing to configure on the Cloudflare side.
 
 ## Optional: put Cloudflare Access in front
 
@@ -89,7 +89,7 @@ Set these under **Workers & Pages →** your Worker **→ Settings → Variables
 |---|---|
 | `OWNER_PASSPHRASE` | Required. Setup code and encryption root (see below). At least 12 characters. |
 | `RESET_OWNER` | Recovery: a new value removes the owner and passkeys so you can claim the site again. |
-| `MCP_TOKEN` | A fixed bearer token (16+ characters) for scripts and clients without OAuth. See [connect-your-assistant.md](connect-your-assistant.md#without-oauth-a-static-token). |
+| `MCP_TOKEN` | A fixed bearer token (16+ characters) for scripts and clients without OAuth. See [Connect your AI assistant](connect-your-assistant.md#without-oauth-a-static-token). |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Set Plaid keys here instead of in the app. Used only when both the client ID and the secret are set; they then override saved keys. |
 | `PLAID_REDIRECT_URI` | Override the bank sign-in return address (default `https://<your-site>/plaid/oauth-return`). Register it in Plaid too. |
 | `PLAID_COUNTRY_CODES` | Defaults to `US`. |
