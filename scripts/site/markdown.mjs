@@ -91,6 +91,28 @@ export function slugify(heading) {
   return s.replace(/ /g, "-");
 }
 
+function resolveGuideEntry(guideSlugs, baseName) {
+  const entry = guideSlugs.get(baseName);
+  if (!entry) return null;
+  if (typeof entry === "string") return { slug: entry, title: undefined };
+  return entry;
+}
+
+function resolveGuideTarget(rawHref, guideSlugs) {
+  const href = rawHref.trim();
+  if (/^(https?:|mailto:|#)/i.test(href) || /^\/(?!\/)/.test(href)) {
+    return null;
+  }
+  const hashIdx = href.indexOf("#");
+  const filePart = hashIdx === -1 ? href : href.slice(0, hashIdx);
+  const cleanFile = filePart.replace(/^\.\//, "");
+  if (cleanFile === "../README.md" || cleanFile === "README.md" || !cleanFile.endsWith(".md")) {
+    return null;
+  }
+  const baseName = cleanFile.replace(/^docs\//, "");
+  return resolveGuideEntry(guideSlugs, baseName);
+}
+
 /**
  * Rewrite a Markdown link target for the static site.
  * - `../README.md` -> `https://github.com/openbursar/openbursar#readme` (or `#hash`)
@@ -112,9 +134,9 @@ export function rewriteHref(rawHref, guideSlugs = new Map()) {
   }
   if (cleanFile.endsWith(".md")) {
     const baseName = cleanFile.replace(/^docs\//, "");
-    const slug = guideSlugs.get(baseName);
-    if (slug) {
-      return `/guides/${slug}${hash}`;
+    const entry = resolveGuideEntry(guideSlugs, baseName);
+    if (entry?.slug) {
+      return `/guides/${entry.slug}${hash}`;
     }
     return `https://github.com/openbursar/openbursar/blob/main/docs/${baseName}${hash}`;
   }
@@ -146,7 +168,14 @@ export function renderInline(text, guideSlugs = new Map()) {
   s = s.replace(/\[([^\]]+)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, label, rawUrl) => {
     const url = rawUrl.startsWith("<") && rawUrl.endsWith(">") ? rawUrl.slice(1, -1) : rawUrl;
     const rewritten = rewriteHref(url, guideSlugs);
-    const renderedLabel = renderInlineFormatting(label);
+    let effectiveLabel = label;
+    if (/^[\w./-]+\.md$/i.test(label.trim())) {
+      const targetEntry = resolveGuideTarget(url, guideSlugs);
+      if (targetEntry?.title) {
+        effectiveLabel = targetEntry.title;
+      }
+    }
+    const renderedLabel = renderInlineFormatting(effectiveLabel);
     return stash(`<a href="${escapeHtml(rewritten)}">${renderedLabel}</a>`);
   });
 

@@ -108,6 +108,20 @@ describe("renderGuideArticle & markdown helpers", () => {
     assert.equal(rewriteHref("security.md", slugs), "https://github.com/openbursar/openbursar/blob/main/docs/security.md");
     assert.equal(rewriteHref("samples/bank.csv", slugs), "https://github.com/openbursar/openbursar/blob/main/docs/samples/bank.csv");
   });
+
+  it("replaces raw .md filename link labels with the guide title while preserving custom labels", () => {
+    const guideMeta = new Map([
+      ["plaid.md", { slug: "plaid", title: "Connect Plaid" }],
+    ]);
+    const html = renderGuideArticle({
+      meta: { slug: "test", title: "Test Guide" },
+      body: "See [plaid.md](plaid.md) or [custom label](plaid.md).",
+      guideSlugs: guideMeta,
+    });
+    assert.match(html, /<a href="\/guides\/plaid">Connect Plaid<\/a>/);
+    assert.match(html, /<a href="\/guides\/plaid">custom label<\/a>/);
+    assert.doesNotMatch(html, />plaid\.md</);
+  });
 });
 
 describe("checkSiteLinks", () => {
@@ -148,8 +162,33 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "guides/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "guides/security/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "assets/site.css")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/mockups.css")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/charts.js")), true);
       assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
+
+      const indexHtml = readFileSync(path.join(tmp, "index.html"), "utf8");
+      assert.match(indexHtml, /<div class="lp">/);
+      assert.match(indexHtml, /Let the AI <em>you already use<\/em> <span class="h1-tail">read your finances\.<\/span>/);
+      assert.match(indexHtml, /id="ways"/);
+      assert.match(indexHtml, /Cloudflare/);
+      assert.match(indexHtml, /Docker/);
+      assert.match(indexHtml, /id="sources"/);
+      assert.match(indexHtml, /Plaid's free Trial plan/);
+      assert.match(indexHtml, /id="practice"/);
+      assert.match(indexHtml, /id="dashboard"/);
+      assert.match(indexHtml, /Overview/);
+      assert.match(indexHtml, /Transactions/);
+      assert.match(indexHtml, /Investments/);
+      assert.match(indexHtml, /Spending/);
+      assert.match(indexHtml, /id="trust"/);
+      assert.match(indexHtml, /Read the security model/);
+
+      assert.doesNotMatch(indexHtml, /Set it up with your AI/);
+      assert.doesNotMatch(indexHtml, /Reserved: hosted option/);
+      assert.doesNotMatch(indexHtml, /Terminal installer/);
+      assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com/);
+      assert.doesNotMatch(indexHtml, /Monarch Core|YNAB \$109/);
 
       const pickerHtml = readFileSync(path.join(tmp, "guides/index.html"), "utf8");
       assert.match(pickerHtml, /"cloudflare":/);
@@ -181,12 +220,16 @@ describe("buildSite end-to-end", () => {
         '---\nslug: "cloudflare"\ntitle: "Cloudflare"\ntime: "About 10 minutes"\n---\n\nSee [security.md](security.md).\n'
       );
       writeFileSync(
+        path.join(docsDir, "docker.md"),
+        '---\nslug: "docker"\ntitle: "Docker"\ntime: "15 min"\n---\n\nDocker guide.\n'
+      );
+      writeFileSync(
         path.join(docsDir, "security.md"),
         '---\nslug: "security"\ntitle: "Security model"\npicker: false\n---\n\n# Security model\n\nOverview.\n'
       );
 
       const { guides, linkProblems } = buildSite({ root, docsDir, outDir });
-      assert.deepEqual(guides.sort(), ["cloudflare", "security"]);
+      assert.deepEqual(guides.sort(), ["cloudflare", "docker", "security"]);
       assert.deepEqual(linkProblems, []);
 
       const securityHtml = readFileSync(path.join(outDir, "guides/security/index.html"), "utf8");
