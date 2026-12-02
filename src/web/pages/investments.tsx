@@ -1,8 +1,9 @@
 import type { C } from "../ctx";
+import { benchmarkSeries, type BenchmarkSeries } from "@/lib/benchmark";
 import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
-import { LineChart } from "../../ui/line-chart";
+import { InvestmentsChart } from "../../ui/benchmark-chart";
 import { Amount, EmptyState, formatGainLoss, heroSizeClass, PageHead, summarizePortfolioTotals } from "../../ui/ui";
 
 const SLOT: Record<string, number> = { equity: 1, etf: 2, "mutual fund": 3, "fixed income": 4, cash: 5, cryptocurrency: 6 };
@@ -58,6 +59,19 @@ export async function InvestmentsPage(_c: C) {
   }
 
   const series = hist.series.map((p) => ({ date: String(p.date), value: Number(p.value) }));
+  let bench: BenchmarkSeries | null = null;
+  if (series.length >= 2) {
+    try {
+      bench = await benchmarkSeries({
+        series: "sp500",
+        start_date: series[0].date,
+        end_date: series[series.length - 1].date,
+        interval: "day",
+      });
+    } catch {
+      bench = null;
+    }
+  }
   const yearAgo = series.find((p) => p.date >= new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10));
   const change = yearAgo ? Number(pos.total_value) - yearAgo.value : null;
   const total = Number(pos.total_value);
@@ -110,13 +124,7 @@ export async function InvestmentsPage(_c: C) {
               {heroFormatted}
             </div>
           </div>
-          <div className="hero-chart">
-            {series.length >= 2 ? (
-              <LineChart series={series} label="Portfolio value" currency={cur} height={200} tone="ink" />
-            ) : (
-              <div className="chart-empty">Portfolio history starts today.</div>
-            )}
-          </div>
+          <InvestmentsChart series={series} currency={cur} bench={bench} />
           <dl className="figs n2 iv-figs">
             <div>
               <dt className="lab">Cost basis</dt>
