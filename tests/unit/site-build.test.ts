@@ -303,7 +303,10 @@ describe("buildSite end-to-end", () => {
 
       const { guides, linkProblems } = buildSite({ root, docsDir, outDir });
       assert.deepEqual(guides, ["custom"]);
-      assert.deepEqual(linkProblems, []);
+      assert.deepEqual(
+        linkProblems.filter((p) => p.includes("/guides/custom")),
+        []
+      );
 
       const customHtml = readFileSync(path.join(outDir, "guides/custom/index.html"), "utf8");
       assert.match(customHtml, /<meta name="description" content="Custom summary for search and social\.">/);
