@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -152,6 +152,104 @@ function freePort() {
       s.close(() => resolve(p));
     });
   });
+}
+
+function hasCwebp() {
+  const res = spawnSync("cwebp", ["-version"], { stdio: "ignore" });
+  return res.status === 0;
+}
+
+const PYTHON_WEBP_SCRIPT = `
+import ctypes, ctypes.util, sys
+
+png_path = sys.argv[1].encode("utf-8")
+webp_path = sys.argv[2]
+
+png_lib = ctypes.util.find_library("png16")
+webp_lib = ctypes.util.find_library("webp")
+if not png_lib or not webp_lib:
+    raise RuntimeError(f"Missing native libraries: png16={png_lib}, webp={webp_lib}")
+
+png = ctypes.CDLL(png_lib)
+webp = ctypes.CDLL(webp_lib)
+
+class PngImage(ctypes.Structure):
+    _fields_ = [
+        ("opaque", ctypes.c_void_p),
+        ("version", ctypes.c_uint32),
+        ("width", ctypes.c_uint32),
+        ("height", ctypes.c_uint32),
+        ("format", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+        ("colormap_entries", ctypes.c_uint32),
+        ("warning_or_error", ctypes.c_uint32),
+        ("message", ctypes.c_char * 64),
+    ]
+
+png.png_image_begin_read_from_file.argtypes = [ctypes.POINTER(PngImage), ctypes.c_char_p]
+png.png_image_begin_read_from_file.restype = ctypes.c_int
+png.png_image_finish_read.argtypes = [ctypes.POINTER(PngImage), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p]
+png.png_image_finish_read.restype = ctypes.c_int
+png.png_image_free.argtypes = [ctypes.POINTER(PngImage)]
+png.png_image_free.restype = None
+
+webp.WebPEncodeLosslessRGBA.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
+webp.WebPEncodeLosslessRGBA.restype = ctypes.c_size_t
+webp.WebPFree.argtypes = [ctypes.c_void_p]
+webp.WebPFree.restype = None
+
+img = PngImage()
+img.version = 1
+if not png.png_image_begin_read_from_file(ctypes.byref(img), png_path):
+    raise RuntimeError(img.message.decode("utf-8", errors="replace"))
+try:
+    img.format = 3  # PNG_FORMAT_RGBA
+    stride = img.width * 4
+    buf = (ctypes.c_uint8 * (stride * img.height))()
+    if not png.png_image_finish_read(ctypes.byref(img), None, buf, stride, None):
+        raise RuntimeError(img.message.decode("utf-8", errors="replace"))
+    out_ptr = ctypes.c_void_p()
+    out_size = webp.WebPEncodeLosslessRGBA(buf, img.width, img.height, stride, ctypes.byref(out_ptr))
+    if out_size == 0 or not out_ptr.value:
+        raise RuntimeError("WebPEncodeLosslessRGBA failed")
+    try:
+        data = ctypes.string_at(out_ptr.value, out_size)
+        with open(webp_path, "wb") as f:
+            f.write(data)
+    finally:
+        webp.WebPFree(out_ptr)
+finally:
+    png.png_image_free(ctypes.byref(img))
+`;
+
+function assertLosslessWebp(webpPath) {
+  const buf = readFileSync(webpPath);
+  if (
+    buf.length < 16 ||
+    buf.subarray(0, 4).toString("ascii") !== "RIFF" ||
+    buf.subarray(8, 16).toString("ascii") !== "WEBPVP8L"
+  ) {
+    throw new Error(`${webpPath}: expected lossless WebP (RIFF....WEBPVP8L)`);
+  }
+}
+
+function encodeLosslessWebp(pngPath, webpPath, useCwebp) {
+  if (useCwebp) {
+    const res = spawnSync("cwebp", ["-lossless", "-z", "9", "-quiet", pngPath, "-o", webpPath], {
+      encoding: "utf8",
+    });
+    if (res.status !== 0) {
+      throw new Error(`cwebp failed for ${pngPath}:\n${res.stdout}\n${res.stderr}`);
+    }
+  } else {
+    const res = spawnSync("python3", ["-c", PYTHON_WEBP_SCRIPT, pngPath, webpPath], {
+      encoding: "utf8",
+    });
+    if (res.status !== 0) {
+      throw new Error(`python3 WebP encode failed for ${pngPath}:\n${res.stdout}\n${res.stderr}`);
+    }
+  }
+  assertLosslessWebp(webpPath);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -405,25 +503,49 @@ async function main() {
       });
     }
 
-    const devices = [
-      { name: "desktop", width: 1180, height: 830, deviceScaleFactor: 2, mobile: false },
-      { name: "phone", width: 390, height: 658, deviceScaleFactor: 2, mobile: true },
-    ];
-    const themes = ["light", "dark"];
-    const screens = [
+    const allScreens = [
       { name: "overview", path: "/" },
       { name: "transactions", path: "/transactions" },
       { name: "investments", path: "/investments" },
       { name: "spending", path: "/spending" },
     ];
+    const profiles = [
+      {
+        name: "hero-desktop",
+        width: 1180,
+        height: 830,
+        deviceScaleFactor: 2,
+        mobile: false,
+        screens: [allScreens[0]],
+      },
+      {
+        name: "desktop",
+        width: 900,
+        height: 690,
+        deviceScaleFactor: 4 / 3,
+        mobile: false,
+        screens: allScreens,
+      },
+      {
+        name: "phone",
+        width: 390,
+        height: 688,
+        deviceScaleFactor: 2,
+        mobile: true,
+        screens: allScreens,
+      },
+    ];
+    const themes = ["light", "dark"];
+    const useCwebp = hasCwebp();
 
     const files = [];
-    for (const device of devices) {
+    const expectedFiles = new Set();
+    for (const profile of profiles) {
       await cdp.send("Emulation.setDeviceMetricsOverride", {
-        width: device.width,
-        height: device.height,
-        deviceScaleFactor: device.deviceScaleFactor,
-        mobile: device.mobile,
+        width: profile.width,
+        height: profile.height,
+        deviceScaleFactor: profile.deviceScaleFactor,
+        mobile: profile.mobile,
       });
 
       for (const theme of themes) {
@@ -432,7 +554,7 @@ async function main() {
           features: [{ name: "prefers-color-scheme", value: theme }],
         });
 
-        for (const screen of screens) {
+        for (const screen of profile.screens) {
           const loadPromise = cdp.once("Page.loadEventFired");
           await cdp.send("Page.navigate", { url: `${origin}${screen.path}` });
           await loadPromise;
@@ -463,18 +585,39 @@ async function main() {
           await sleep(500);
 
           const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
-          const filename = `${screen.name}-${device.name}-${theme}.png`;
-          const outPath = path.join(OUT_DIR, filename);
-          writeFileSync(outPath, Buffer.from(shot.data, "base64"));
-          const size = statSync(outPath).size;
-          files.push({ filename, size });
-          console.log(`Captured ${filename} (${(size / 1024).toFixed(1)} KB)`);
+          const baseName = `${screen.name}-${profile.name}-${theme}`;
+          const pngName = `${baseName}.png`;
+          const webpName = `${baseName}.webp`;
+          const pngPath = path.join(OUT_DIR, pngName);
+          const webpPath = path.join(OUT_DIR, webpName);
+          writeFileSync(pngPath, Buffer.from(shot.data, "base64"));
+          encodeLosslessWebp(pngPath, webpPath, useCwebp);
+          const pngSize = statSync(pngPath).size;
+          const webpSize = statSync(webpPath).size;
+          expectedFiles.add(pngName);
+          expectedFiles.add(webpName);
+          files.push({ pngName, pngSize, webpName, webpSize });
+          console.log(
+            `Captured ${pngName} (${(pngSize / 1024).toFixed(1)} KB) + ${webpName} (${(webpSize / 1024).toFixed(1)} KB)`
+          );
         }
       }
     }
 
-    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-    console.log(`\nTotal: ${files.length} PNGs, ${(totalBytes / (1024 * 1024)).toFixed(2)} MB (${totalBytes} bytes)`);
+    for (const entry of readdirSync(OUT_DIR)) {
+      if (!expectedFiles.has(entry)) {
+        rmSync(path.join(OUT_DIR, entry), { recursive: true, force: true });
+      }
+    }
+
+    const totalPngBytes = files.reduce((sum, f) => sum + f.pngSize, 0);
+    const totalWebpBytes = files.reduce((sum, f) => sum + f.webpSize, 0);
+    console.log(
+      `\nTotal PNGs:  ${files.length} files, ${(totalPngBytes / (1024 * 1024)).toFixed(2)} MB (${totalPngBytes} bytes)`
+    );
+    console.log(
+      `Total WebPs: ${files.length} files (VP8L), ${(totalWebpBytes / (1024 * 1024)).toFixed(2)} MB (${totalWebpBytes} bytes)`
+    );
   } finally {
     if (cdp) {
       try {

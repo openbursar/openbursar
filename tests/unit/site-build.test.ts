@@ -202,17 +202,34 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "assets/charts.js")), false);
       assert.equal(existsSync(path.join(tmp, "assets/fx.js")), true);
       assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
+      const expectedScreens = [
+        "overview-hero-desktop-light",
+        "overview-hero-desktop-dark",
+      ];
       for (const screen of ["overview", "transactions", "investments", "spending"]) {
         for (const device of ["desktop", "phone"]) {
           for (const theme of ["light", "dark"]) {
-            assert.equal(
-              existsSync(path.join(tmp, `assets/screens/${screen}-${device}-${theme}.png`)),
-              true,
-              `missing assets/screens/${screen}-${device}-${theme}.png`
-            );
+            expectedScreens.push(`${screen}-${device}-${theme}`);
           }
         }
       }
+      assert.equal(expectedScreens.length, 18);
+      for (const base of expectedScreens) {
+        assert.equal(existsSync(path.join(tmp, `assets/screens/${base}.png`)), true, `missing assets/screens/${base}.png`);
+        const webpPath = path.join(tmp, `assets/screens/${base}.webp`);
+        assert.equal(existsSync(webpPath), true, `missing assets/screens/${base}.webp`);
+        const webpBuf = readFileSync(webpPath);
+        assert.equal(webpBuf.subarray(0, 4).toString("ascii"), "RIFF", `${base}.webp: missing RIFF header`);
+        assert.equal(webpBuf.subarray(8, 16).toString("ascii"), "WEBPVP8L", `${base}.webp: expected lossless VP8L`);
+      }
+
+      const heroPng = readFileSync(path.join(tmp, "assets/screens/overview-hero-desktop-light.png"));
+      assert.equal(heroPng.readUInt32BE(16), 2360, "overview-hero-desktop-light.png width");
+      assert.equal(heroPng.readUInt32BE(20), 1660, "overview-hero-desktop-light.png height");
+
+      const dashPng = readFileSync(path.join(tmp, "assets/screens/overview-desktop-light.png"));
+      assert.equal(dashPng.readUInt32BE(16), 1200, "overview-desktop-light.png width");
+      assert.equal(dashPng.readUInt32BE(20), 920, "overview-desktop-light.png height");
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.svg")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.ico")), true);
@@ -279,13 +296,28 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com/);
       assert.doesNotMatch(indexHtml, /Monarch Core|YNAB \$109/);
       assert.match(indexHtml, /<picture/);
-      assert.match(indexHtml, /\/assets\/screens\/overview-desktop-light\.png/);
-      assert.match(indexHtml, /\/assets\/screens\/overview-desktop-dark\.png/);
-      assert.match(indexHtml, /\/assets\/screens\/overview-phone-dark\.png/);
-      assert.match(indexHtml, /\/assets\/screens\/overview-phone-light\.png/);
-      assert.match(indexHtml, /\/assets\/screens\/transactions-desktop-light\.png/);
-      assert.match(indexHtml, /\/assets\/screens\/investments-desktop-light\.png/);
-      assert.match(indexHtml, /\/assets\/screens\/spending-desktop-light\.png/);
+      assert.match(
+        indexHtml,
+        /<source media="\(max-width: 720px\)" srcset="data:image\/gif;base64,R0lGODlhAQABAIAAAAAAAP\/\/\/yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">/
+      );
+      assert.match(indexHtml, /type="image\/webp" srcset="\/assets\/screens\/overview-hero-desktop-dark\.webp"/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-hero-desktop-dark\.png/);
+      assert.match(indexHtml, /type="image\/webp" srcset="\/assets\/screens\/overview-hero-desktop-light\.webp"/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-hero-desktop-light\.png/);
+      for (const screen of ["overview", "transactions", "investments", "spending"]) {
+        for (const device of ["desktop", "phone"]) {
+          for (const theme of ["light", "dark"]) {
+            assert.match(indexHtml, new RegExp(`/assets/screens/${screen}-${device}-${theme}\\.webp`));
+            assert.match(indexHtml, new RegExp(`/assets/screens/${screen}-${device}-${theme}\\.png`));
+          }
+        }
+      }
+      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-hero-desktop-light\.png" width="1180" height="830" alt="OpenBursar Overview page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-phone-dark\.png" width="390" height="688" alt=""/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/overview-desktop-light\.png" width="900" height="690" alt="OpenBursar Overview page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/transactions-desktop-light\.png" width="900" height="690" alt="OpenBursar Transactions page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/investments-desktop-light\.png" width="900" height="690" alt="OpenBursar Investments page with demo data:[^"]+"/);
+      assert.match(indexHtml, /<img src="\/assets\/screens\/spending-desktop-light\.png" width="900" height="690" alt="OpenBursar Spending page with demo data:[^"]+"/);
       assert.match(indexHtml, /Demo data/);
       assert.match(indexHtml, /<script src="\/assets\/fx\.js" defer><\/script>/);
       assert.doesNotMatch(indexHtml, /Design mockup/);

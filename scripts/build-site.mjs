@@ -388,12 +388,25 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
   });
 }
 
+const SCREEN_ALTS = {
+  overview: "OpenBursar Overview page with demo data: net worth $177,257 and a one-year chart.",
+  transactions:
+    "OpenBursar Transactions page with demo data: searchable ledger across accounts with categories and review indicators.",
+  investments:
+    "OpenBursar Investments page with demo data: $119,761 portfolio with time-weighted return compared against the S&P 500.",
+  spending: "OpenBursar Spending page with demo data: $5,437 spent over 30 days by category and daily average.",
+};
+
 function renderScreenPicture(name) {
   return `<picture class="st-pic">
+  <source media="(max-width: 720px) and (prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/${name}-phone-dark.webp">
   <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/screens/${name}-phone-dark.png">
+  <source media="(max-width: 720px)" type="image/webp" srcset="/assets/screens/${name}-phone-light.webp">
   <source media="(max-width: 720px)" srcset="/assets/screens/${name}-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/${name}-desktop-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/${name}-desktop-dark.png">
-  <img src="/assets/screens/${name}-desktop-light.png" width="1180" height="830" alt="" loading="lazy" decoding="async">
+  <source type="image/webp" srcset="/assets/screens/${name}-desktop-light.webp">
+  <img src="/assets/screens/${name}-desktop-light.png" width="900" height="690" alt="${escapeHtml(SCREEN_ALTS[name])}" loading="lazy" decoding="async">
 </picture>`;
 }
 
@@ -516,12 +529,17 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     renderScreenPicture(k)
   );
   const overviewDesktopPic = `<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-desktop-dark.png">
-  <img src="/assets/screens/overview-desktop-light.png" width="1180" height="830" alt="" loading="eager" decoding="async">
+  <source media="(max-width: 720px)" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+  <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-hero-desktop-dark.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-hero-desktop-dark.png">
+  <source type="image/webp" srcset="/assets/screens/overview-hero-desktop-light.webp">
+  <img src="/assets/screens/overview-hero-desktop-light.png" width="1180" height="830" alt="${escapeHtml(SCREEN_ALTS.overview)}" loading="eager" decoding="async">
 </picture>`;
   const overviewPhonePic = `<picture>
+  <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-phone-light.png">
-  <img src="/assets/screens/overview-phone-dark.png" width="390" height="658" alt="" loading="eager" decoding="async">
+  <source type="image/webp" srcset="/assets/screens/overview-phone-dark.webp">
+  <img src="/assets/screens/overview-phone-dark.png" width="390" height="688" alt="" loading="eager" decoding="async">
 </picture>`;
 
   const landingHtml = rd("site/landing.html")
@@ -594,7 +612,7 @@ export function buildSite({
     const screensOutDir = path.join(outDir, "assets/screens");
     mkdirSync(screensOutDir, { recursive: true });
     for (const file of readdirSync(screensSrcDir)) {
-      if (file.endsWith(".png")) {
+      if (file.endsWith(".png") || file.endsWith(".webp")) {
         copyFileSync(path.join(screensSrcDir, file), path.join(screensOutDir, file));
       }
     }
