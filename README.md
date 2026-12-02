@@ -17,7 +17,7 @@ Every deployment belongs to you alone. It uses your database, your provider keys
 
 1. **Click Deploy to Cloudflare.** It copies this repository into your GitHub account, creates the database and storage, and builds your site. It asks for one secret, `OWNER_PASSPHRASE`: one long random phrase (12+ characters, ideally 20+). Keep it in a password manager.
 2. **Open your site** and claim it: enter the passphrase once and create a passkey.
-3. **Choose a data source** on the setup checklist: Plaid, SimpleFIN + SnapTrade, a CSV file, or the demo household.
+3. **Choose a data source** on the setup checklist: Plaid, SimpleFIN + SnapTrade, or the demo household — or click **Skip for now** to explore the dashboard first (you can also import a CSV file anytime from **Import**).
 4. **Connect your AI assistant**: add `https://<your-site>/api/mcp` as a custom connector and approve it with your passkey.
 
 You need Cloudflare and GitHub accounts. The Workers Free plan works; Workers Paid ($5/month) is recommended for more headroom.
