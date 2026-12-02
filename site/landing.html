@@ -1,0 +1,209 @@
+<section class="lp-hero"><div class="s-wrap">
+  <span class="s-lab lp-date">Open source · Self-hosted · Read-only</span>
+  <h1>Let the AI <em>you already use</em> <span class="h1-tail">read your finances.</span></h1>
+  <p class="lede">OpenBursar keeps your bank, card and brokerage accounts in a database you own, and gives your AI assistant a read-only connector to it. A short setup puts it on your own Cloudflare account, which runs it and keeps it online for you.</p>
+  <div class="lp-cta">
+    <a class="s-btn s-btn-primary" href="/guides/cloudflare">Deploy on Cloudflare</a>
+    <a class="s-btn s-btn-line" href="/guides">Choose your path</a>
+    <a class="s-link" href="https://github.com/openbursar/openbursar" target="_blank" rel="noopener noreferrer">View on GitHub<svg class="icon"><use href="#i-chev-right"/></svg></a>
+  </div>
+  <div class="lp-facts">
+    <span><b>About 10 minutes</b>to deploy on your own Cloudflare account</span>
+    <span><b>$0 to $5 a month</b>on your own Cloudflare account</span>
+    <span><b>Read-only</b>no code path moves money</span>
+    <span><b>MIT licence</b>every line is yours to read</span>
+  </div>
+  <div class="hx-stage" role="img" aria-label="The OpenBursar Overview page in a browser, and the same page on a phone">
+    <div class="hx-rule"></div>
+    <div class="hx-frames" aria-hidden="true">
+      <div class="hx-browser">
+        <div class="hx-bar"><span class="s-lab">bursar.example.com</span></div>
+        <div class="hx-view"><div class="hx-zoom" inert><!-- overview --></div></div>
+      </div>
+      <div class="hx-phone"><div class="hx-phone-view"><div class="hx-phone-in" inert><!-- overview-phone --></div></div></div>
+    </div>
+  </div>
+  <div class="lp-cap"><span>The Overview page. Your net worth, set like a statement.</span><span class="demo-tag">Demo data · Design mockup</span></div>
+</div></section>
+
+<section class="lp-sec"><div class="s-wrap"><div class="lp-in">
+  <div class="lp-kicker">What it is</div>
+  <div class="lp-body">
+    <h2>A private ledger your AI can read.</h2>
+    <p class="sub">OpenBursar is not a budgeting app. It does one thing: it gathers every account into one accurate, private record, then lets you and your AI ask questions of it.</p>
+    <div class="cmp-pts is-3">
+      <div><h3>The AI you already use.</h3><p>OpenBursar connects to the assistant you already talk to, so your money joins everything else it knows about you.</p></div>
+      <div><h3>Read-only for your AI.</h3><p>Your assistant can read your accounts but can't change them or move money. Only you make changes, from your own dashboard.</p></div>
+      <div><h3>On your own Cloudflare account.</h3><p>Your data sits in a database you own. Cloudflare keeps it online. It also runs in Docker on your own machine.</p></div>
+    </div>
+    <div class="lp-two">
+      <div class="lp-panel">
+        <h3>Ask your assistant</h3>
+        <p>Add your site as a connector in the assistant you already use. Personal agents such as Claude Duet, dots in ChatGPT and Muse, as well as Claude, ChatGPT and other MCP clients.</p>
+        <div class="chat">
+          <div class="chat-q">What did I spend on restaurants this quarter vs last quarter?</div>
+          <div class="chat-a">$1,284 so far this quarter, against $1,460 last quarter: about 12% less. Most of the drop is fewer weekend dinners out; weekday lunches are flat.<small>spending_summary · demo data</small></div>
+        </div>
+        <div class="asks">
+          <span>How has my net worth changed this year? What drove it?</span>
+          <span>What's my portfolio allocation by asset type?</span>
+        </div>
+      </div>
+      <div class="lp-panel">
+        <h3>Or read it yourself</h3>
+        <p>A dashboard for the same data, on your phone or your desk.</p>
+        <ul class="lp-ticks">
+          <li>Net worth and portfolio history, built from daily snapshots</li>
+          <li>Up to 24 months of transactions on the first sync with Plaid</li>
+          <li>Spending by category, with rules that remember your corrections</li>
+          <li>Recurring bills found for you</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div></div></section>
+
+<!-- ask -->
+
+<section class="lp-sec"><div class="s-wrap"><div class="lp-in">
+  <div class="lp-kicker">What sets it apart</div>
+  <div class="lp-body">
+    <h2>Five things, together.</h2>
+    <p class="sub">Other tools do some of these. We have not found another that does all five.</p>
+    <ol class="five">
+      <li><b>A proper AI connector</b><span>A remote MCP server with sign-in and a consent page, built in. Any MCP client connects to it like any other connector.</span></li>
+      <li><b>Serverless, on your own account</b><span>Setup creates the app, its database and its storage on your own Cloudflare account.</span></li>
+      <li><b>US banks and brokerages</b><span>Plaid is the default source, covering banks, cards and brokerages in one. SimpleFIN, SnapTrade and CSV are alternatives.</span></li>
+      <li><b>Banking and investments</b><span>Cash, cards, loans and holdings in one net worth, with history for each.</span></li>
+      <li><b>Read-only by design</b><span>It asks for transactions, balances and holdings. No payment, transfer or trading APIs are used.</span></li>
+    </ol>
+  </div>
+</div></div></section>
+
+<!-- screens -->
+
+<section class="lp-sec" id="trust"><div class="s-wrap"><div class="lp-in">
+  <div class="lp-kicker">Why trust it</div>
+  <div class="lp-body">
+    <h2>You run it. You can read every line of it.</h2>
+    <p class="sub">There is no OpenBursar company holding your data. The app lives on your account, and the security model is written down so you can check it.</p>
+    <div class="trust">
+      <div><h3>Your data, your deploy</h3><p>The database sits in your own Cloudflare account or on your own machine. Nothing is sent to us.</p></div>
+      <div><h3>Locked to you</h3><p>You sign in with a passkey. Bank credentials are encrypted with a key derived from your passphrase, which is never stored in the database.</p></div>
+      <div><h3>Your agent asks first</h3><p>Each app needs your approval on a consent page, gets read-only tools, and can be cut off in Settings at any time.</p></div>
+      <div><h3>Shown honestly</h3><p>Every screenshot on this site uses a fictional household. The same demo data ships in the app.</p></div>
+    </div>
+    <p class="sub" style="font-size:16px"><a class="s-link" href="{{securityHref}}">Read the security model<svg class="icon"><use href="#i-chev-right"/></svg></a></p>
+  </div>
+</div></div></section>
+
+<section class="lp-sec" id="ways"><div class="s-wrap"><div class="lp-in">
+  <div class="lp-kicker">Ways to run it</div>
+  <div class="lp-body">
+    <h2>Start on Cloudflare.</h2>
+    <p class="sub">It is the short path, and the one the guides lead with. If you would rather keep everything on your own hardware, that works too.</p>
+    <div class="way-main">
+      <div>
+        <span class="rec">Recommended</span>
+        <h3>Cloudflare</h3>
+        <p class="way-line">About ten minutes, on your own account.</p>
+        <p class="for">For most people. Copy the repo to your own GitHub account and deploy the Worker, D1 database and KV storage on your own Cloudflare account.</p>
+        <a class="s-btn s-btn-primary" href="/guides/cloudflare">Deploy on Cloudflare</a>
+      </div>
+      <dl>
+        <div><dt>Setup</dt><dd>About 10 minutes</dd></div>
+        <div><dt>Cost</dt><dd>The Workers Free plan works. Workers Paid, $5 a month, is recommended.</dd></div>
+        <div><dt>Updates</dt><dd>Press Sync fork on GitHub; Cloudflare rebuilds</dd></div>
+        <div><dt>You need</dt><dd>A Cloudflare account and a GitHub account</dd></div>
+        <div><dt>Assistants</dt><dd>Any MCP client</dd></div>
+      </dl>
+    </div>
+    <h3 class="way-h">Other ways to run it</h3>
+    <div class="ways is-one">
+      <div class="way">
+        <div>
+          <h3>Docker</h3>
+          <p class="for">For people who already run a home server or a NAS and want the data on their own disk.</p>
+          <a class="s-link" href="/guides/docker">Docker guide<svg class="icon"><use href="#i-chev-right"/></svg></a>
+        </div>
+        <dl>
+          <div><dt>Setup</dt><dd>2 minutes on localhost. 15 with Tailscale. 30 or more to make it public.</dd></div>
+          <div><dt>Cost</dt><dd>Free, plus your hardware. A public address needs a domain.</dd></div>
+          <div><dt>Assistants</dt><dd>Agents on your own devices that can reach the site. Hosted chat assistants only with a public address.</dd></div>
+          <div><dt>Updates</dt><dd>Pull the new image and restart</dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+</div></div></section>
+
+<section class="lp-sec" id="sources"><div class="s-wrap"><div class="lp-in">
+  <div class="lp-kicker">Data sources</div>
+  <div class="lp-body">
+    <h2>Choose how your accounts get in.</h2>
+    <p class="sub">Start with demo data today and switch later. Sources can be mixed: Plaid for your banks and a CSV for an old account, for example.</p>
+    <div class="src-wrap">
+      <table class="src">
+        <thead><tr><th>Source</th><th>Covers</th><th>Cost</th><th>Wait</th><th>Good to know</th></tr></thead>
+        <tbody>
+          <tr><td><b>Plaid</b><span>The default</span></td><td>Banks, cards and brokerages in one</td><td>Plaid's free Trial plan: up to 10 bank connections, US and Canada</td><td>A test bank straight away. For real accounts: <a class="s-ilink" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noopener noreferrer">Apply for Plaid's free Trial plan</a>. Approval is usually quick.</td><td>Up to 24 months of history, with categories</td></tr>
+          <tr><td><b>SimpleFIN + SnapTrade</b><span>Ready now</span></td><td>SimpleFIN: banks and cards. SnapTrade: brokerages.</td><td>SimpleFIN $1.50 a month or $15 a year. SnapTrade Personal is free.</td><td>None</td><td>About 90 days of bank history and no categories; rules fill them in</td></tr>
+          <tr><td><b>CSV import</b><span>Manual</span></td><td>An export from a bank, Mint, YNAB or Quicken</td><td>Free</td><td>None</td><td>You import again to update. Good for old history and closed accounts.</td></tr>
+          <tr><td><b>Demo data</b><span>Try it first</span></td><td>A fictional household</td><td>Free</td><td>None</td><td>13 months of history in one click. Remove it whenever you like.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="src-cards">
+      <div class="src-card"><h3>Plaid <span class="demo-tag">Default</span></h3><dl><div><dt>Covers</dt><dd>Banks, cards and brokerages in one</dd></div><div><dt>Cost</dt><dd>Free Trial plan: up to 10 bank connections, US and Canada</dd></div><div><dt>Wait</dt><dd>A test bank now. For real accounts: <a class="s-ilink" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noopener noreferrer">Apply for Plaid's free Trial plan</a>. Approval is usually quick.</dd></div><div><dt>Note</dt><dd>Up to 24 months of history, with categories</dd></div></dl></div>
+      <div class="src-card"><h3>SimpleFIN + SnapTrade</h3><dl><div><dt>Covers</dt><dd>Banks and cards; brokerages</dd></div><div><dt>Cost</dt><dd>$1.50 a month or $15 a year; SnapTrade Personal is free</dd></div><div><dt>Wait</dt><dd>None</dd></div><div><dt>Note</dt><dd>About 90 days of bank history, no categories</dd></div></dl></div>
+      <div class="src-card"><h3>CSV import</h3><dl><div><dt>Covers</dt><dd>Exports from a bank, Mint, YNAB or Quicken</dd></div><div><dt>Cost</dt><dd>Free</dd></div><div><dt>Note</dt><dd>You import again to update</dd></div></dl></div>
+      <div class="src-card"><h3>Demo data</h3><dl><div><dt>Covers</dt><dd>A fictional household</dd></div><div><dt>Cost</dt><dd>Free</dd></div><div><dt>Note</dt><dd>13 months of history in one click</dd></div></dl></div>
+    </div>
+  </div>
+</div></div></section>
+
+<section class="lp-sec"><div class="s-wrap"><div class="lp-in">
+  <div class="lp-kicker">How setup goes</div>
+  <div class="lp-body">
+    <h2>Ten minutes, five steps.</h2>
+  </div>
+  <div class="hx-deploy">
+    <ol class="hx-steps">
+      <li class="hx-step">
+        <div class="hx-top"><b class="hx-num">1</b><span class="hx-ico"><svg class="icon"><use href="#i-bolt"/></svg></span></div>
+        <span class="s-lab">Deploy to Cloudflare</span>
+        <p>Copy the repo and create your Worker, D1 database and KV storage on your own Cloudflare account.</p>
+      </li>
+      <li class="hx-step">
+        <div class="hx-top"><b class="hx-num">2</b><span class="hx-ico"><svg class="icon"><use href="#i-database"/></svg></span></div>
+        <span class="s-lab">Set your passphrase</span>
+        <p>Choose one long random phrase; it unlocks first-run claim and encrypts your bank keys.</p>
+      </li>
+      <li class="hx-step">
+        <div class="hx-top"><b class="hx-num">3</b><span class="hx-ico"><svg class="icon"><use href="#i-key"/></svg></span></div>
+        <span class="s-lab">Create your passkey</span>
+        <p>Create it in your browser, and sign in with your device from then on.</p>
+      </li>
+      <li class="hx-step">
+        <div class="hx-top"><b class="hx-num">4</b><span class="hx-ico"><svg class="icon"><use href="#i-bank"/></svg></span></div>
+        <span class="s-lab">Connect a bank</span>
+        <p>Plaid, SimpleFIN, a CSV file, or the demo household.</p>
+      </li>
+      <li class="hx-step">
+        <div class="hx-top"><b class="hx-num">5</b><span class="hx-ico"><svg class="icon"><use href="#i-plug"/></svg></span></div>
+        <span class="s-lab">Connect your assistant</span>
+        <p>Paste one address into any MCP client and approve it.</p>
+      </li>
+    </ol>
+    <p class="hx-note">Start with demo data, or connect your bank when you are ready.</p>
+  </div>
+</div></div></section>
+
+<section><div class="s-wrap"><div class="lp-final">
+  <h2>Start with demo data. Connect your bank when you are ready.</h2>
+  <p>The guide walks through every screen, with a checkpoint after each step so you know it worked.</p>
+  <div class="lp-cta">
+    <a class="s-btn s-btn-primary" href="/guides/cloudflare">Deploy on Cloudflare</a>
+    <a class="s-btn s-btn-line" href="/guides">Choose your path</a>
+  </div>
+</div></div></section>

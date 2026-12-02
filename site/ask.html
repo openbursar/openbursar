@@ -1,0 +1,74 @@
+<section class="lp-sec st-ask" id="practice"><div class="s-wrap">
+  <div class="lp-in">
+    <div class="lp-kicker">In practice</div>
+    <div class="lp-body">
+      <h2>Ask a question. It reads your ledger, and only reads.</h2>
+      <p class="sub">Your assistant calls a read-only tool on your own site. The numbers come from your database, not from its memory.</p>
+    </div>
+  </div>
+
+  <div class="st-ask-scene">
+    <div class="st-ask-stick">
+      <div class="st-stage">
+        <div class="st-hl">
+          <div class="s-lab">Your AI assistant</div>
+          <div class="st-sublab s-lab">Any MCP client<span class="st-sep"> · </span><span class="st-names" aria-hidden="true"><i style="--i:0">Claude Duet</i><i style="--i:1">dots in ChatGPT</i><i style="--i:2">Muse</i><i style="--i:3">Claude</i><i style="--i:4">ChatGPT</i></span><span class="st-static">Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT and others</span></div>
+        </div>
+        <div class="st-hr">
+          <div class="s-lab">Your OpenBursar site</div>
+          <div class="st-sublab"><span class="st-addr"><svg class="icon"><use href="#i-lock"/></svg>bursar.example.com/api/mcp</span><span class="s-lab st-ro">read-only</span></div>
+        </div>
+
+        <div class="st-q" data-n="1">
+          <div class="st-bub"><span class="st-ql">What did I spend on dining in Q3</span>
+          <span class="st-ql">compared with Q2?</span></div>
+        </div>
+
+        <div class="st-tool"><div class="st-call st-fade" data-n="2"><span class="st-call-h">Used a tool</span><b>spending_summary</b> · category: Food &amp; drink · by month · Apr to Sep</div></div>
+        <div class="st-conn" aria-hidden="true"><span class="st-wire"></span><span class="st-mk"><i></i></span></div>
+        <div class="st-req st-fade" data-n="2">Consent on file · read-only tool · 6 rows returned</div>
+
+        <div class="st-ans">
+          <div class="st-who st-fade" data-n="4"><span class="st-av" aria-hidden="true"><i></i></span><span class="s-lab">Assistant</span></div>
+          <p class="st-atext st-fade" data-n="4">You spent $1,284.00 on dining in Q3, against $1,460.00 in Q2: $176.00 less, about 12% down. August was the lowest month.</p>
+          <div class="st-chart" data-n="4" role="img" aria-label="Dining by month. Q2 total $1,460.00: April $512.40, May $468.15, June $479.45. Q3 total $1,284.00: July $431.20, August $402.75, September $450.05.">
+            <div class="st-cg">
+              <div class="st-ct">$1,460.00</div>
+              <div class="st-cb"><i class="st-q2" style="--h:91.5%;--j:0"></i><i class="st-q2" style="--h:83.6%;--j:1"></i><i class="st-q2" style="--h:85.6%;--j:2"></i></div>
+              <div class="st-cm"><span>Apr</span><span>May</span><span>Jun</span></div>
+              <div class="st-cq s-lab">Q2</div>
+            </div>
+            <div class="st-cg">
+              <div class="st-ct">$1,284.00</div>
+              <div class="st-cb"><i class="st-q3" style="--h:77%;--j:3"></i><i class="st-q3" style="--h:71.9%;--j:4"></i><i class="st-q3" style="--h:80.4%;--j:5"></i></div>
+              <div class="st-cm"><span>Jul</span><span>Aug</span><span>Sep</span></div>
+              <div class="st-cq s-lab">Q3</div>
+            </div>
+          </div>
+          <div class="st-foot st-fade" data-n="4"><span class="demo-tag">Demo data</span><span class="st-fn">spending_summary · read-only</span></div>
+          <div class="st-compose" aria-hidden="true"><span>Ask about your money…</span><i class="st-send"><svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></svg></i></div>
+        </div>
+
+        <ol class="st-lg" data-n="3" aria-label="Rows returned by spending_summary">
+          <li style="--i:0"><span>Apr</span><b>$512.40</b></li>
+          <li style="--i:1"><span>May</span><b>$468.15</b></li>
+          <li style="--i:2"><span>Jun</span><b>$479.45</b></li>
+          <li class="st-tot" style="--i:3"><span>Q2 total</span><b>$1,460.00</b></li>
+          <li style="--i:4"><span>Jul</span><b>$431.20</b></li>
+          <li style="--i:5"><span>Aug</span><b>$402.75</b></li>
+          <li style="--i:6"><span>Sep</span><b>$450.05</b></li>
+          <li class="st-tot" style="--i:7"><span>Q3 total</span><b>$1,284.00</b></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="st-more">
+    <div class="s-lab">More to ask</div>
+    <ul>
+      <li>How has my net worth changed this year, and what drove it?</li>
+      <li>List my subscriptions and what they cost each month.</li>
+      <li>What is my allocation by asset type?</li>
+    </ul>
+  </div>
+</div></section>
