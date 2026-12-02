@@ -1,7 +1,7 @@
 import type { Child } from "hono/jsx";
 // Server-rendered UI primitives (ui-design §6).
 import { categoryColor, categoryLabel } from "@/lib/categories";
-import { moneyParts, type Tone } from "@/lib/format";
+import { money, moneyParts, moneyWhole, toneOf, type MoneyParts, type Tone } from "@/lib/format";
 import { IconBars, IconChevron, IconDown, IconGear, IconHome, IconList, IconMore, IconTrend, IconUp, IconWarn } from "./icons";
 
 type NavItem = { href: string; label: string; Icon?: (p: { size?: number; className?: string }) => Child };
@@ -122,6 +122,71 @@ export function Money({ value, currency, base, kind }: { value: number | null; c
       {sign}{whole}{cents ? <i className="ct">{cents}</i> : null}{code ? ` ${code}` : null}
     </span>
   );
+}
+
+/** Render any monetary amount with dimmed `.ct` cents via `moneyParts()`. */
+export function Amount({
+  value,
+  currency,
+  base,
+  sign = "auto",
+  className,
+}: {
+  value: number | null | undefined;
+  currency?: string | null;
+  base?: string;
+  sign?: "auto" | "always";
+  className?: string;
+}) {
+  const { sign: s, whole, cents, code } = moneyParts(value, { currency, base, sign });
+  return (
+    <span className={className ? `m num ${className}` : "m num"} title={value == null ? undefined : String(value)}>
+      {s}{whole}{cents ? <i className="ct">{cents}</i> : null}{code ? ` ${code}` : null}
+    </span>
+  );
+}
+
+/** Step down hero display size by integer digit count (spec §3 & D6). */
+export function heroSizeClass(formatted: string): "" | "is-7" | "is-8" {
+  const intPart = formatted.split(".")[0] ?? formatted;
+  const digits = (intPart.match(/\d/g) ?? []).length;
+  if (digits >= 8) return "is-8";
+  if (digits === 7) return "is-7";
+  return "";
+}
+
+/** Format a spending period delta; values rounding to zero at whole-dollar display yield "No change". */
+export function formatSpendingDelta(delta: number, currency = "USD"): { text: string; tone: Tone } {
+  if (Math.round(delta) === 0) return { text: "No change", tone: "neutral" };
+  return {
+    text: moneyWhole(delta, { currency, sign: "always" }),
+    tone: toneOf(delta, false),
+  };
+}
+
+/** Format an investment gain/loss; values rounding to zero at display precision are neutral with no sign. */
+export function formatGainLoss(
+  gain: number | null | undefined,
+  opts: { currency?: string | null; whole?: boolean } = {},
+): { text: string; tone: Tone; sign: "auto" | "always"; parts: MoneyParts } {
+  const currency = opts.currency ?? "USD";
+  if (gain == null || Number.isNaN(gain)) {
+    return { text: "—", tone: "neutral", sign: "auto", parts: { sign: "", whole: "—", cents: "", code: "" } };
+  }
+  const threshold = opts.whole ? 0.5 : 0.005;
+  if (Math.abs(gain) < threshold) {
+    const text = opts.whole ? moneyWhole(0, { currency, sign: "auto" }) : money(0, { currency, sign: "auto" });
+    const parts = opts.whole
+      ? { sign: "", whole: text, cents: "", code: "" }
+      : moneyParts(0, { currency, sign: "auto" });
+    return { text, tone: "neutral", sign: "auto", parts };
+  }
+  const tone: Tone = gain > 0 ? "positive" : "negative";
+  const text = opts.whole ? moneyWhole(gain, { currency, sign: "always" }) : money(gain, { currency, sign: "always" });
+  const parts = opts.whole
+    ? { sign: gain > 0 ? "+" : "−", whole: moneyWhole(Math.abs(gain), { currency, sign: "auto" }), cents: "", code: "" }
+    : moneyParts(gain, { currency, sign: "always" });
+  return { text, tone, sign: "always", parts };
 }
 
 export function CategoryChip({ category }: { category: string | null }) {

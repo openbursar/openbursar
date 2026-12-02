@@ -41,7 +41,12 @@ export function LineChart({ series, compare, label, height = 180, fromZero = fal
         {last ? (
           <>
             <span className="end-dot" style={{ left: `${x(series.length - 1)}%`, top: `${y(last.value)}%` }} />
-            <span className="direct" style={{ left: `${x(series.length - 1)}%`, top: `${y(last.value)}%` }}>{moneyWhole(last.value, { currency })}</span>
+            <span
+              className={`direct${x(series.length - 1) <= 20 ? " is-above" : ""}`}
+              style={{ left: `${x(series.length - 1)}%`, top: `${y(last.value)}%` }}
+            >
+              {moneyWhole(last.value, { currency })}
+            </span>
           </>
         ) : null}
         <span className="crosshair" hidden />

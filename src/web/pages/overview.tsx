@@ -4,18 +4,33 @@ import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { requestOrigin } from "@/lib/owner";
 import { anySyncing, refreshCooldownUntil } from "@/lib/sync";
-import { initials, longDate, mask, money, moneyWhole, percent, plainDate, toneOf } from "@/lib/format";
+import { longDate, mask, moneyWhole, percent, plainDate, toneOf } from "@/lib/format";
 import { SetupChecklist } from "../../ui/setup";
 import { DashboardQueries } from "../../ui/dashboard-queries";
+import { ColumnChart } from "../../ui/column-chart";
 import { LineChart } from "../../ui/line-chart";
 import { PlaidLinkButton, RefreshButton, SyncPoller } from "../../islands/client";
-import { Banner, Card, CardLink, CategoryChip, Delta, PageHead, StatTile } from "../../ui/ui";
-
+import { Amount, Banner, CardLink, CategoryChip, heroSizeClass, Money, PageHead } from "../../ui/ui";
 
 const daysInMonth = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate();
 
 const RANGES = [["1m", 30], ["3m", 91], ["6m", 182], ["1y", 365], ["all", 100000]] as const;
-const GROUPS: [string, string[]][] = [["Cash", ["depository"]], ["Credit cards", ["credit"]], ["Loans", ["loan"]], ["Investments", ["investment"]], ["Other", ["other"]]];
+const GROUPS: [string, string[]][] = [
+  ["Cash", ["depository"]],
+  ["Credit cards", ["credit"]],
+  ["Loans", ["loan"]],
+  ["Investments", ["investment"]],
+  ["Other", ["other"]],
+];
+
+function monthSlot(today: string, offsetMonths: number) {
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7)) - 1;
+  const d = new Date(Date.UTC(y, m + offsetMonths, 1));
+  const ym = d.toISOString().slice(0, 7);
+  const label = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(d);
+  return { ym, start: `${ym}-01`, label };
+}
 
 export async function OverviewPage(c: C) {
   const sp = c.req.query();
@@ -33,14 +48,21 @@ export async function OverviewPage(c: C) {
 
   const { baseCurrency: cur } = await prefs();
   const today = await q.localToday();
-  const [ov, { accounts, totals }, pace, series, income, recent, cooldown, syncing] = await Promise.all([
-    q.overview(), q.listAccounts(), q.spendingPace(), q.typeSeries(30), q.incomeThisMonth(),
+  const months6 = [-5, -4, -3, -2, -1, 0].map((o) => monthSlot(today, o));
+  const sixMonthsStart = months6[0].start;
+
+  const [ov, { accounts, totals }, pace, series, income, recent, monthlySummary, cooldown, syncing] = await Promise.all([
+    q.overview(),
+    q.listAccounts(),
+    q.spendingPace(),
+    q.typeSeries(30),
+    q.incomeThisMonth(),
     q.searchTransactions({ limit: 6 }),
+    q.spendingSummary({ start_date: sixMonthsStart, end_date: today, group_by: "month", limit: 6 }),
     refreshCooldownUntil(),
     anySyncing(),
   ]);
 
-  // Net-worth history with range presets (default 1Y, or All while there's under a year of history).
   const full = await q.netWorthSeries({ interval: "day" });
   const histDays = full.series.length;
   const range = RANGES.find(([k]) => k === sp.range)?.[0] ?? (histDays > 365 ? "1y" : "all");
@@ -49,135 +71,330 @@ export async function OverviewPage(c: C) {
   const pts = full.series.filter((p) => String(p.date) >= cut).map((p) => ({ date: String(p.date), value: Number(p.net_worth) }));
   const nw = ov.net_worth;
   const nwPct = nw.change_30d != null && nw.net_worth ? (nw.change_30d / (nw.net_worth - nw.change_30d)) * 100 : null;
+  const heroFormatted = moneyWhole(nw.net_worth, { currency: cur });
+  const heroCls = heroSizeClass(heroFormatted);
 
   const broken = active.filter((c) => c.status === "needs_reauth" || c.status === "error");
-  const sumType = (types: string[]) => accounts.filter((a) => !a.hidden && a.in_base_currency && types.includes(String(a.type)))
-    .reduce((t, a) => t + Number(a.net_worth_contribution), 0);
-  const tile = (label: string, type: string, sign = 1, upIsGood = true) => {
+  const sumType = (types: string[]) =>
+    accounts.filter((a) => !a.hidden && a.in_base_currency && types.includes(String(a.type)))
+      .reduce((t, a) => t + Number(a.net_worth_contribution), 0);
+
+  const summaryTiles: Child[] = [];
+  const pushTypeTile = (label: string, type: string, opts: { negate?: boolean; upIsGood?: boolean } = {}) => {
     const s = series[type] ?? [];
-    if (!s.length) return null;
-    const vals = s.map((p) => p.value * sign);
+    if (!s.length) return;
+    const rawVal = sumType([type]);
+    const displayVal = opts.negate ? Math.abs(rawVal) : rawVal;
+    const vals = s.map((p) => (opts.negate ? Math.abs(p.value) : p.value));
     const change = vals.length > 1 ? vals[vals.length - 1] - vals[0] : null;
-    return <StatTile key={label} label={label} value={moneyWhole(sumType([type]), { currency: cur })} series={vals}
-      delta={change != null ? { text: moneyWhole(change, { currency: cur, sign: "always" }), tone: toneOf(change, upIsGood), dir: change < 0 ? "down" : "up", period: "past 30 days" } : undefined} />;
+    const changeTone = change != null ? toneOf(change, opts.upIsGood ?? true) : "neutral";
+    summaryTiles.push(
+      <div key={label}>
+        <dt className="lab">{label}</dt>
+        <dd>{moneyWhole(displayVal, { currency: cur })}</dd>
+        {change != null && Math.round(change) !== 0 ? (
+          <dd className="sub">
+            <b className={changeTone === "positive" ? "pos" : changeTone === "negative" ? "neg" : undefined}>
+              {moneyWhole(change, { currency: cur, sign: "always" })}
+            </b>{" "}
+            past 30 days
+          </dd>
+        ) : null}
+      </div>,
+    );
   };
 
+  pushTypeTile("Cash", "depository", { upIsGood: true });
+  pushTypeTile("Investments", "investment", { upIsGood: true });
+  pushTypeTile("Credit cards owed", "credit", { negate: true, upIsGood: false });
+  summaryTiles.push(
+    <div key="Income this month">
+      <dt className="lab">Income this month</dt>
+      <dd>{moneyWhole(income, { currency: cur })}</dd>
+    </div>,
+  );
+  const figsColsClass = summaryTiles.length === 2 ? "figs n2" : summaryTiles.length === 4 ? "figs n4" : "figs";
+
+  const byMonth = new Map(monthlySummary.groups.map((g) => [String(g.key), { income: Number(g.received ?? 0), spending: Number(g.spent ?? 0) }]));
+  const monthlyGroups = months6.map((m) => {
+    const row = byMonth.get(m.ym);
+    return { label: m.label, income: row?.income ?? 0, spending: row?.spending ?? 0 };
+  });
+  const curMonthData = monthlyGroups[monthlyGroups.length - 1] ?? { income: 0, spending: 0 };
+  const cashFlowNet = curMonthData.income - curMonthData.spending;
+  const currentMonthName = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long" }).format(
+    new Date(`${today.slice(0, 10)}T00:00:00Z`),
+  );
+
   const paceDelta = pace.hasTypical && pace.current.length
-    ? pace.current[pace.current.length - 1].value - (pace.typical[pace.day - 1]?.value ?? 0) : null;
-  const cooldownUntil = cooldown;
+    ? pace.current[pace.current.length - 1].value - (pace.typical[pace.day - 1]?.value ?? 0)
+    : null;
+
+  const upcomingTotal = ov.upcoming_bills_14d.reduce((t, b) => t + Number(b.average_amount), 0);
 
   return (
     <>
-      <PageHead title="Overview" subtitle={longDate(today)} actions={<RefreshButton cooldownUntil={cooldownUntil} />} />
+      <PageHead title="Overview" subtitle={longDate(today)} actions={<RefreshButton cooldownUntil={cooldown} />} />
       <SyncPoller active={syncing} />
 
-      {broken.length === 1 ? (
-        <Banner title={`${broken[0].institution_name ?? "A connection"} needs attention.`}
-          detail={`Its data was last updated ${broken[0].last_synced_at ? plainDate(new Date(String(broken[0].last_synced_at)).toISOString()) : "a while ago"}. Everything else is current.`}
-          action={broken[0].provider === "plaid" ? <PlaidLinkButton connectionId={String(broken[0].id)} label="Reconnect" className="btn btn-secondary btn-sm" /> : <a className="btn btn-secondary btn-sm" href="/settings">Review</a>} />
-      ) : broken.length > 1 ? (
-        <Banner title={`${broken.length} connections need attention.`} detail="Their balances may be out of date." action={<a className="btn btn-secondary btn-sm" href="/settings">Review</a>} />
-      ) : null}
-
-      <div className="grid">
-        <Card label="Net worth" className="is-strong">
+      <section className="sec is-strong">
+        <div className="sec-m">
+          <h2 className="lab">Net worth</h2>
+          {nw.change_30d != null ? (
+            <p className="said">
+              {Math.round(nw.change_30d) === 0
+                ? "No change in the past 30 days."
+                : `${nw.change_30d > 0 ? "Up" : "Down"} ${moneyWhole(Math.abs(nw.change_30d), { currency: cur })}${nwPct != null ? ` (${percent(Math.abs(nwPct))})` : ""} in the past 30 days.`}
+            </p>
+          ) : null}
+        </div>
+        <div className="sec-b">
           <div className="hero-row">
-            <div>
-              <div className="hero" title={String(nw.net_worth)}>{moneyWhole(nw.net_worth, { currency: cur })}</div>
-              {nw.change_30d != null ? (
-                <Delta text={`${moneyWhole(nw.change_30d, { currency: cur, sign: "always" })} (${percent(nwPct, { sign: true })})`} tone={toneOf(nw.change_30d)} period="past 30 days" />
-              ) : null}
+            <div className={`figure hero-fig${heroCls ? ` ${heroCls}` : ""}`} title={String(nw.net_worth)}>
+              {heroFormatted}
             </div>
             {histDays >= 14 ? (
               <nav className="ranges" aria-label="Range">
-                {RANGES.map(([k]) => <a key={k} href={`/?range=${k}`} aria-current={k === range ? "true" : undefined}>{k.toUpperCase()}</a>)}
+                {RANGES.map(([k]) => (
+                  <a key={k} href={`/?range=${k}`} aria-current={k === range ? "true" : undefined}>
+                    {k.toUpperCase()}
+                  </a>
+                ))}
               </nav>
             ) : null}
           </div>
-          {pts.length >= 2 ? <LineChart series={pts} label="Net worth" currency={cur} xDays={days <= 31} />
-            : <div className="chart-empty">Net-worth history starts today. This chart fills in as daily snapshots are recorded.</div>}
-          <dl className="figs n2">
-            <div><dt className="lab">Assets</dt><dd className="num">{money(nw.assets, { currency: cur })}</dd></div>
-            <div><dt className="lab">Liabilities</dt><dd className="num">{money(-(nw.liabilities ?? 0), { currency: cur })}</dd></div>
+          {pts.length >= 2 ? (
+            <LineChart series={pts} label="Net worth" currency={cur} height={180} xDays={days <= 31} />
+          ) : (
+            <div className="chart-empty">Net-worth history starts today. This chart fills in as daily snapshots are recorded.</div>
+          )}
+          <dl className={`figs${nw.change_365d == null ? " n2" : ""}`}>
+            <div>
+              <dt className="lab">Assets</dt>
+              <dd>{moneyWhole(nw.assets, { currency: cur })}</dd>
+            </div>
+            <div>
+              <dt className="lab">Liabilities</dt>
+              <dd>{moneyWhole(Math.abs(nw.liabilities ?? 0), { currency: cur })}</dd>
+            </div>
+            {nw.change_365d != null ? (
+              <div>
+                <dt className="lab">Change this year</dt>
+                <dd className={Math.round(nw.change_365d) === 0 ? undefined : nw.change_365d > 0 ? "pos" : "neg"}>
+                  {Math.round(nw.change_365d) === 0
+                    ? moneyWhole(0, { currency: cur })
+                    : moneyWhole(nw.change_365d, { currency: cur, sign: "always" })}
+                </dd>
+              </div>
+            ) : null}
           </dl>
-          {totals.excluded_other_currency ? <p className="help mt-2">Excludes {totals.excluded_other_currency.join(", ")}.</p> : null}
-        </Card>
-
-        <Card label="Spending this month">
-          <div className="figure">{moneyWhole(ov.spending.month_to_date, { currency: cur })}</div>
-          {paceDelta != null ? (
-            <Delta text={Math.abs(paceDelta) < 1 ? "On pace" : `${moneyWhole(Math.abs(paceDelta), { currency: cur })} ${paceDelta < 0 ? "less" : "more"} than typical`}
-              tone={toneOf(paceDelta, false)} dir={paceDelta < 0 ? "down" : "up"} period={`by ${plainDate(today)}`} />
-          ) : <p className="help mt-1">Not enough history to compare yet.</p>}
-          <div className="legend mt-3"><span><i className="key key-1" />This month</span>{pace.hasTypical ? <span><i className="key key-muted" />Typical</span> : null}</div>
-          {pace.current.length >= 1 ? (
-            <LineChart height={168} fromZero currency={cur} label="This month" xDays xTicks={4}
-              series={pace.current.map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value }))}
-              compare={pace.hasTypical ? { name: "Typical", points: pace.typical.slice(0, daysInMonth(today)).map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value })) } : undefined} />
+          {totals.excluded_other_currency ? (
+            <p className="help mt-2">Excludes {totals.excluded_other_currency.join(", ")}.</p>
           ) : null}
-          <CardLink href="/spending">View spending</CardLink>
-        </Card>
-
-        <div className="tiles span-12">
-          {tile("Cash", "depository")}
-          {tile("Investments", "investment")}
-          {tile("Credit cards", "credit", -1, true)}
-          <StatTile label="Income this month" value={moneyWhole(income, { currency: cur })} />
         </div>
+      </section>
 
-        <Card label="Accounts" flush className="span-7" action={<CardLink href="/settings">Manage</CardLink>}>
+      {broken.length > 0 ? (
+        <section className="sec">
+          <div className="sec-m"><h2 className="lab">Notice</h2></div>
+          <div className="sec-b">
+            {broken.length === 1 ? (
+              <Banner
+                title={`${broken[0].institution_name ?? "A connection"} needs attention.`}
+                detail={`Its data was last updated ${broken[0].last_synced_at ? plainDate(new Date(String(broken[0].last_synced_at)).toISOString()) : "a while ago"}. Everything else is current.`}
+                action={
+                  broken[0].provider === "plaid" ? (
+                    <PlaidLinkButton connectionId={String(broken[0].id)} label="Reconnect" className="btn btn-secondary btn-sm" />
+                  ) : (
+                    <a className="btn btn-secondary btn-sm" href="/settings">Review</a>
+                  )
+                }
+              />
+            ) : (
+              <Banner
+                title={`${broken.length} connections need attention.`}
+                detail="Their balances may be out of date."
+                action={<a className="btn btn-secondary btn-sm" href="/settings">Review</a>}
+              />
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="sec">
+        <div className="sec-m"><h2 className="lab">Summary</h2></div>
+        <div className="sec-b">
+          <dl className={figsColsClass}>{summaryTiles}</dl>
+        </div>
+      </section>
+
+      <section className="sec">
+        <div className="sec-m"><h2 className="lab">Position</h2></div>
+        <div className="sec-b">
+          <div className="sec-h">
+            <h2>Accounts</h2>
+            <CardLink href="/settings">Manage</CardLink>
+          </div>
           {GROUPS.map(([label, types]) => {
             const list = accounts.filter((a) => types.includes(String(a.type)) && !a.hidden);
             if (!list.length) return null;
             return (
-              <div key={label} className="acct-group">
-                <div className="acct-head"><span>{label}</span><span className="num">{money(sumType(types), { currency: cur })}</span></div>
-                {list.map((a) => {
-                  const stale = a.connection_status === "needs_reauth" || a.connection_status === "error";
-                  return (
-                    <a key={String(a.account_id)} className="acct-row" href={`/transactions?account=${a.account_id}`}>
-                      <span className="mono-tile">{initials(String(a.institution))}</span>
-                      <span className="acct-main">
-                        <span className="acct-name">{String(a.name)}{stale ? <span className="badge badge-warn">Reconnect needed</span> : null}</span>
-                        <span className="acct-sub">{String(a.institution)} <span className="mask">{mask(a.mask as string)}</span></span>
-                      </span>
-                      <span className={`acct-bal num ${stale ? "is-stale" : ""}`}>{money(Number(a.net_worth_contribution), { currency: String(a.currency ?? cur), base: cur })}</span>
-                    </a>
-                  );
-                })}
+              <div key={label}>
+                <div className="gh">
+                  <span className="lab">{label}</span>
+                  <span className="tot"><Amount value={sumType(types)} currency={cur} /></span>
+                </div>
+                <ul className="led is-acct">
+                  {list.map((a) => {
+                    const stale = a.connection_status === "needs_reauth" || a.connection_status === "error";
+                    return (
+                      <li key={String(a.account_id)}>
+                        <a href={`/transactions?account=${a.account_id}`}>
+                          <div>
+                            <div className="t">
+                              <span>{String(a.name)}</span>
+                              {stale ? <span className="stale">Reconnect needed</span> : null}
+                            </div>
+                            <div className="s">
+                              {String(a.institution)} {mask(a.mask as string)}
+                            </div>
+                          </div>
+                          <span className={`amt${stale ? " is-stale" : ""}`}>
+                            <Amount value={Number(a.net_worth_contribution)} currency={String(a.currency ?? cur)} base={cur} />
+                          </span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             );
           })}
-        </Card>
-
-        <div className="stack span-5">
-          {ov.upcoming_bills_14d.length ? (
-            <Card label="Upcoming bills" flush action={<span className="muted num">{money(ov.upcoming_bills_14d.reduce((t, b) => t + Number(b.average_amount), 0), { currency: cur })} / 14 d</span>}>
-              {ov.upcoming_bills_14d.slice(0, 5).map((b) => (
-                <div key={`${b.merchant}-${b.predicted_next_date}`} className="list-row">
-                  <span className="list-date">{plainDate(String(b.predicted_next_date))}</span>
-                  <span className="list-main"><span>{String(b.merchant)}</span></span>
-                  <span className="num">{money(Number(b.average_amount), { currency: cur })} <span className="muted">est.</span></span>
-                </div>
-              ))}
-            </Card>
-          ) : null}
-          <Card label="Recent transactions" flush action={<CardLink href="/transactions">View all</CardLink>}>
-            {recent.transactions.map((t) => (
-              <div key={String(t.id)} className={`list-row tx ${t.pending ? "is-pending" : ""}`}>
-                <span className="list-date">{plainDate(String(t.date))}</span>
-                <span className="list-main">
-                  <span className="tx-merchant">{String(t.merchant)}{t.pending ? <span className="badge badge-outline">Pending</span> : null}</span>
-                  <CategoryChip category={t.category as string} />
-                </span>
-                <span className={`num ${t.is_transfer ? "tx-amt xfer" : Number(t.amount) > 0 ? "tx-amt in" : "tx-amt"}`}>
-                  {money(Number(t.amount), { currency: String(t.currency ?? cur), base: cur, sign: t.is_transfer ? "auto" : "always" })}
-                </span>
-              </div>
-            ))}
-          </Card>
+          <div className="grand">
+            <span className="lab">Net worth</span>
+            <span className="figure"><Amount value={nw.net_worth} currency={cur} /></span>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <section className="sec">
+        <div className="sec-m"><h2 className="lab">{currentMonthName}</h2></div>
+        <div className="sec-b">
+          <div className="duo">
+            <div>
+              <div className="sec-h" style={{ marginBottom: 0 }}><h2>Cash flow</h2></div>
+              <div className={`figure${Math.round(cashFlowNet) > 0 ? " pos" : ""}`}>
+                {Math.round(cashFlowNet) === 0
+                  ? moneyWhole(0, { currency: cur })
+                  : moneyWhole(cashFlowNet, { currency: cur, sign: "always" })}
+              </div>
+              <p className="said">
+                {Math.round(cashFlowNet) === 0
+                  ? `even in ${currentMonthName}`
+                  : cashFlowNet > 0
+                    ? curMonthData.income > 0
+                      ? `kept in ${currentMonthName} · ${Math.round((cashFlowNet / curMonthData.income) * 100)}% of income`
+                      : `kept in ${currentMonthName}`
+                    : `spent more than earned in ${currentMonthName}`}
+              </p>
+              <ColumnChart groups={monthlyGroups} currency={cur} label="Cash flow" height={130} />
+            </div>
+            <div>
+              <div className="sec-h" style={{ marginBottom: 0 }}>
+                <h2>Spending this month</h2>
+                <CardLink href="/spending">View spending</CardLink>
+              </div>
+              <div className="figure">{moneyWhole(ov.spending.month_to_date, { currency: cur })}</div>
+              <p className="said">
+                {paceDelta != null
+                  ? Math.abs(paceDelta) < 1
+                    ? `On pace by ${plainDate(today)}`
+                    : `${moneyWhole(Math.abs(paceDelta), { currency: cur })} ${paceDelta < 0 ? "less" : "more"} than typical by ${plainDate(today)}`
+                  : "Not enough history to compare yet."}
+              </p>
+              <div className="legend">
+                <span><i className="key key-1" />This month</span>
+                {pace.hasTypical ? <span><i className="key key-muted" />Typical</span> : null}
+              </div>
+              {pace.current.length >= 1 ? (
+                <LineChart
+                  height={130}
+                  fromZero
+                  currency={cur}
+                  label="This month"
+                  xDays
+                  xTicks={4}
+                  series={pace.current.map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value }))}
+                  compare={
+                    pace.hasTypical
+                      ? { name: "Typical", points: pace.typical.slice(0, daysInMonth(today)).map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value })) }
+                      : undefined
+                  }
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {ov.upcoming_bills_14d.length > 0 ? (
+        <section className="sec">
+          <div className="sec-m"><h2 className="lab">Ahead</h2></div>
+          <div className="sec-b">
+            <div className="sec-h">
+              <h2>Upcoming bills</h2>
+              <span className="meta"><Amount value={upcomingTotal} currency={cur} /> in the next 14 days</span>
+            </div>
+            <ul className="led">
+              {ov.upcoming_bills_14d.slice(0, 5).map((b) => (
+                <li key={`${b.merchant}-${b.predicted_next_date}`}>
+                  <div>
+                    <div className="t">{String(b.merchant)}</div>
+                    <div className="s">
+                      {plainDate(String(b.predicted_next_date))}
+                      {b.frequency ? ` · ${String(b.frequency).toLowerCase().replace("_", "-")}` : ""}
+                    </div>
+                  </div>
+                  <span className="amt">
+                    <Amount value={Number(b.average_amount)} currency={cur} />
+                    <small>est.</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      <section className="sec">
+        <div className="sec-m"><h2 className="lab">Recent</h2></div>
+        <div className="sec-b">
+          <div className="sec-h">
+            <h2>Recent transactions</h2>
+            <CardLink href="/transactions">View all</CardLink>
+          </div>
+          <ul className="led">
+            {recent.transactions.map((t) => (
+              <li key={String(t.id)} className={t.pending ? "tx is-pending" : undefined}>
+                <div>
+                  <div className="t">
+                    <span>{String(t.merchant)}</span>
+                    {t.pending ? <span className="badge badge-outline">Pending</span> : null}
+                  </div>
+                  <div className="s">
+                    <span>{plainDate(String(t.date))}</span>
+                    <CategoryChip category={t.category as string} />
+                  </div>
+                </div>
+                <span className="amt">
+                  <Money value={Number(t.amount)} currency={String(t.currency ?? cur)} base={cur} kind={t.is_transfer ? "transfer" : "auto"} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       <DashboardQueries currency={cur} />
     </>
   );
