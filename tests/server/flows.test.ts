@@ -307,7 +307,7 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.match(page.text, /Connect your AI/);
     assert.match(page.text, /Let the AI you already use read your finances\./);
     assert.ok(page.text.includes(`${origin}/api/mcp`) || page.text.includes(`http://127.0.0.1:${port}/api/mcp`), "renders site MCP URL");
-    assert.match(page.text, /Read-only: \d+ tools?, none can move money\./);
+    assert.match(page.text, /\d+ tools?\. None can edit your data or move money\./);
     assert.match(page.text, /Steps were last checked on 1 December 2026\./);
     assert.match(page.text, /Claude Code/);
 

@@ -4,32 +4,13 @@ import { ConnectWatcher } from "../../src/islands/connect-ai";
 import { formatSetupReminder, isCashPosition, SyncStatus } from "../../src/ui/ui";
 
 describe("formatSetupReminder", () => {
-  test("returns Setup 2 of 5 for signed-in + passkey with no source, connection, or MCP", () => {
-    assert.deepEqual(
-      formatSetupReminder({ hasConnection: false, hasPasskey: true, hasDataSource: false, hasMcp: false }),
-      { kind: "setup", text: "Setup 2 of 5" },
-    );
+  test("formats Setup <done> of <total> for the 7-step checklist", () => {
+    assert.deepEqual(formatSetupReminder(4, 7), { kind: "setup", text: "Setup 4 of 7" });
+    assert.deepEqual(formatSetupReminder(5, 7), { kind: "setup", text: "Setup 5 of 7" });
   });
 
-  test("returns Setup 3 of 5 when data source is configured", () => {
-    assert.deepEqual(
-      formatSetupReminder({ hasConnection: false, hasPasskey: true, hasDataSource: true, hasMcp: false }),
-      { kind: "setup", text: "Setup 3 of 5" },
-    );
-  });
-
-  test("returns Setup 3 of 5 when MCP is connected", () => {
-    assert.deepEqual(
-      formatSetupReminder({ hasConnection: false, hasPasskey: true, hasDataSource: false, hasMcp: true }),
-      { kind: "setup", text: "Setup 3 of 5" },
-    );
-  });
-
-  test("returns null once a connection exists", () => {
-    assert.equal(
-      formatSetupReminder({ hasConnection: true, hasPasskey: true, hasDataSource: true, hasMcp: true }),
-      null,
-    );
+  test("defaults total to 7 when omitted", () => {
+    assert.deepEqual(formatSetupReminder(2), { kind: "setup", text: "Setup 2 of 7" });
   });
 });
 
@@ -38,10 +19,10 @@ describe("SyncStatus", () => {
     const html = String(
       SyncStatus({
         conns: [],
-        line: { kind: "setup", text: "Setup 2 of 5" },
+        line: { kind: "setup", text: "Setup 4 of 7" },
       }),
     );
-    assert.ok(html.includes('<a href="/setup" class="ms ms-setup"><span>Setup 2 of 5</span></a>'), html);
+    assert.ok(html.includes('<a href="/setup" class="ms ms-setup"><span>Setup 4 of 7</span></a>'), html);
   });
 });
 

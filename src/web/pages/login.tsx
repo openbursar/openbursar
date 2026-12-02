@@ -15,7 +15,7 @@ export async function LoginPage(c: C) {
     const env = authEnv();
     claimed = !!(await ownerId(env.DB));
     if (!claimed && (env.OWNER_PASSPHRASE?.length ?? 0) < MIN_PASSPHRASE) {
-      problem = `OWNER_PASSPHRASE isn't set (or is shorter than ${MIN_PASSPHRASE} characters). Add it as a secret in Cloudflare (Worker → Settings → Variables and Secrets), then reload this page.`;
+      problem = `OWNER_PASSPHRASE isn't set (or is shorter than ${MIN_PASSPHRASE} characters). Set it as a secret or environment variable where OpenBursar is hosted, then reload this page.`;
     }
   } catch {
     problem = "The database isn't ready. Redeploy so the build applies the migrations, then reload this page.";
