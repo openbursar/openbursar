@@ -193,6 +193,17 @@ More to try:
 
 **What you should see now:** an answer built from your own accounts. Settings → AI access (MCP) shows when the app was last used.
 
+### How recurring charges work
+
+When you ask about subscriptions or bills (or view **Spending → Recurring** and **Overview → Upcoming bills**), OpenBursar's `find_recurring` tool cleans up raw bank recurring streams and adds usage-based vendors on top:
+
+- **Fixed subscriptions and usage-based vendors (`kind`, `charge_count`):** every stream carries `kind: "fixed"` (regular subscriptions, bills and income, with `charge_count: null`) or `kind: "usage"` (outflow vendors whose charges vary over time, such as AI or cloud APIs, detected from posted non-transfer charges over the last 90 days). Usage streams report `frequency: "USAGE_BASED"`, `predicted_next_date: null`, a monthly average across active 30-day windows, and `charge_count` for the number of usage charges in the latest active 30-day window. If a vendor has both a fixed plan and extra usage charges, OpenBursar returns both streams without double-counting the fixed charge in `monthly_outflow`.
+- **Cancelled subscriptions drop out automatically:** a fixed stream flips inactive once its predicted next date is more than **1 missed period or 30 days** past (whichever is longer — e.g. 31 days for monthly, 30 days for weekly or biweekly, 366 days for annual), or when its last charge is past one period plus that grace window. `find_recurring` returns active streams by default (`active_only: true`), and `monthly_outflow` / `monthly_inflow` always sum active streams only.
+- **No transfer noise or duplicate legs:** transfers between your own accounts, credit-card autopays, and checking-account duplicate legs of card-funded charges are excluded (unless a rule explicitly marks them as non-transfers). The same subscription split across two accounts is merged into one stream.
+- **Clean names, currency scope and category overrides:** blank or raw ACH bank descriptions are stripped of bank/ID noise, hidden accounts and other-currency accounts/transactions are left out, and your category overrides and rules apply to both `fixed` and `usage` streams.
+
+If an assistant queries `agent_recurring` directly through `query_sql`, it sees the raw synced stream rows before staleness checks, merging and usage detection; use `find_recurring` for the cleaned list and totals.
+
 ## Revoke access
 
 In OpenBursar, open **Settings → AI access (MCP)**. Under **Connected apps**, click **Revoke** next to the app and confirm. It loses access immediately, including any session it has open, and would have to ask you to approve it again.

@@ -50,7 +50,7 @@ Each sync (daily, when Plaid sends a webhook, when you press **Sync now**, or wh
 - `/transactions/sync` for new and changed transactions,
 - `/accounts/get` for balances,
 - `/investments/holdings/get` and `/investments/transactions/get` for brokerage accounts,
-- `/transactions/recurring/get` for recurring payments (skipped on a `refresh`).
+- `/transactions/recurring/get` for recurring payments (skipped on a `refresh`). OpenBursar filters out stale streams and transfers, merges split-account subscriptions, and adds usage-based recurring vendors on top; see [Connect your AI assistant](connect-your-assistant.md#how-recurring-charges-work).
 
 It never calls `/accounts/balance/get` or `/transactions/refresh`, which Plaid bills per call. An agent's `refresh` runs at most once every 5 minutes.
 
