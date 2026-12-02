@@ -134,7 +134,6 @@ export async function SpendingPage(c: C) {
               const v = Number(g.spent);
               const pv = prevBy.get(String(g.key));
               const delta = pv != null ? formatSpendingDelta(v - pv, cur) : null;
-              const isOver = pv != null && Math.round(v - pv) > 0;
               const color = categoryColor(String(g.key)) ?? "var(--chart-other)";
               return (
                 <a
@@ -146,7 +145,7 @@ export async function SpendingPage(c: C) {
                   <span className="sp-bar"><i style={{ width: `${(v / max) * 100}%`, background: color }} /></span>
                   <span className="sp-pct num">{percent((v / spent) * 100, { digits: 0 })}</span>
                   <span className="sp-amt"><Amount value={v} currency={cur} /></span>
-                  <span className={`sp-vs num${isOver ? " is-over" : ""}`}>{delta ? delta.text : "—"}</span>
+                  <span className="sp-vs num">{delta ? delta.text : "—"}</span>
                 </a>
               );
             })}
