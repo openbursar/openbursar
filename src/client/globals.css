@@ -850,7 +850,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
 /* ---------- Statement E: Transactions ledger ---------- */
 .tbl-l { margin:22px 0 2px; }
 .filt { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; padding:6px 0 14px; margin-bottom:0; }
-.filt .in { width:300px; flex:0 1 300px; max-width:300px; min-width:220px; height:40px; border:0; border-bottom:1px solid var(--border-strong); border-radius:0; background-color:transparent; font:400 15px/1.45 var(--font-sans); color:var(--text); outline:none; }
+.filt .in { width:auto; flex:1 1 160px; max-width:300px; min-width:120px; height:40px; border:0; border-bottom:1px solid var(--border-strong); border-radius:0; background-color:transparent; font:400 15px/1.45 var(--font-sans); color:var(--text); outline:none; }
 .filt .in::placeholder { color:var(--text-3); }
 .filt .in:hover { border-bottom-color:var(--text-2); }
 .filt .in:focus { border-bottom-color:var(--accent); box-shadow:0 1px 0 0 var(--accent); }
@@ -902,6 +902,10 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .totals-show .pager .btn-link:hover { text-decoration-color:var(--accent); }
 .totals > .totals-net { padding:0 0 0 28px; border-left:1px solid var(--hair-2); }
 .totals .figure { font-size:26px; margin-top:4px; font-variant-numeric:tabular-nums lining-nums; }
+
+@media (min-width:721px) and (max-width:1080px) {
+  .filt { gap:4px 10px; }
+}
 
 @media (max-width:720px) {
   .filt { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px 16px; align-items:center; }
