@@ -41,7 +41,7 @@ export function NavLinks({ variant, path, counts }: { variant: "row" | "tab"; pa
           const active = href === "/settings" ? path === href || path.startsWith(`${href}/`) : navActive(href, path);
           return (
             <a key={href} href={href} className={`tab${active ? " is-on" : ""}`} aria-current={active ? "page" : undefined}>
-              <Icon /><span>{label}</span><NavCount count={counts?.[href]} />
+              <span className="ti"><Icon /><NavCount count={counts?.[href]} /></span><span>{label}</span>
             </a>
           );
         })}

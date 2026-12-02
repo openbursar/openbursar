@@ -5,6 +5,7 @@ import { prefs, rememberOrigin } from "@/lib/settings";
 import { providerConfig } from "@/lib/providers";
 import { plaidProvider } from "@/lib/providers/plaid";
 import { requestOrigin } from "@/lib/owner";
+import { countUnreviewed } from "@/lib/transactions";
 import { setupChecklistProgress } from "../ui/setup";
 import { formatSetupReminder, formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
 import type { C } from "./ctx";
@@ -12,11 +13,13 @@ import type { C } from "./ctx";
 export async function AppShell({ c, wide = false, children }: { c: C; wide?: boolean; children?: Child }) {
   // Remember the public origin (webhook URLs, cron fan-out) for code that runs without a request.
   await rememberOrigin(requestOrigin(c.req.raw)).catch(() => undefined);
-  const [conns, plaid, p] = await Promise.all([
+  const [conns, plaid, p, unreviewed] = await Promise.all([
     all<{ status: string; last_synced_at: string | null; syncing: number }>(sql`select status, last_synced_at, coalesce(sync_lease_until > ${Date.now()}, 0) as syncing from fin_connections where status <> 'disconnected'`),
     providerConfig(plaidProvider),
     prefs(),
+    countUnreviewed(),
   ]);
+  const counts = conns.length > 0 && unreviewed > 0 ? { "/transactions": unreviewed } : undefined;
   const path = c.req.path;
   const syncConns = conns.map((c) => ({ status: String(c.status), last_synced_at: c.last_synced_at, syncing: !!c.syncing }));
   const sandbox = plaid.config?.env === "sandbox";
@@ -42,7 +45,7 @@ export async function AppShell({ c, wide = false, children }: { c: C; wide?: boo
             />
           </div>
           <div className="dbl" />
-          <nav className="nav" aria-label="Primary"><NavLinks variant="row" path={path} /></nav>
+          <nav className="nav" aria-label="Primary"><NavLinks variant="row" path={path} counts={counts} /></nav>
           {longSync ? (
             <div className="sync-row only-phone">
               <SyncStatus conns={syncConns} sandbox={sandbox} timezone={p.timezone} line={syncLine} />
@@ -51,7 +54,7 @@ export async function AppShell({ c, wide = false, children }: { c: C; wide?: boo
         </div>
       </header>
       <main className={wrapClass} id="main">{children}</main>
-      <nav className="tabs" aria-label="Primary (tabs)"><NavLinks variant="tab" path={path} /></nav>
+      <nav className="tabs" aria-label="Primary (tabs)"><NavLinks variant="tab" path={path} counts={counts} /></nav>
     </>
   );
 }

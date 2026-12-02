@@ -1,6 +1,8 @@
 import type { Child } from "hono/jsx";
 import type { C } from "../ctx";
 import * as q from "@/lib/queries";
+import { categoryLookup, listCategories } from "@/lib/categories";
+import { countUnreviewed } from "@/lib/transactions";
 import { prefs } from "@/lib/settings";
 import { requestOrigin } from "@/lib/owner";
 import { anySyncing, refreshCooldownUntil } from "@/lib/sync";
@@ -54,7 +56,7 @@ export async function OverviewPage(c: C) {
   const months6 = [-5, -4, -3, -2, -1, 0].map((o) => monthSlot(today, o));
   const sixMonthsStart = months6[0].start;
 
-  const [ov, { accounts, totals }, pace, series, income, recent, monthlySummary, cooldown, syncing] = await Promise.all([
+  const [ov, { accounts, totals }, pace, series, income, recent, monthlySummary, cooldown, syncing, unreviewedCount, unreviewedList, categories] = await Promise.all([
     q.overview(),
     q.listAccounts(),
     q.spendingPace(),
@@ -64,7 +66,11 @@ export async function OverviewPage(c: C) {
     q.spendingSummary({ start_date: sixMonthsStart, end_date: today, group_by: "month", limit: 6 }),
     refreshCooldownUntil(),
     anySyncing(),
+    countUnreviewed(),
+    q.searchTransactions({ reviewed: false, limit: 3 }),
+    listCategories(),
   ]);
+  const catLookup = categoryLookup(categories);
 
   const full = await q.netWorthSeries({ interval: "day" });
   const histDays = full.series.length;
@@ -221,6 +227,39 @@ export async function OverviewPage(c: C) {
                 action={<a className="btn btn-secondary btn-sm" href="/settings">Review</a>}
               />
             )}
+          </div>
+        </section>
+      ) : null}
+
+      {unreviewedCount > 0 ? (
+        <section className="sec" id="attention">
+          <div className="sec-m"><h2 className="lab">Attention</h2></div>
+          <div className="sec-b">
+            <div className="sec-h">
+              <h2>{unreviewedCount.toLocaleString("en-US")} to review</h2>
+              <CardLink href="/transactions?tab=review">Review all</CardLink>
+            </div>
+            <ul className="led is-un">
+              {unreviewedList.transactions.map((t) => {
+                const cat = t.category as string | null;
+                const needsCat = !cat || cat === "UNCATEGORIZED";
+                return (
+                  <li key={String(t.id)}>
+                    <div>
+                      <div className="t">{String(t.merchant)}</div>
+                      <div className="s">
+                        <span>{plainDate(String(t.date), { today })}</span>
+                        {" · "}
+                        {needsCat ? <span className="chip-uncat">Needs a category</span> : catLookup.label(cat)}
+                      </div>
+                    </div>
+                    <span className="amt">
+                      <Money value={Number(t.amount)} currency={String(t.currency ?? cur)} base={cur} kind={t.is_transfer ? "transfer" : "auto"} />
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </section>
       ) : null}

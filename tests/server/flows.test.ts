@@ -532,4 +532,68 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.doesNotMatch(res.stderr, /CIMD/);
     assert.doesNotMatch(res.stderr, /wrangler\.jsonc/);
   });
+
+  it("(12) /actions/transactions/{category,reviewed}: auth, validation, undo, review tab & Overview Attention", async () => {
+    // Unauthenticated & bad-origin rejected
+    assert.equal((await new Client().req("/actions/transactions/category", { json: { items: [{ id: "tx1", key: "FOOD_AND_DRINK" }] } })).status, 401);
+    assert.equal((await new Client().req("/actions/transactions/reviewed", { json: { ids: ["tx1"], reviewed: true } })).status, 401);
+    assert.equal((await state.owner!.req("/actions/transactions/category", { json: { items: [{ id: "tx1", key: "FOOD_AND_DRINK" }] }, origin: "https://evil.example" })).status, 403);
+    assert.equal((await state.owner!.req("/actions/transactions/reviewed", { json: { ids: ["tx1"], reviewed: true }, origin: "https://evil.example" })).status, 403);
+
+    // Invalid payloads return 400
+    assert.equal((await state.owner!.req("/actions/transactions/category", { json: { items: [] } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/category", { json: { items: Array.from({ length: 101 }, (_, i) => ({ id: `t${i}`, key: null })) } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/category", { json: { items: [{ id: 123, key: null }] } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/category", { json: { items: [{ id: "tx1", key: "NO_SUCH_CATEGORY" }] } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/reviewed", { json: { ids: [], reviewed: true } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/reviewed", { json: { ids: Array.from({ length: 101 }, (_, i) => `t${i}`), reviewed: true } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/reviewed", { json: { ids: ["tx1"], reviewed: "yes" } })).status, 400);
+    assert.equal((await state.owner!.req("/actions/transactions/reviewed", { json: { ids: [123], reviewed: true } })).status, 400);
+
+    // Connect demo data to get real transactions
+    const demoRes = await state.owner!.req("/actions/demo", { json: {} });
+    assert.equal(demoRes.status, 200, demoRes.text);
+
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    let tx: { id: string; merchant: string; category_user: string | null; reviewed_at: string | null } | undefined;
+    try {
+      tx = db.prepare("select id, merchant, category_user, reviewed_at from fin_transactions where pending = 0 and is_transfer = 0 limit 1").get() as typeof tx;
+    } finally { db.close(); }
+    assert.ok(tx, "expected at least one non-pending non-transfer demo transaction");
+
+    // Set category and undo using previous
+    const catSet = await state.owner!.req("/actions/transactions/category", { json: { items: [{ id: tx.id, key: "PERSONAL_CARE" }] } });
+    assert.equal(catSet.status, 200, catSet.text);
+    assert.equal(catSet.json.ok, true);
+    assert.equal(catSet.json.updated, 1);
+    assert.deepEqual(catSet.json.previous, [{ id: tx.id, key: tx.category_user }]);
+
+    const catUndo = await state.owner!.req("/actions/transactions/category", { json: { items: catSet.json.previous } });
+    assert.equal(catUndo.status, 200, catUndo.text);
+    assert.equal(catUndo.json.updated, 1);
+
+    // Mark unreviewed -> verify /transactions?tab=review, nav badge <sup>, and Overview Attention section
+    const markUn = await state.owner!.req("/actions/transactions/reviewed", { json: { ids: [tx.id], reviewed: false } });
+    assert.equal(markUn.status, 200, markUn.text);
+    assert.equal(markUn.json.ok, true);
+    assert.equal(markUn.json.updated, 1);
+    assert.equal(markUn.json.previous.length, 1);
+
+    const reviewPage = await state.owner!.req("/transactions?tab=review");
+    assert.equal(reviewPage.status, 200);
+    assert.ok(reviewPage.text.includes(tx.merchant), "review tab should list unreviewed transaction");
+    assert.match(reviewPage.text, /<sup>\d+<span class="sr-only"> to review<\/span><\/sup>/);
+
+    const overviewPage = await state.owner!.req("/");
+    assert.equal(overviewPage.status, 200);
+    assert.match(overviewPage.text, /id="attention"/);
+    assert.match(overviewPage.text, /\d+ to review/);
+
+    // Mark reviewed / restore previous
+    const restoreReviewed = markUn.json.previous[0].reviewed_at !== null;
+    const markRev = await state.owner!.req("/actions/transactions/reviewed", { json: { ids: [tx.id], reviewed: restoreReviewed } });
+    assert.equal(markRev.status, 200, markRev.text);
+    assert.equal(markRev.json.updated, 1);
+    assert.equal(markRev.json.previous[0].reviewed_at, null);
+  });
 });

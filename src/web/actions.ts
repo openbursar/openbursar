@@ -16,6 +16,7 @@ import { createSandboxItem, plaidProvider } from "@/lib/providers/plaid";
 import { demoProvider } from "@/lib/providers/demo";
 import { createCategory, deleteCategory, listCategories, reorderCategories, updateCategory, type CategoryKind } from "@/lib/categories";
 import { applyRulesToAll, deleteRuleRow, insertRule, parseRule, setMerchantCategory, setRuleEnabledRow } from "@/lib/rules";
+import { MAX_BATCH, setTransactionCategories, setTransactionsReviewed } from "@/lib/transactions";
 import { deleteSavedQuery, getSavedQuery, runSavedQuery, saveQuery as storeQuery, validateQueryInput } from "@/lib/saved-queries";
 import { UUID_RE } from "@/lib/http";
 import { background, body, type C, type WebEnv } from "./ctx";
@@ -298,6 +299,62 @@ actions.post("/merchant-category", async (c) => {
     const result = await setMerchantCategory(f.merchant, categoryKey);
     return c.json({ ok: true, ...result });
   } catch (e) {
+    return fail(c, (e as Error).message);
+  }
+});
+
+// ---- transaction review & categorization (K1) ----
+const isDbError = (e: unknown): boolean => {
+  const m = e instanceof Error ? e.message : String(e ?? "");
+  return /sqlite|d1[_:]|constraint|no such |syntax error|database/i.test(m);
+};
+
+actions.post("/transactions/category", async (c) => {
+  const f = await body<{ items?: unknown }>(c);
+  if (!Array.isArray(f.items) || f.items.length < 1 || f.items.length > MAX_BATCH) {
+    return fail(c, `Expected 1 to ${MAX_BATCH} transactions.`);
+  }
+  const items: { id: string; key: string | null }[] = [];
+  for (const rawItem of f.items) {
+    if (typeof rawItem !== "object" || rawItem === null || Array.isArray(rawItem)) {
+      return fail(c, "Each item must be an object with id and key.");
+    }
+    const item = rawItem as { id?: unknown; key?: unknown };
+    if (typeof item.id !== "string") return fail(c, "Invalid transaction id.");
+    const id = item.id.trim();
+    if (!id || id.length > 64) return fail(c, "Invalid transaction id.");
+    if (item.key !== null && (typeof item.key !== "string" || !item.key)) {
+      return fail(c, "Invalid category key.");
+    }
+    items.push({ id, key: item.key });
+  }
+  try {
+    const result = await setTransactionCategories(items);
+    return c.json({ ok: true, ...result });
+  } catch (e) {
+    if (isDbError(e)) return c.json({ error: "Could not update transaction category." }, 500);
+    return fail(c, (e as Error).message);
+  }
+});
+
+actions.post("/transactions/reviewed", async (c) => {
+  const f = await body<{ ids?: unknown; reviewed?: unknown }>(c);
+  if (!Array.isArray(f.ids) || f.ids.length < 1 || f.ids.length > MAX_BATCH) {
+    return fail(c, `Expected 1 to ${MAX_BATCH} transaction ids.`);
+  }
+  if (typeof f.reviewed !== "boolean") return fail(c, "Reviewed must be true or false.");
+  const ids: string[] = [];
+  for (const rawId of f.ids) {
+    if (typeof rawId !== "string") return fail(c, "Invalid transaction id.");
+    const id = rawId.trim();
+    if (!id || id.length > 64) return fail(c, "Invalid transaction id.");
+    ids.push(id);
+  }
+  try {
+    const result = await setTransactionsReviewed(ids, f.reviewed);
+    return c.json({ ok: true, ...result });
+  } catch (e) {
+    if (isDbError(e)) return c.json({ error: "Could not update review status." }, 500);
     return fail(c, (e as Error).message);
   }
 });
