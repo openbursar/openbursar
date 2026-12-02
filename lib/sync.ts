@@ -12,7 +12,8 @@ import { all, bindEnv, db, exec, first, inList, json, prepare, raw, sql, type En
 import { decrypt, deriveKey, encrypt } from "./crypto";
 import { baseUrl, DEFAULT_ORIGIN } from "./settings";
 import { applyRulesSql, compiledRules } from "./rules";
-import { detectTransferPairIds, looksLikeTransfer, type PairTx } from "./transfers";
+import { collectInvestmentInstitutions, detectTransferPairIds, looksLikeTransfer, shiftIsoDate, type PairTx } from "./transfers";
+import { reclassifyExistingTransfers } from "./transfer-backfill";
 import { getProvider, providerCtx, ProviderError, type Connected, type SyncBatch, type SyncReason } from "./providers";
 import { runInBackground } from "./background";
 import { refreshBenchmark } from "./benchmark";
@@ -43,7 +44,6 @@ const nonBlank = (s: string | null | undefined): string | null => {
   const t = s?.trim();
   return t ? t : null;
 };
-const shiftIsoDate = (d: string, days: number) => new Date(Date.parse(d + "T00:00:00Z") + days * 86400_000).toISOString().slice(0, 10);
 
 /** Dollars (provider float) to integer cents, rounding half away from zero and shaking off float noise (1.005 -> 101). */
 export function toCents(n: number | null | undefined): number | null {
@@ -351,13 +351,10 @@ async function prepareBatchTransfers(connId: string, b: SyncBatch): Promise<{ ba
     from fin_accounts a join fin_connections c on c.id = a.connection_id`);
 
   const connAccountIds = new Map<string, { id: string; type: string | null; currency: string | null }>();
-  const connHasNonInv = new Set<string>();
   for (const a of allAccts) {
-    if (a.type !== "investment") connHasNonInv.add(a.connection_id);
     if (a.connection_id === connId) connAccountIds.set(a.external_id, { id: a.id, type: a.type, currency: a.currency });
   }
   for (const a of b.accounts) {
-    if (a.type !== "investment") connHasNonInv.add(connId);
     const prev = connAccountIds.get(a.externalId);
     connAccountIds.set(a.externalId, {
       id: prev?.id ?? `__new__:${a.externalId}`,
@@ -366,14 +363,10 @@ async function prepareBatchTransfers(connId: string, b: SyncBatch): Promise<{ ba
     });
   }
 
-  const investmentInstitutions = [
-    ...new Set([
-      ...allAccts
-        .filter((a) => a.type === "investment" && a.status !== "disconnected")
-        .flatMap((a) => [a.name, connHasNonInv.has(a.connection_id) ? null : a.institution_name]),
-      ...b.accounts.filter((a) => a.type === "investment").map((a) => a.name),
-    ].filter((s): s is string => !!s?.trim())),
-  ];
+  const investmentInstitutions = collectInvestmentInstitutions([
+    ...allAccts,
+    ...b.accounts.map((a) => ({ connection_id: connId, name: a.name, type: a.type, institution_name: null, status: "ok" })),
+  ]);
 
   const enriched = upsert.map((t) => {
     if (t.isTransfer) return t;
@@ -484,6 +477,11 @@ export async function syncAll(reason: SyncReason, opts: { connectionId?: string 
   }
   const ok = results.every((r) => r.errors.length === 0);
   await exec(sql`update fin_sync_runs set finished_at = ${iso()}, ok = ${ok}, summary = ${json(results)} where id = ${run!.id}`);
+  try {
+    await reclassifyExistingTransfers();
+  } catch (e) {
+    console.error("[transfer-backfill] failed:", (e as Error).message);
+  }
   return results;
 }
 

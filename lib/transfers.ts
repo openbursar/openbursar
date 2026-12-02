@@ -180,11 +180,47 @@ export function looksLikeTransfer(input: TransferCheckInput): boolean {
   return false;
 }
 
+/** True if `d` is a valid calendar YYYY-MM-DD date string. */
+export function isValidIsoDate(d: unknown): d is string {
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const ms = Date.parse(d + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d;
+}
+
 /** Calendar day difference (b - a) in days for YYYY-MM-DD strings. */
 export function daysBetweenIso(a: string, b: string): number {
   const ta = Date.parse(a + "T00:00:00Z");
   const tb = Date.parse(b + "T00:00:00Z");
   return Math.round((tb - ta) / 86400_000);
+}
+
+/** Shift a YYYY-MM-DD date string by `days` calendar days in UTC. */
+export function shiftIsoDate(d: string, days: number): string {
+  return new Date(Date.parse(d + "T00:00:00Z") + days * 86400_000).toISOString().slice(0, 10);
+}
+
+export type AccountInstitutionInput = {
+  connection_id: string;
+  name: string | null;
+  type: string | null;
+  institution_name: string | null;
+  status: string;
+};
+
+/** Collect active investment account names and investment-only institution names for brokerage transfer matching. */
+export function collectInvestmentInstitutions(accounts: readonly AccountInstitutionInput[]): string[] {
+  const connHasNonInv = new Set<string>();
+  for (const a of accounts) {
+    if (a.type !== "investment") connHasNonInv.add(a.connection_id);
+  }
+  return [
+    ...new Set(
+      accounts
+        .filter((a) => a.type === "investment" && a.status !== "disconnected")
+        .flatMap((a) => [a.name, connHasNonInv.has(a.connection_id) ? null : a.institution_name])
+        .filter((s): s is string => !!s?.trim()),
+    ),
+  ];
 }
 
 /** Extract meaningful lowercase alphanumeric tokens (length >= 4, excluding generic financial stopwords). */
@@ -260,7 +296,7 @@ export function detectTransferPairIds(txs: readonly PairTx[]): Set<string> {
       if (currencyOf(dep) !== currencyOf(crd)) continue;
       if (Math.abs(dep.amount_cents) !== Math.abs(crd.amount_cents)) continue;
       const diff = Math.abs(daysBetweenIso(dep.date, crd.date));
-      if (diff > 3) continue;
+      if (!Number.isFinite(diff) || diff > 3) continue;
       if (isRetailRefund(crd, dep)) continue;
       shape1Candidates.push({ dep, crd, diff });
     }
@@ -284,7 +320,7 @@ export function detectTransferPairIds(txs: readonly PairTx[]): Set<string> {
       if (currencyOf(dep) !== currencyOf(crd)) continue;
       if (dep.amount_cents !== crd.amount_cents) continue;
       const diff = Math.abs(daysBetweenIso(dep.date, crd.date));
-      if (diff > 2) continue;
+      if (!Number.isFinite(diff) || diff > 2) continue;
       if (!looksLikeAchFundingLeg(dep, crd)) continue;
       shape2Candidates.push({ dep, crd, diff });
     }
