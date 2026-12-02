@@ -1,0 +1,41 @@
+name: Update OpenBursar
+
+on:
+  workflow_dispatch:
+  # Optional: uncomment to check for updates automatically every Monday at 10:00 UTC.
+  # schedule:
+  #   - cron: "0 10 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-openbursar
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Skip on upstream repository
+        if: github.repository == 'openbursar/openbursar'
+        run: |
+          echo "This workflow is for deployed copies of OpenBursar and does not run on the upstream repository itself." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout repository
+        if: github.repository != 'openbursar/openbursar'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.UPDATE_TOKEN || github.token }}
+          persist-credentials: true
+
+      - name: Merge upstream OpenBursar release
+        if: github.repository != 'openbursar/openbursar'
+        env:
+          UPSTREAM_URL: https://github.com/openbursar/openbursar.git
+          UPSTREAM_REF: release
+          TARGET_BRANCH: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: bash scripts/update-upstream.sh
