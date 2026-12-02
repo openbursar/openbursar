@@ -10,7 +10,7 @@ import {
   isReviewableUnreviewed,
 } from "../../src/islands/transaction-ledger";
 import { formatBadgeCount, NavLinks } from "../../src/ui/ui";
-import { buildFilterPills, txQueryHref } from "../../src/web/pages/transactions";
+import { buildFilterPills, transactionsEyebrow, txQueryHref } from "../../src/web/pages/transactions";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -166,5 +166,13 @@ describe("Statement F helpers", () => {
     assert.equal(canSaveSheet(undefined, true), false);
     assert.equal(canSaveSheet(null, true), true);
     assert.equal(canSaveSheet("INCOME", true), true);
+  });
+
+  test("transactionsEyebrow uses singular for 1 transaction and plural otherwise", () => {
+    assert.equal(transactionsEyebrow(0, 0), "0 transactions");
+    assert.equal(transactionsEyebrow(1, 0), "1 transaction");
+    assert.equal(transactionsEyebrow(1, 1), "1 transaction · 1 to review");
+    assert.equal(transactionsEyebrow(1, 684), "1 transaction · 684 to review");
+    assert.equal(transactionsEyebrow(738, 7), "738 transactions · 7 to review");
   });
 });

@@ -453,6 +453,8 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<div class="ways is-one">/);
       assert.doesNotMatch(indexHtml, /ways is-3/);
       assert.match(indexHtml, /Your own Cloudflare account, or your machine/);
+      assert.match(indexHtml, /It lives in your own Cloudflare account or on your machine\./);
+      assert.doesNotMatch(indexHtml, /\{\{compareDataLives\}\}/);
       assert.match(indexHtml, /<td class="n">\$0 to \$15<\/td>/);
       assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15<\/dd>/);
       assert.doesNotMatch(indexHtml, /\$0 to \$15 on Cloudflare or Docker/);
@@ -513,6 +515,7 @@ describe("buildSite end-to-end", () => {
 
       const indexHtml = readFileSync(path.join(outDirNoDisc, "index.html"), "utf8");
       assert.match(indexHtml, /You can also have a host run the Docker image for you, or keep everything on your own hardware\./);
+      assert.match(indexHtml, /It lives in your own Cloudflare account, with a host you choose, or on your machine\./);
       assert.match(indexHtml, /<div class="ways is-3">/);
       assert.doesNotMatch(indexHtml, /ways is-one/);
       assert.doesNotMatch(indexHtml, /\{\{/);
