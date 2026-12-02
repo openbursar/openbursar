@@ -34,6 +34,14 @@ const KNOWN_TRANSFER_DETAILED = new Set([
   "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
 ]);
 
+const NON_CARD_LOAN_DETAILED = new Set([
+  "LOAN_PAYMENTS_MORTGAGE_PAYMENT",
+  "LOAN_PAYMENTS_CAR_PAYMENT",
+  "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT",
+]);
+
+const NON_CARD_LOAN_RE = /\b(mortgage|auto\s*loan|student\s*loan|home\s*equity|personal\s*loan)\b/i;
+
 const P2P_MERCHANT_RE = /\b(venmo|zelle|cash\s*app|square\s*cash|paypal|apple\s*cash|google\s*pay|wise|remitly|western\s*union|moneygram)\b/i;
 const P2P_DESC_RE = /\b(venmo|zelle|cash\s*app|square\s*cash|apple\s*cash)\b|\bpaypal\s*(transfer|inst\s*xfer|withdrawal|deposit|p2p)\b/i;
 
@@ -51,7 +59,7 @@ const CARD_PAYMENT_RE = new RegExp(
   [
     /\bcredit\s*card\b.*\b(pay|pmt|autopay|payment)\b/.source,
     /\bcard\s*(auto\s*)?pay(ment)?\b/.source,
-    /\bautopay\b.*\b(card|visa|mastercard|amex|american\s*express|chase|citi|capital\s*one|discover|bilt|barclays|wells\s*fargo|bank\s*of\s*america|us\s*bank)\b/.source,
+    /\bautopay\b.*\b(card|visa|mastercard|amex|american\s*express|chase\s*card|citi\s*card|capital\s*one|discover|bilt|barclays|wells\s*fargo\s*card|bank\s*of\s*america\s*card|us\s*bank\s*card)\b/.source,
     /\b(visa|mastercard|amex|american\s*express|discover|chase\s*card|citi\s*card|capital\s*one|bilt)\b.*\b(pay|pmt|payment|autopay|e-?pay)\b/.source,
     /\bcrcardpmt\b/.source,
     /\bpayment\s+thank\s+you\b/.source,
@@ -74,6 +82,7 @@ const BROKERAGE_TRANSFER_RE = new RegExp(
 );
 
 const ACH_FUNDING_RE = /\b(ach|achdw|tran:|des:|indn:|web\s*id|ppd|ccd|autopay|payment|pmt|funding|pass-?through|bilt|housing|rent|mortgage)\b/i;
+export const EXPLICIT_PASSTHROUGH_RE = /\b(pass-?through|card\s*fund(ing|ed)?)\b/i;
 
 const TOKEN_STOPWORDS = new Set([
   "payment", "payments", "autopay", "debit", "credit", "online", "bank", "card", "tran", "achdw",
@@ -100,6 +109,8 @@ function matchesInvestmentInstitution(text: string, investmentInstitutions?: rea
 export function isCreditCardPaymentText(merchant?: string | null, description?: string | null): boolean {
   const m = (merchant ?? "").trim();
   const d = (description ?? "").trim();
+  const combined = `${m} ${d}`.trim();
+  if (!combined || NON_CARD_LOAN_RE.test(combined)) return false;
   return (m !== "" && CARD_PAYMENT_RE.test(m)) || (d !== "" && CARD_PAYMENT_RE.test(d));
 }
 
@@ -147,6 +158,7 @@ export function looksLikeTransfer(input: TransferCheckInput): boolean {
   const description = (input.description ?? "").trim();
 
   if (det && KNOWN_TRANSFER_DETAILED.has(det)) return true;
+  if (det && NON_CARD_LOAN_DETAILED.has(det)) return false;
   if (cat === "TRANSFER_IN" || det?.startsWith("TRANSFER_IN_")) return true;
 
   if (cat === "TRANSFER_OUT") {
@@ -210,8 +222,7 @@ function isRetailRefund(crd: PairTx, dep: PairTx): boolean {
   if (looksLikeTransferMerchantOrDesc(crd.merchant, crd.description) || looksLikeTransferMerchantOrDesc(dep.merchant, dep.description)) {
     return false;
   }
-  const depCh = (dep.payment_channel ?? "").toLowerCase();
-  return depCh === "in store";
+  return true;
 }
 
 function looksLikeAchFundingLeg(dep: PairTx, crd: PairTx): boolean {
@@ -220,7 +231,7 @@ function looksLikeAchFundingLeg(dep: PairTx, crd: PairTx): boolean {
   const crdText = `${crd.merchant ?? ""} ${crd.description ?? ""}`;
   const channelOrAch = ch === "" || ch === "other" || ACH_FUNDING_RE.test(depText);
   if (!channelOrAch) return false;
-  return ACH_FUNDING_RE.test(depText) || hasOverlappingToken(depText, crdText);
+  return EXPLICIT_PASSTHROUGH_RE.test(depText) || hasOverlappingToken(depText, crdText);
 }
 
 /**
@@ -268,7 +279,7 @@ export function detectTransferPairIds(txs: readonly PairTx[]): Set<string> {
   for (const crd of creditsOut) {
     if (effectiveTransfer(crd)) continue;
     for (const dep of depositoriesOut) {
-      if (dep.is_transfer_rule === 0 || dep.is_transfer_rule === false) continue;
+      if (effectiveTransfer(dep) || dep.is_transfer_rule === 0 || dep.is_transfer_rule === false || mark.has(dep.id)) continue;
       if (dep.account_id === crd.account_id) continue;
       if (currencyOf(dep) !== currencyOf(crd)) continue;
       if (dep.amount_cents !== crd.amount_cents) continue;

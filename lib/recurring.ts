@@ -1,5 +1,5 @@
 // Pure recurring-stream cleaning, staleness, transfer exclusion, pair dedupe, and cross-account merging (runtime-neutral).
-import { daysBetweenIso, hasOverlappingToken, looksLikeTransfer } from "./transfers";
+import { daysBetweenIso, EXPLICIT_PASSTHROUGH_RE, hasOverlappingToken, looksLikeTransfer } from "./transfers";
 
 export const PER_MONTH: Record<string, number> = {
   WEEKLY: 52 / 12,
@@ -24,15 +24,13 @@ const bool = (v: unknown) => v === 1 || v === true || v === "1";
 
 const ACH_TRAN_RE = /~\s*Tran:.*$|\bTran:\s*[A-Z0-9]+.*$/i;
 const ACH_FIELD_ID_RE = /\b(?:WEB|PPD|CCD|TEL|CTX|ACH)\s+ID:\s*\S+/gi;
-const ACH_META_TOKEN_RE = /\b(?:DES|INDN|CO\s+ID|TRACE|CONF|REF)\s*[:#]?\s*\S+/gi;
+const ACH_META_TOKEN_RE = /\b(?:(?:DES|INDN|TRACE|CONF|REF)\s*[:#]|CO\s+ID\s*[:#]?)\s*\S+/gi;
 const ACH_CODE_RE = /\bACH(?:DW|CR|DR|DEBIT|CREDIT)?\b/gi;
-const STAR_SUFFIX_RE = /\*[A-Za-z0-9]{3,}/g;
+const STAR_SUFFIX_RE = /\*(?=[A-Za-z0-9]{3,})[A-Za-z0-9]*\d[A-Za-z0-9]*/g;
 const TRAILING_HASH_ID_RE = /#\d{3,}\s*$/;
 const TRAILING_NUM_ID_RE = /\b\d{5,}\s*$/;
 const TRAILING_DATE_RE = /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s*$/;
 const DANGLING_SEP_RE = /^[\s\-~*/:]+|[\s\-~*/:]+$/g;
-
-const DEP_FUNDING_RE = /\b(ach|achdw|tran:|des:|indn:|web\s*id|ppd|ccd|housing|rent|mortgage|bilt|card\s*fund|pass-?through)\b/i;
 
 /**
  * Clean a stream or transaction merchant name.
@@ -120,6 +118,7 @@ export type StreamTx = {
   merchant: string | null;
   description: string | null;
   is_transfer: number | boolean;
+  is_transfer_rule?: number | boolean | null;
 };
 
 export type ProcessedRecurringStream = {
@@ -131,6 +130,7 @@ export type ProcessedRecurringStream = {
   frequency: string | null;
   average_amount: number | null;
   last_amount: number | null;
+  first_date: string | null;
   last_date: string | null;
   predicted_next_date: string | null;
   is_active: boolean;
@@ -168,21 +168,29 @@ function txMatchesStreamAmount(txAmt: number, streamAmt: number | null): boolean
   return Math.abs(a - b) <= Math.max(b * 0.1, 2);
 }
 
-function isExcludedByTransactions(
+function txEffectiveTransfer(t: StreamTx): boolean {
+  return t.is_transfer_rule != null ? bool(t.is_transfer_rule) : bool(t.is_transfer);
+}
+
+function txExplicitNotTransfer(t: StreamTx): boolean {
+  return t.is_transfer_rule === 0 || t.is_transfer_rule === false;
+}
+
+function classifyStreamTransferByTxs(
   stream: RawRecurringStream,
   cleanedMerchant: string,
   txsByAccount: Map<string, StreamTx[]>,
-): boolean {
-  if (!stream.account_id) return false;
+): "transfer" | "not_transfer" | "unknown" {
+  if (!stream.account_id) return "unknown";
   const acctTxs = txsByAccount.get(stream.account_id);
-  if (!acctTxs?.length) return false;
+  if (!acctTxs?.length) return "unknown";
 
   const streamAmt = stream.last_amount ?? stream.average_amount;
   const dirOk = (t: StreamTx) =>
     stream.direction === "outflow" ? t.amount < 0 : stream.direction === "inflow" ? t.amount > 0 : true;
 
   const candidates = acctTxs.filter((t) => dirOk(t) && txMatchesStreamAmount(t.amount, streamAmt));
-  if (!candidates.length) return false;
+  if (!candidates.length) return "unknown";
 
   const streamKey = normalizeMerchantKey(cleanedMerchant);
   const streamText = `${cleanedMerchant} ${stream.description ?? ""}`;
@@ -196,20 +204,21 @@ function isExcludedByTransactions(
     return hasOverlappingToken(streamText, `${txClean} ${t.description ?? ""}`);
   });
 
-  if (merchantMatched.length) {
-    merchantMatched.sort((a, b) => b.date.localeCompare(a.date));
-    const latestDate = merchantMatched[0].date;
-    if (merchantMatched.some((t) => t.date === latestDate && bool(t.is_transfer))) return true;
-    const xferCount = merchantMatched.filter((t) => bool(t.is_transfer)).length;
-    return xferCount * 2 >= merchantMatched.length;
-  }
+  if (!merchantMatched.length) return "unknown";
 
-  if (stream.last_date) {
-    const dateMatched = candidates.filter((t) => Math.abs(daysBetweenIso(t.date, stream.last_date!)) <= 3);
-    if (dateMatched.some((t) => bool(t.is_transfer))) return true;
-  }
+  merchantMatched.sort((a, b) => b.date.localeCompare(a.date));
+  const latestDate = merchantMatched[0].date;
+  const latestTxs = merchantMatched.filter((t) => t.date === latestDate);
+  if (latestTxs.some(txEffectiveTransfer)) return "transfer";
+  if (latestTxs.some(txExplicitNotTransfer)) return "not_transfer";
 
-  return false;
+  const xferCount = merchantMatched.filter(txEffectiveTransfer).length;
+  if (xferCount * 2 >= merchantMatched.length) return "transfer";
+
+  const ruleNotXferCount = merchantMatched.filter(txExplicitNotTransfer).length;
+  if (ruleNotXferCount * 2 >= merchantMatched.length) return "not_transfer";
+
+  return "unknown";
 }
 
 type EnrichedStream = RawRecurringStream & {
@@ -242,6 +251,7 @@ function dedupeCreditDepositoryPairs(streams: EnrichedStream[]): EnrichedStream[
     const crdText = `${crd.cleanedMerchant} ${crd.description ?? ""}`;
     for (const dep of depositories) {
       if (droppedIds.has(dep.id)) continue;
+      if (!crd.computedActive && dep.computedActive) continue;
       if (crd.account_id && dep.account_id && crd.account_id === dep.account_id) continue;
       if (!compatibleFrequency(crd.frequency, dep.frequency)) continue;
       const depAmt = dep.average_amount ?? dep.last_amount;
@@ -252,7 +262,7 @@ function dedupeCreditDepositoryPairs(streams: EnrichedStream[]): EnrichedStream[
       if (!sameCycle) continue;
 
       const depText = `${dep.cleanedMerchant} ${dep.description ?? ""}`;
-      if (hasOverlappingToken(crdText, depText) || DEP_FUNDING_RE.test(depText)) {
+      if (hasOverlappingToken(crdText, depText) || EXPLICIT_PASSTHROUGH_RE.test(depText)) {
         droppedIds.add(dep.id);
       }
     }
@@ -262,10 +272,10 @@ function dedupeCreditDepositoryPairs(streams: EnrichedStream[]): EnrichedStream[
 }
 
 function compareStreamWinner(a: EnrichedStream, b: EnrichedStream): number {
+  if (a.computedActive !== b.computedActive) return a.computedActive ? -1 : 1;
   const ldA = a.last_date ?? "";
   const ldB = b.last_date ?? "";
   if (ldA !== ldB) return ldB.localeCompare(ldA);
-  if (a.computedActive !== b.computedActive) return a.computedActive ? -1 : 1;
   const ndA = a.predicted_next_date ?? "";
   const ndB = b.predicted_next_date ?? "";
   if (ndA !== ndB) return ndB.localeCompare(ndA);
@@ -357,14 +367,17 @@ export function processRecurringStreams(
   const nonTransfer: EnrichedStream[] = [];
   for (const r of rawStreams) {
     const cleanedMerchant = cleanMerchantName(r.merchant, r.description);
+    const txDecision = classifyStreamTransferByTxs(r, cleanedMerchant, txsByAccount);
     const isXfer =
-      looksLikeTransfer({
-        category: r.category,
-        merchant: r.category === "TRANSFER_OUT" || r.category === "TRANSFER_IN" ? r.merchant : cleanedMerchant,
-        description: r.description,
-        accountType: r.account_type,
-        investmentInstitutions: opts.investmentInstitutions,
-      }) || isExcludedByTransactions(r, cleanedMerchant, txsByAccount);
+      txDecision === "transfer" ||
+      (txDecision !== "not_transfer" &&
+        looksLikeTransfer({
+          category: r.category,
+          merchant: r.category === "TRANSFER_OUT" || r.category === "TRANSFER_IN" ? r.merchant : cleanedMerchant,
+          description: r.description,
+          accountType: r.account_type,
+          investmentInstitutions: opts.investmentInstitutions,
+        }));
 
     if (isXfer) continue;
 
@@ -389,6 +402,7 @@ export function processRecurringStreams(
     frequency: s.frequency,
     average_amount: s.average_amount,
     last_amount: s.last_amount,
+    first_date: s.first_date ?? null,
     last_date: s.last_date,
     predicted_next_date: s.predicted_next_date,
     is_active: s.computedActive,
