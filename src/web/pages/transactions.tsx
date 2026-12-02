@@ -224,6 +224,8 @@ export async function TransactionsPage(c: C) {
           <option value="out" selected={sp.dir === "out"}>Money out</option>
           <option value="in" selected={sp.dir === "in"}>Money in</option>
         </select>
+        {range === "custom" && sp.from ? <input type="hidden" name="from" value={sp.from} /> : null}
+        {range === "custom" && sp.to ? <input type="hidden" name="to" value={sp.to} /> : null}
         {sort !== "date_desc" ? <input type="hidden" name="sort" value={sort} /> : null}
         <noscript><button className="btn btn-secondary">Apply</button></noscript>
         {pills.length ? (
