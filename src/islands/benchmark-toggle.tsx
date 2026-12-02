@@ -56,7 +56,7 @@ export const PortfolioCompareToggle = island("PortfolioCompareToggle", function 
         type="button"
         className="switch"
         role="switch"
-        aria-checked={on}
+        aria-checked={on ? "true" : "false"}
         aria-label="Compare with S&P 500"
         onClick={toggle}
       />

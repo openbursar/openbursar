@@ -821,7 +821,8 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .iv-al th:nth-child(3), .iv-al td:nth-child(3) { width:112px; }
   .iv-al .iv-tot td.am { font-size:18px; }
   .iv-legend { flex-direction:column; align-items:flex-start; gap:10px; }
-  .iv-leg > span + span::before { margin:0 8px; }
+  .iv-leg { flex-direction:column; align-items:flex-start; gap:4px; }
+  .iv-leg > span + span::before { content:none; }
   .iv-toggle { margin-left:0; min-height:44px; }
   .iv-toggle .switch::before { content:""; position:absolute; inset:-12px -3px; }
 }
