@@ -6,7 +6,7 @@ import { FeedbackSection } from "../../src/web/pages/settings";
 describe("shared feedback links", () => {
   it("exports exact GitHub and guide URLs with no extra query parameters", () => {
     assert.equal(REPO_URL, "https://github.com/openbursar/openbursar");
-    assert.equal(SITE_GUIDES_URL, "https://openbursar.app/guides");
+    assert.equal(SITE_GUIDES_URL, "https://openbursar.app/guides/");
     assert.equal(DISCUSSIONS_URL, "https://github.com/openbursar/openbursar/discussions");
     assert.deepEqual(FEEDBACK_URLS, {
       qa: "https://github.com/openbursar/openbursar/discussions/new?category=q-a",

@@ -253,7 +253,7 @@ describe("buildSite end-to-end", () => {
       assert.ok(footerNavMatch, "expected footer nav");
       assert.match(
         footerNavMatch[1],
-        /<a href="\/guides">Guides<\/a>\s*<a href="\/guides\/security">Security model<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar\/discussions" target="_blank" rel="noopener noreferrer">Feedback<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar" target="_blank" rel="noopener noreferrer">GitHub<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar\/blob\/main\/LICENSE" target="_blank" rel="noopener noreferrer">MIT license<\/a>/
+        /<a href="\/guides\/">Guides<\/a>\s*<a href="\/guides\/security\/">Security model<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar\/discussions" target="_blank" rel="noopener noreferrer">Feedback<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar" target="_blank" rel="noopener noreferrer">GitHub<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar\/blob\/main\/LICENSE" target="_blank" rel="noopener noreferrer">MIT license<\/a>/
       );
 
       // Landing closing line
