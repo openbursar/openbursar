@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/openbursar/openbursar/discussions/new?category=q-a
+    about: Setup, connecting a bank, connecting your assistant. Answered in Discussions.
+  - name: Suggest an idea
+    url: https://github.com/openbursar/openbursar/discussions/new?category=ideas
+    about: Talk an idea through before it becomes an issue.
+  - name: Report a security problem
+    url: https://github.com/openbursar/openbursar/security/advisories/new
+    about: Private. Do not open a public issue for a vulnerability.

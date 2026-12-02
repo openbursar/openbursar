@@ -1,0 +1,98 @@
+name: Report a bug
+description: Report something that isn't working in OpenBursar
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Issues are public: leave out balances, account numbers, transactions, tokens and your site's address. For a vulnerability, stop here and use the [private report form](https://github.com/openbursar/openbursar/security/advisories/new).
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Describe what went wrong. Include any error message with personal details and tokens removed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can someone reproduce this with demo or synthetic data?
+    validations:
+      required: false
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - The app
+        - Setup
+        - Bank or brokerage sync
+        - AI assistant connection
+        - A guide or the docs
+        - The website
+    validations:
+      required: true
+
+  - type: dropdown
+    id: host
+    attributes:
+      label: How you run it
+      options:
+        - Cloudflare
+        - Docker on my machine
+        - Docker on a public server
+    validations:
+      required: false
+
+  - type: dropdown
+    id: ai_client
+    attributes:
+      label: AI assistant (if relevant)
+      options:
+        - Claude Duet
+        - dots in ChatGPT
+        - Muse
+        - Claude
+        - ChatGPT
+        - Claude Code
+        - Gemini CLI
+        - Other MCP client
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From Settings → Help & feedback (or your release tag or commit hash), if you have it.
+      placeholder: v0.1.0 / abc1234
+    validations:
+      required: false
+
+  - type: input
+    id: browser_device
+    attributes:
+      label: Browser and device
+      placeholder: e.g. Safari on iOS 18, Chrome on macOS
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Before you submit
+      description: Also remove real transactions, session cookies, OAuth tokens, `OWNER_PASSPHRASE`, `MCP_TOKEN`, `RESET_OWNER`, `TUNNEL_TOKEN`, and Plaid, SimpleFIN, SnapTrade or plugin keys and URLs.
+      options:
+        - label: I have removed account numbers, balances, tokens and my site's address.
+          required: true

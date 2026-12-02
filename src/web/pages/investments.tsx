@@ -3,7 +3,7 @@ import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
 import { LineChart } from "../../ui/line-chart";
-import { Amount, EmptyState, formatGainLoss, heroSizeClass, PageHead, summarizePortfolioTotals } from "../../ui/ui";
+import { Amount, EmptyState, formatGainLoss, heroSizeClass, isCashPosition, PageHead, summarizePortfolioTotals } from "../../ui/ui";
 
 const SLOT: Record<string, number> = { equity: 1, etf: 2, "mutual fund": 3, "fixed income": 4, cash: 5, cryptocurrency: 6 };
 const CLASS: Record<string, string> = {
@@ -214,6 +214,7 @@ export async function InvestmentsPage(_c: C) {
                       </tr>
                       {grp.rows.map((r, i) => {
                         const gain = r.unrealized_gain == null ? null : Number(r.unrealized_gain);
+                        const cash = isCashPosition(r);
                         return (
                           <tr key={`${grp.id}-${i}`}>
                             <td>
@@ -221,7 +222,7 @@ export async function InvestmentsPage(_c: C) {
                               <span className="iv-nm">{String(r.security ?? "")}</span>
                             </td>
                             <td className="r am">
-                              {r.quantity != null ? Number(r.quantity).toLocaleString("en-US", { maximumFractionDigits: 4 }) : "—"}
+                              {!cash && r.quantity != null ? Number(r.quantity).toLocaleString("en-US", { maximumFractionDigits: 4 }) : "—"}
                             </td>
                             <td className="r am">
                               {r.price != null ? <Amount value={Number(r.price)} currency={cur} /> : "—"}
@@ -257,7 +258,8 @@ export async function InvestmentsPage(_c: C) {
                 <ul className="iv-hl">
                   {grp.rows.map((r, i) => {
                     const gain = r.unrealized_gain == null ? null : Number(r.unrealized_gain);
-                    const qty = r.quantity != null ? Number(r.quantity).toLocaleString("en-US", { maximumFractionDigits: 4 }) : null;
+                    const cash = isCashPosition(r);
+                    const qty = !cash && r.quantity != null ? Number(r.quantity).toLocaleString("en-US", { maximumFractionDigits: 4 }) : null;
                     return (
                       <li key={`${grp.id}-p-${i}`}>
                         <span className="iv-a">

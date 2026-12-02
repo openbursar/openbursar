@@ -307,7 +307,7 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.match(page.text, /Connect your AI/);
     assert.match(page.text, /Let the AI you already use read your finances\./);
     assert.ok(page.text.includes(`${origin}/api/mcp`) || page.text.includes(`http://127.0.0.1:${port}/api/mcp`), "renders site MCP URL");
-    assert.match(page.text, /Read-only: \d+ tools?, none can move money\./);
+    assert.match(page.text, /\d+ tools?\. None can edit your data or move money\./);
     assert.match(page.text, /Steps were last checked on 1 December 2026\./);
     assert.match(page.text, /Claude Code/);
 
@@ -352,5 +352,184 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.notEqual(hdrs.status, 200);
     assert.ok(hdrs.status === 404 || hdrs.status === 302, `expected 404 or 302 for /_headers, got ${hdrs.status}`);
     assert.doesNotMatch(hdrs.text, /Cache-Control:/);
+  });
+
+  it("(9) Settings -> Categories: CRUD, reorder, auth, CSRF, and built-in protection", async () => {
+    // Unauthenticated POST -> 401 and cross-origin POST -> 403 on all category endpoints
+    const authChecks: Array<[string, unknown]> = [
+      ["/actions/categories", { label: "Coffee", kind: "spend", slot: 2 }],
+      ["/actions/categories/reorder", { keys: ["FOOD_AND_DRINK"] }],
+      ["/actions/categories/FOOD_AND_DRINK/update", { label: "Food" }],
+      ["/actions/categories/FOOD_AND_DRINK/delete", {}],
+    ];
+    for (const [path, payload] of authChecks) {
+      const unauth = await new Client().req(path, { json: payload });
+      assert.equal(unauth.status, 401, `expected 401 for unauth ${path}`);
+
+      const badOrigin = await state.owner!.req(path, {
+        json: payload,
+        origin: "https://evil.example",
+      });
+      assert.equal(badOrigin.status, 403, `expected 403 for bad origin ${path}`);
+    }
+
+    // Invalid slot types must be rejected with 400
+    for (const badSlot of [[], true]) {
+      const res = await state.owner!.req("/actions/categories", {
+        json: { label: "Coffee", kind: "spend", slot: badSlot },
+      });
+      assert.equal(res.status, 400, `expected 400 for slot=${JSON.stringify(badSlot)}`);
+    }
+
+    // Invalid :key and non-string reassignTo must be rejected with 400
+    const badKeyUpdate = await state.owner!.req("/actions/categories/bad-key/update", {
+      json: { label: "Bad" },
+    });
+    assert.equal(badKeyUpdate.status, 400);
+
+    const badKeyDelete = await state.owner!.req("/actions/categories/bad-key/delete", {
+      json: {},
+    });
+    assert.equal(badKeyDelete.status, 400);
+
+    const badReassign = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/delete", {
+      json: { reassignTo: 123 },
+    });
+    assert.equal(badReassign.status, 400);
+
+    // Create custom spend category
+    const created = await state.owner!.req("/actions/categories", {
+      json: { label: "Coffee shops", kind: "spend", slot: 2 },
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.json?.ok, true);
+    assert.equal(created.json?.category?.key, "COFFEE_SHOPS");
+    assert.equal(created.json?.category?.label, "Coffee shops");
+    assert.equal(created.json?.category?.kind, "spend");
+    assert.equal(created.json?.category?.slot, 2);
+    assert.equal(created.json?.category?.builtin, false);
+    const spendKeys = (created.json?.categories as Array<{ key: string; kind: string }>)
+      .filter((c) => c.kind === "spend")
+      .map((c) => c.key);
+    assert.equal(spendKeys[spendKeys.length - 1], "UNCATEGORIZED");
+    assert.equal(spendKeys[spendKeys.length - 2], "COFFEE_SHOPS");
+
+    // Visible on GET /settings in both Categories and Rules select
+    const s1 = await state.owner!.req("/settings");
+    assert.equal(s1.status, 200);
+    assert.match(s1.text, /Coffee shops/);
+    assert.match(s1.text, /value="COFFEE_SHOPS"/);
+
+    // Update custom category
+    const updated = await state.owner!.req("/actions/categories/COFFEE_SHOPS/update", {
+      json: { label: "Specialty coffee", kind: "spend", slot: 5 },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.json?.ok, true);
+    assert.equal(updated.json?.category?.label, "Specialty coffee");
+    assert.equal(updated.json?.category?.slot, 5);
+
+    // Reorder within spend: move COFFEE_SHOPS up one slot
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    let rows: { key: string; kind: string }[];
+    try {
+      rows = db.prepare("select key, kind from fin_categories order by position, key").all() as { key: string; kind: string }[];
+    } finally { db.close(); }
+    const keys = rows.map((r) => r.key);
+    const idx = keys.indexOf("COFFEE_SHOPS");
+    assert.ok(idx > 0);
+    const reorderedKeys = [...keys];
+    [reorderedKeys[idx - 1], reorderedKeys[idx]] = [reorderedKeys[idx], reorderedKeys[idx - 1]];
+    const reorder = await state.owner!.req("/actions/categories/reorder", { json: { keys: reorderedKeys } });
+    assert.equal(reorder.status, 200);
+    assert.deepEqual(reorder.json, { ok: true });
+
+    // Cross-kind reorder -> 400
+    const spendIdx = rows.findIndex((r) => r.kind === "spend");
+    const nonSpendIdx = rows.findIndex((r) => r.kind !== "spend");
+    assert.ok(spendIdx >= 0 && nonSpendIdx >= 0);
+    const crossKindKeys = [...keys];
+    [crossKindKeys[spendIdx], crossKindKeys[nonSpendIdx]] = [crossKindKeys[nonSpendIdx], crossKindKeys[spendIdx]];
+    const crossKindReorder = await state.owner!.req("/actions/categories/reorder", { json: { keys: crossKindKeys } });
+    assert.equal(crossKindReorder.status, 400);
+
+    // Built-in category cannot be updated or deleted -> 400 { error }
+    const updBuiltin = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/update", {
+      json: { label: "Food" },
+    });
+    assert.equal(updBuiltin.status, 400);
+    assert.ok(typeof updBuiltin.json?.error === "string" && updBuiltin.json.error.length > 0);
+
+    const delBuiltin = await state.owner!.req("/actions/categories/FOOD_AND_DRINK/delete", { json: {} });
+    assert.equal(delBuiltin.status, 400);
+    assert.ok(typeof delBuiltin.json?.error === "string" && delBuiltin.json.error.length > 0);
+
+    // Delete custom category with valid reassignTo target -> 200 { ok: true } and removed from GET /settings
+    const deleted = await state.owner!.req("/actions/categories/COFFEE_SHOPS/delete", {
+      json: { reassignTo: "FOOD_AND_DRINK" },
+    });
+    assert.equal(deleted.status, 200);
+    assert.equal(deleted.json?.ok, true);
+
+    const s2 = await state.owner!.req("/settings");
+    assert.equal(s2.status, 200);
+    assert.doesNotMatch(s2.text, /Specialty coffee/);
+    assert.doesNotMatch(s2.text, /COFFEE_SHOPS/);
+  });
+
+  it("(10) baseline security headers across routes, redirects, API, static assets, and /authorize CSP", async () => {
+    const assertBaselineHeaders = (r: Res, expectedCsp = "frame-ancestors 'none'") => {
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+      assert.equal(r.headers.get("x-frame-options"), "DENY");
+      assert.equal(r.headers.get("content-security-policy"), expectedCsp);
+    };
+
+    const health = await new Client().req("/healthz");
+    assert.equal(health.status, 200);
+    assertBaselineHeaders(health);
+
+    const login = await new Client().req("/login?next=%2F");
+    assert.equal(login.status, 200);
+    assertBaselineHeaders(login);
+
+    const anonRoot = await new Client().req("/");
+    assert.equal(anonRoot.status, 302);
+    assertBaselineHeaders(anonRoot);
+
+    const authRoot = await state.owner!.req("/");
+    assert.equal(authRoot.status, 200);
+    assertBaselineHeaders(authRoot);
+
+    const notFound = await state.owner!.req("/no-such-page-xyz");
+    assert.equal(notFound.status, 404);
+    assertBaselineHeaders(notFound);
+
+    const mcpUnauth = await rpc(undefined, "tools/list");
+    assert.equal(mcpUnauth.status, 401);
+    assertBaselineHeaders(mcpUnauth);
+
+    const asset = await new Client().req("/assets/app.js");
+    assert.equal(asset.status, 200);
+    assertBaselineHeaders(asset);
+
+    // /authorize error/expired page sets a stricter CSP that must be preserved untouched
+    const authErr = await state.owner!.req("/authorize", { form: { handle: "expired-handle", decision: "allow" } });
+    assert.equal(authErr.status, 400);
+    assertBaselineHeaders(authErr, "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+  });
+
+  it("(11) Node server startup and backup command emit no CIMD / wrangler.jsonc warning", () => {
+    assert.doesNotMatch(log, /CIMD/);
+    assert.doesNotMatch(log, /wrangler\.jsonc/);
+    const backupDest = path.join(dir, "backup-check.db");
+    const res = spawnSync(process.execPath, [path.join(root, "dist/server.mjs"), "backup", backupDest], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, OWNER_PASSPHRASE: PASSPHRASE, BASE_URL: origin, OB_DB_PATH: dbFile },
+    });
+    assert.equal(res.status, 0, res.stderr + res.stdout);
+    assert.doesNotMatch(res.stderr, /CIMD/);
+    assert.doesNotMatch(res.stderr, /wrangler\.jsonc/);
   });
 });

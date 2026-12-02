@@ -38,8 +38,9 @@ You need Docker with Compose (Docker Desktop, or Docker Engine on Linux).
 
 > **No ready-made image yet.** The image this guide pulls, `ghcr.io/openbursar/openbursar:release`, has not been
 > published for the current version. Until it is, build it yourself: clone the repository
-> (`git clone https://github.com/openbursar/openbursar && cd openbursar`), skip the `curl` line below, and start with
-> `docker compose up -d --build`. The rest of this guide is the same.
+> (`git clone https://github.com/openbursar/openbursar && chmod 700 openbursar && cd openbursar`), skip the `mkdir`
+> and `curl` lines below, create `passphrase.txt` with the `openssl` and `chmod` commands, and start with
+> `docker compose up -d --build` instead of `docker compose up -d`. The rest of this guide is the same.
 
 ```sh
 mkdir openbursar && chmod 700 openbursar && cd openbursar   # only you can open this folder

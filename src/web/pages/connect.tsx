@@ -63,7 +63,6 @@ export async function ConnectAiPage(c: C) {
       <section className="sec im-sec">
         <div className="sec-m im-m"><span className="im-n">3</span><span className="lab">Allow it, then ask</span></div>
         <div className="sec-b">
-          <div className="sec-h"><h2>This page updates when an assistant connects.</h2></div>
           <ConnectWatcher initialGrantIds={grants.map((g) => g.id)} />
           <p className="lab cy-tl">Then try one of these</p>
           <ul className="cy-ask">
@@ -72,7 +71,7 @@ export async function ConnectAiPage(c: C) {
             <li className="said">Which subscriptions renew in the next two weeks?</li>
           </ul>
           <div className="se-foot">
-            <p className="said">Read-only: {toolCount} {toolCount === 1 ? "tool" : "tools"}, none can move money.</p>
+            <p className="said">{toolCount} {toolCount === 1 ? "tool" : "tools"}. None can edit your data or move money.</p>
             <a className="card-link" href="/settings#ai">See and revoke connected apps</a>
           </div>
         </div>

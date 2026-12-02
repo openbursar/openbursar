@@ -1,6 +1,7 @@
 ---
 slug: "security"
 title: "Security model"
+description: "How OpenBursar protects your data: passkey login, AES-256-GCM credential encryption, OAuth 2.1 MCP consent, read-only SQL views, and outbound network requests."
 picker: false
 ---
 

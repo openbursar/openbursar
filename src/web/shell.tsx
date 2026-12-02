@@ -5,7 +5,8 @@ import { prefs, rememberOrigin } from "@/lib/settings";
 import { providerConfig } from "@/lib/providers";
 import { plaidProvider } from "@/lib/providers/plaid";
 import { requestOrigin } from "@/lib/owner";
-import { formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
+import { setupChecklistProgress } from "../ui/setup";
+import { formatSetupReminder, formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
 import type { C } from "./ctx";
 
 export async function AppShell({ c, wide = false, children }: { c: C; wide?: boolean; children?: Child }) {
@@ -19,7 +20,10 @@ export async function AppShell({ c, wide = false, children }: { c: C; wide?: boo
   const path = c.req.path;
   const syncConns = conns.map((c) => ({ status: String(c.status), last_synced_at: c.last_synced_at, syncing: !!c.syncing }));
   const sandbox = plaid.config?.env === "sandbox";
-  const syncLine = formatSyncLine(syncConns, p.timezone);
+  const setupLine = conns.length === 0
+    ? await setupChecklistProgress(true).then(({ done, total }) => formatSetupReminder(done, total))
+    : null;
+  const syncLine = setupLine ?? formatSyncLine(syncConns, p.timezone);
   const longSync = isLongSync(syncLine, sandbox);
   const wrapClass = wide ? "wrap w-wide" : "wrap";
   return (

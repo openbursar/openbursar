@@ -1,7 +1,7 @@
 /** Shared setup step titles used by the in-app setup checklist and the static site generator. */
 export const SETUP_STEP_TITLES = {
   env: "Secret (OWNER_PASSPHRASE)",
-  db: "Database (D1) and migrations",
+  db: "Database and migrations",
   enc: "Encryption key",
   signin: "Sign in as the owner",
   source: "Choose a data source",

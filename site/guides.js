@@ -55,7 +55,7 @@
         const mins = parseMinutes(g.time, useLast);
         totalMins += mins;
         const minLabel = mins ? `${mins}${useLast ? "+" : ""} min` : "";
-        return `<li><a class="path-link" href="/guides/${slug}"><span><b>${escapeText(g.title)}</b><span>${escapeText(g.subtitle)}</span></span><small>${escapeText(minLabel)}</small></a></li>`;
+        return `<li><a class="path-link" href="/guides/${slug}/"><span><b>${escapeText(g.title)}</b><span>${escapeText(g.subtitle)}</span></span><small>${escapeText(minLabel)}</small></a></li>`;
       })
       .join("");
 

@@ -20,3 +20,4 @@ Order: see docs/extensibility.md §12.9 (plugins first): A1a, B1 → A1b, A1c, A
 | L1 Local MCP | merged | stdio `mcp` subcommand; refresh needs passphrase |
 | K1 Categories + review state | in progress (not merged) | 0011 fin_categories + agent_categories view, reviewed_at, lib/categories.ts, lib/transactions.ts; no UI, no MCP write tool |
 | Benchmark (S&P 500) | in review | 0012 fin_benchmarks; lib/benchmark.ts (FRED CSV, hardened fetch, refresh from runScheduledSync, benchmarkSeries); no UI yet |
+| Portfolio TWR series | in review | lib/portfolio-return.ts (Modified Dietz TWR, flow allowlist, coverage/value_change fallback, unit + DB tests); no UI yet |

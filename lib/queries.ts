@@ -447,7 +447,9 @@ export async function overview() {
       month_to_date: mtd.totals.spent ?? 0,
       last_month_same_period: lmtd.totals.spent ?? 0,
       avg_monthly_last_3: avg3[0]?.avg_spent ?? null,
-      top_categories_this_month: topCats.groups.map((g) => ({ category: g.key, spent: g.spent })),
+      top_categories_this_month: topCats.groups
+        .filter((g) => Number(g.spent) > 0)
+        .map((g) => ({ category: g.key, spent: g.spent })),
     },
     upcoming_bills_14d: upcoming,
     largest_purchases_7d: large,
