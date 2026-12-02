@@ -184,7 +184,16 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /Spending/);
       assert.match(indexHtml, /id="trust"/);
       assert.match(indexHtml, /Read the security model/);
+      assert.match(indexHtml, /id="compare"/);
+      assert.match(indexHtml, /<a href="\/#compare">Compare<\/a>/);
+      assert.match(indexHtml, /<b>Monarch<\/b><span>Core plan<\/span>[\s\S]*?Connects to your own assistant \(official MCP server; read or read\/write\)/);
+      assert.match(indexHtml, /<b>YNAB<\/b><span>Subscription<\/span>[\s\S]*?Connects to your own assistant \(official MCP server; read or read\/write\)/);
+      assert.match(indexHtml, /Open source: your own rules, saved queries and plugins/);
+      assert.match(indexHtml, /checked on 2 December 2026/);
+      assert.match(indexHtml, /Cloudflare's optional Workers Paid plan is \$5\/month/);
 
+      assert.doesNotMatch(indexHtml, /Not stated on its site/);
+      assert.doesNotMatch(indexHtml, /your own categories/);
       assert.doesNotMatch(indexHtml, /Set it up with your AI/);
       assert.doesNotMatch(indexHtml, /Reserved: hosted option/);
       assert.doesNotMatch(indexHtml, /Terminal installer/);

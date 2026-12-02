@@ -145,6 +145,7 @@ function renderNav({ active, securityHref }) {
       <a href="/"${active === "home" ? ' class="is-on" aria-current="page"' : ""}>Overview</a>
       <a href="/#ways">Ways to run it</a>
       <a href="/#sources">Data sources</a>
+      <a href="/#compare">Compare</a>
       <a href="${escapeHtml(securityHref)}"${active === "security" ? ' class="is-on" aria-current="page"' : ""}>Security</a>
       <a href="/guides"${active === "guides" ? ' class="is-on" aria-current="page"' : ""}>Guides</a>
       <a class="sp" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -325,6 +326,7 @@ function renderLandingPage({ root, securityHref }) {
   };
 
   const askHtml = rd("site/ask.html");
+  const compareHtml = rd("site/compare.html");
   const screensHtml = rd("site/screens.html").replace(/<!--\s*screen:(\w+)\s*-->/g, (_, k) =>
     screens[k] ? wrapMockup(k, screens[k]) : ""
   );
@@ -334,6 +336,7 @@ function renderLandingPage({ root, securityHref }) {
     .replace("<!-- overview-phone -->", wrapMockup("overview", screens.overview, "dark"))
     .replace("<!-- ask -->", askHtml)
     .replace("<!-- screens -->", screensHtml)
+    .replace("<!-- compare -->", compareHtml)
     .replaceAll("{{securityHref}}", escapeHtml(securityHref));
 
   return wrapPage({
