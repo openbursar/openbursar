@@ -29,6 +29,10 @@ export function showingRange(page: number, pageSize: number, rowCount: number, t
   return `Showing ${from.toLocaleString("en-US")} to ${to.toLocaleString("en-US")} of ${totalCount.toLocaleString("en-US")}`;
 }
 
+export function netCountLabel(count: number): string {
+  return `Net of ${count.toLocaleString("en-US")} ${count === 1 ? "transaction" : "transactions"}`;
+}
+
 export function buildFilterPills(
   sp: TxQueryParams,
   opts: {
@@ -268,19 +272,20 @@ export async function TransactionsPage(c: C) {
           />
 
           <div className="totals">
-            <span className="showing lab">{showingRange(page, PAGE, rows.length, totals.count)}</span>
-            <div>
-              <div className="lab">Net</div>
+            <div className="totals-show">
+              <span className="showing lab">{showingRange(page, PAGE, rows.length, totals.count)}</span>
+              {page > 1 || list.truncated ? (
+                <nav className="pager" aria-label="Pagination">
+                  {page > 1 ? <a className="btn-link" href={qs({ page: String(page - 1) })}>‹ Previous</a> : null}
+                  {list.truncated ? <a className="btn-link" href={qs({ page: String(page + 1) })}>Next ›</a> : null}
+                </nav>
+              ) : null}
+            </div>
+            <div className="totals-net">
+              <div className="lab">{netCountLabel(totals.count)}</div>
               <div className="figure"><Amount value={totals.net} currency={cur} sign="auto" /></div>
             </div>
           </div>
-
-          {page > 1 || list.truncated ? (
-            <nav className="pager" aria-label="Pagination">
-              {page > 1 ? <a className="btn-link" href={qs({ page: String(page - 1) })}>‹ Previous</a> : <span />}
-              {list.truncated ? <a className="btn-link" href={qs({ page: String(page + 1) })}>Next ›</a> : <span />}
-            </nav>
-          ) : null}
         </>
       )}
     </>

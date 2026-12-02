@@ -2,7 +2,7 @@
 
 Status: proposal for v0.1 / v0.2. Companion to `DESIGN.md`.
 
-**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Sections 2, 3, 4, 5.1 (Overview), 5.3 (Spending), 5.4 (Investments), 6, 7 and 8 match the code on `main` through Statement C ([PR #16](https://github.com/openbursar/openbursar/pull/16)), Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)) and Statement D2 ([PR #39](https://github.com/openbursar/openbursar/pull/39)). Section 1, sections 5.2 and 5.5–5.9, and section 9 still describe the earlier cards layout and will be rewritten as the remaining Statement PRs land.
+**Changing now:** the app is moving to the Statement style (a masthead and ruled columns instead of the sidebar and cards), one PR at a time. Sections 2, 3, 4, 5.1 (Overview), 5.2 (Transactions), 5.3 (Spending), 5.4 (Investments), 6, 7 and 8 match the code on `main` through Statement C ([PR #16](https://github.com/openbursar/openbursar/pull/16)), Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)), Statement D2 ([PR #39](https://github.com/openbursar/openbursar/pull/39)) and Statement E ([PR #44](https://github.com/openbursar/openbursar/pull/44)). Section 1, sections 5.5–5.9, and section 9 still describe the earlier cards layout and will be rewritten as the remaining Statement PRs land.
 
 Reference render: [`docs/mockup.html`](./mockup.html) — the Overview page, light and dark, static, fake data. It predates Regalia and the Statement style, so take tokens from section 2, not from its `<style>` block.
 
@@ -243,7 +243,7 @@ Every rounded number carries the exact value in a `title` attribute and in the t
 
 - Transaction dates are **calendar dates, not instants.** Parse `YYYY-MM-DD` as a plain date and format it without a time zone shift (`timeZone: 'UTC'` on a UTC-midnight `Date`). Otherwise transactions move a day for anyone west of UTC.
 - In rows: `Nov 18` in the current year, `Nov 18, 2025` otherwise.
-- Day group headers (phone list): `Today`, `Yesterday`, then `Mon, Nov 16`.
+- Day group headers (Transactions desktop ledger and phone list, when sorted by date): `Today`, `Yesterday`, then `Mon, Nov 16`.
 - Page subtitle and tooltips: `Wednesday, November 18` / `Nov 18, 2026`.
 - Sync times are instants, shown relative under 24 hours (`12 min ago`, `3 h ago`), then `Nov 14 at 9:02 AM`. Wrap in `<time datetime="…">` with the absolute time as `title`.
 - Ranges: `Nov 1 – 18` (en dash), `Oct 28 – Nov 18`, `Nov 18, 2025 – Nov 18, 2026`.
@@ -284,7 +284,7 @@ wider than 720px                                                         720px a
 | Part | Spec |
 |---|---|
 | Skip link | "Skip to content", first in the page, off-screen until focused; jumps to `main#main` |
-| Width | Masthead and `main` share `.wrap`: `min(100%, 1008px)`, centred, 24px side padding (20px at 720px and below) |
+| Width | Masthead and `main` share `.wrap`: `min(100%, 1008px)`, centred, 24px side padding (20px at 720px and below). Pages that opt into `wide: true` on `AppShell` (currently `/transactions`) use `.wrap.w-wide`: `min(100%, 1080px)` |
 | Wordmark | A 24px `--gold` square holding a serif "B" in `--on-gold`, then "OpenBursar" in Fraunces 500 22px. Links to Overview |
 | Status line | Right of the wordmark, 11px, 600, uppercase with 0.1em tracking. A 6px square, then the text. Square colour by state: `--positive` synced, `--accent` syncing, `--warning-mark` needs attention, `--text-3` stale. When Plaid is on Sandbox, a gold-square "Sandbox" comes first |
 | Status text | "Not connected" (no square), "Syncing", "Synced 9:41 AM" (today), "Synced yesterday 9:41 AM", "Last sync 28 Nov" (older than a day), "Never synced". Times are the oldest connection's, in the household timezone, with the full date and zone in a tooltip. Problems read "1 connection needs sign-in", "2 connections failing to sync" or "3 connections need attention", and link to Settings |
@@ -292,7 +292,7 @@ wider than 720px                                                         720px a
 | Nav row | Overview, Transactions, Spending, Investments, a 1px × 16px `--hair-2` separator, then Import and Settings. Links 46px high, 12px 600 uppercase, 0.1em tracking, 30px apart (22px at 880px and below), `--text-2`. Hover and current: `--text` with a 2px `--accent` underline that grows from the left in 120ms (no animation with reduced motion). Current link has `aria-current="page"`. 1px `--hair` rule under the row. Scrolls sideways rather than wrapping |
 | Review count | An optional gold serif superscript after a nav label (for example, transactions to review). Screen readers hear "7 to review". Not wired to data yet |
 | Tab bar (≤ 720px) | Replaces the nav row. 5 equal columns: Overview, Transactions, Spending, Investments, Settings (Import lives under Settings). Sticky at the bottom, `--bg`, 1px `--rs` top rule, `env(safe-area-inset-bottom)` padding. Each tab 56px: 20px icon over a 10.5px 600 uppercase label. Current tab: `--text` and a 2px `--accent` rule on its top edge |
-| Page header | Unchanged for now: `h1` in Fraunces 500 28px, subtitle 13px, page actions on the right |
+| Page header | `PageHead`: optional `.lab.page-eyebrow` (`margin-bottom: 10px`) above `h1` in Fraunces 500 28px, optional subtitle 13px, page actions on the right |
 | Icons | Inline SVG in `src/ui/icons.tsx`, 16px box (20px in the tab bar), `currentColor`; no icon library |
 
 Login, OAuth consent and first-run error pages use no shell: a centred card on `--bg`.
@@ -301,7 +301,7 @@ Login, OAuth consent and first-run error pages use no shell: a centred card on `
 
 Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)) replaced the 12-column boxed card grid with single-column stacked Statement sections (`.grid` is `minmax(0, 1fr)` with zero gap, and legacy `.span-*` classes span the full column).
 
-- `main`: the shell's `.wrap` (`min(100%, 1008px)`, 24px side padding; 20px at ≤ 720px), with 24px above and 48px below the content (16px and 32px at ≤ 720px).
+- `main`: the shell's `.wrap` (`min(100%, 1008px)`, or `.wrap.w-wide` at `min(100%, 1080px)` on `/transactions`; 24px side padding, 20px at ≤ 720px), with 24px above and 48px below the content (16px and 32px at ≤ 720px).
 - **Sections (`.sec`):** rendered by `<Card>` (`src/ui/ui.tsx`). Above a 1px `--hair` top rule (or `--rs` on hero sections with `.is-strong`), padding `26px 0 38px`. Desktop (≥ 880px) uses a two-column grid (`160px minmax(0, 1fr)`): the left margin column (`.sec-m`, `padding-right: 24px`) holds the uppercase `.lab` `<h2>` label, and the right body column (`.sec-b`) holds an optional right-aligned action row (`.sec-h`) above the content.
 - **Two-column splits (`.duo`):** `1fr 1fr`, 40px gap, with a `1px solid var(--hair-2)` vertical rule and 40px left padding on the second column.
 - **Hero header row (`.hero-row`):** flex row (`align-items: flex-end`, `justify-content: space-between`, 16px gap, 24px bottom margin) pairing the hero figure and delta with range links (`.ranges`) above a chart.
@@ -312,8 +312,8 @@ Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)) replac
 |---|---|
 | ≥ 880px | `.sec` shows its 160px margin label beside `.sec-b`; `.duo` sits side by side. |
 | ≤ 879px | `.sec` stacks into one column (`gap: 10px`, `padding: 22px 0`) with `.sec-h` left-aligned; `.duo` stacks with a `--hair-2` top rule on the second block. |
-| ≤ 720px | Nav row becomes the sticky bottom tab bar (shell). Charts drop to 150px height (`padding-right: 60px`). `.figs`, `.figs.n4`, `.tiles` and `.split` fold into 2 columns (`row-gap: 18px`), removing left borders on odd columns. `.btn`, `.btn-icon`, `.input` and `select.input` step up to 44px height (`.btn-sm` to 40px). |
-| ≤ 599px | Every second x-axis label in `.chart-x.thin` is hidden; banners wrap cleanly; the Transactions table switches to the stacked phone list (`.tx-list`). |
+| ≤ 720px | Nav row becomes the sticky bottom tab bar (shell). `.only-desktop` hides and `.only-phone` shows, switching Transactions from `table.ledger` to `.dayp` + `ul.txl` and Investments Holdings to `.iv-hl`. Charts drop to 150px height (`padding-right: 60px`). `.figs`, `.figs.n4`, `.tiles` and `.split` fold into 2 columns (`row-gap: 18px`), removing left borders on odd columns. `.filt` stacks `.in` full-width (`44px`), `.totals` wraps (`figure` `21px`), and `.btn`, `.btn-icon`, `.input`, `select.input`, `.f-ctl`, `.f-on`, `.f-clear` and `.pager a` step up to 44px height (`.btn-sm` to 40px). |
+| ≤ 599px | Every second x-axis label in `.chart-x.thin` is hidden; banners wrap cleanly. |
 
 Nothing scrolls horizontally at 375px except explicitly scrollable wide tables (`.table-wrap`).
 
@@ -339,36 +339,25 @@ When no active connection exists, Overview renders `<PageHead title="Welcome to 
 
 ### 5.2 Transactions
 
-**Purpose:** find and verify individual transactions. Everything is URL state (`?q=&from=&to=&account=&category=&dir=&sort=&page=`), so the page is a server component, links are shareable, and Back works.
+**Purpose:** find and verify individual transactions. Everything is URL state (`?q=&range=&from=&to=&account=&category=&dir=&sort=&page=`), so the page is server-rendered, links are shareable, and Back works. Updated to match `src/web/pages/transactions.tsx` (Statement E, [PR #44](https://github.com/openbursar/openbursar/pull/44)).
 
-```
-Transactions                                              1,284 results · −$18,402.11
-┌ filter bar ───────────────────────────────────────────────────────────────────────┐
-│ [🔍 Search merchant or description ] [Last 30 days ▾] [Account ▾] [Category ▾]    │
-│ [All | Money out | Money in]                                         Clear filters │
-└───────────────────────────────────────────────────────────────────────────────────┘
-┌───────────────────────────────────────────────────────────────────────────────────┐
-│ Date ▾   Description                    Category          Account          Amount │
-│ Nov 18   Corner Market  [Pending]       ● Food & drink    Checking ••4821  −$42.18 │
-│ Nov 17   Payroll — Acme Design Co.      ○ Income          Checking ••4821 +$3,120.00│
-│ Nov 17   Metro Transit                  ● Transportation  Visa ••7710       −$2.90 │
-│ …                                                                                 │
-├───────────────────────────────────────────────────────────────────────────────────┤
-│ 1–50 of 1,284                                                   ‹ Previous  Next › │
-└───────────────────────────────────────────────────────────────────────────────────┘
+The route uses `AppShell` with `wide: true` (`.wrap.w-wide`, `1080px` max width). When no connection exists, it renders `<PageHead title="Transactions" />` and `<EmptyState title="No transactions yet">` with `Connect account` (`/setup`). Otherwise it renders:
 
-< 600px: no header row; day groups with sticky headers
-  Today                                      −$45.08
-  Corner Market [Pending]                    −$42.18
-  ● Food & drink · Checking ••4821
-```
-
-- Columns: Date 88px · Description flexible (min 200px, ellipsis, full text in `title`) · Category 168px · Account 168px · Amount 128px right-aligned. Row 40px. Sticky header.
-- Sortable: Date (default, newest first) and Amount. Sort headers are links with `aria-sort`.
-- Result summary at top right: count and net total of the filtered set — the number people actually want after filtering.
-- Pagination: 50 per page, Previous / Next links. No infinite scroll (breaks Back, find-in-page and the footer).
-- No chart on this page. A table is the right form for lookup; charts belong to Spending.
-- v0.2: clicking a row opens a right-hand drawer (400px; full-screen sheet on phones) with raw Plaid fields — original description, category detail, location, pending/posted dates.
+- **Page header (`PageHead`):** `.page-eyebrow` showing the filtered count (`N transactions` from `transactionTotals`), `h1` `"Transactions"`, and action links `Import CSV` (`.btn.btn-secondary` → `/settings/import`) and `Rules` (`.btn.btn-quiet` → `/settings#rules`). (Review counts and review workflows arrive in Statement F.)
+- **Filter bar (`<form method="get" class="filterbar filt">`):** single-row desktop bar pairing a bottom-ruled search input (`.in.input-search`, placeholder `"Search merchant, note or amount"`, debounced 300ms by `src/client/filter-form.ts`) with four borderless uppercase `.f-ctl` `<select>` controls separated by `1px × 18px` `--hair-2` `.f-sep` rules:
+  - **Date range** (`range`: `30d`, `90d`, `month`, `lastmonth`, `year`, `12m`, `all`, or `custom` when `from`/`to` are present; defaults to `all` unless `from`/`to` are set),
+  - **Account** (`account`, populated from `listAccounts({ includeHidden: true })`),
+  - **Category** (`category`, populated dynamically from `listCategories()`, including custom categories),
+  - **Direction** (`dir`: `Money in and out`, `Money out`, `Money in`).
+  - Hidden inputs preserve `from`/`to` (when `range=custom`) and non-default `sort`; `<noscript>` provides an `Apply` button.
+  - When any filter is active, `.f-pills` renders removable `.f-on` links (label underlined in `2px solid var(--accent)` + `IconX`, clearing that single parameter and resetting `page`) followed by `Clear filters` (`.btn-quiet.f-clear` → `/transactions`).
+- **Empty filtered state:** `<EmptyState title="No transactions match these filters">` with `Clear filters`.
+- **Ledger (`<div class="lab tbl-l">Ledger</div>`):**
+  - **Desktop (`> 720px`, `.only-desktop`):** 4-column fixed-layout `table.ledger`. Columns: `Date` (`.c-date`, `104px`, sortable `date_desc`/`date_asc` with `aria-sort`), `Description` (flexible; `title` carries the raw description; `.tx-merchant` bold merchant + optional `Pending` `.badge-outline`, with `<small>` account name + `.mask` last 4 on a second line), `Category` (`.c-cat`, `250px`, `<CategoryChip>` with dynamic `categoryLookup(categories)`), and `Amount` (`.c-amt.r`, `130px`, right-aligned `<Money>`, sortable `amount_desc`/`amount_asc` with `aria-sort`). When sorted by date (`date_desc` or `date_asc`), rows group under `tr.dayh` day headers (`dayHeader(d, today)`: `Today`, `Yesterday`, `Fri, May 1`) with no desktop day subtotals; sorting by amount renders a flat table. Pending rows (`.tx.is-pending`) mute `.tx-merchant` to `--text-2` and carry the inline `Pending` `.badge-outline`.
+  - **Phone (`≤ 720px`, `.only-phone`):** when sorted by date, `.dayp` day headers over two-line `ul.txl` rows (`merchant` + optional `Pending` over `CategoryChip · Account mask`, right-aligned `<Money>`). When sorted by amount, flat `ul.txl` with `· <plainDate>` inserted between category and account.
+- **Footer totals (`.totals`) and pagination (`nav.pager`):** `2px solid var(--rs)` top rule; left `.showing.lab` (`Showing 1 to 50 of N` via `showingRange()`), right bordered `Net` label + Fraunces `26px` (`21px` at `≤ 720px`) `<Amount sign="auto">` from `transactionTotals(filters)`. Below that, when `page > 1 || list.truncated`, `nav.pager` renders 50-per-page `‹ Previous` / `Next ›` `.btn-link` links (no infinite scroll).
+- No chart on this page. A ledger is the right form for lookup; charts belong to Spending.
+- Planned (Statement F / v0.2): row detail drawer and review workflows.
 
 ### 5.3 Spending
 
@@ -553,7 +542,7 @@ Rule: **an empty state is one sentence of fact, one sentence of what will appear
 
 ## 6. Component inventory
 
-All sizes in px. Updated to match `src/client/globals.css`, `src/client/csv-import.css` and `src/ui/ui.tsx` through Statement C ([PR #16](https://github.com/openbursar/openbursar/pull/16)), Settings Privacy & data ([PR #21](https://github.com/openbursar/openbursar/pull/21)) and Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)). Every interactive component has rest / hover / focus-visible / active / disabled states; focus uses the global ring from section 8.
+All sizes in px. Updated to match `src/client/globals.css`, `src/client/csv-import.css` and `src/ui/ui.tsx` through Statement C ([PR #16](https://github.com/openbursar/openbursar/pull/16)), Settings Privacy & data ([PR #21](https://github.com/openbursar/openbursar/pull/21)), Statement D1 ([PR #23](https://github.com/openbursar/openbursar/pull/23)), Statement D2 ([PR #39](https://github.com/openbursar/openbursar/pull/39)) and Statement E ([PR #44](https://github.com/openbursar/openbursar/pull/44)). Every interactive component has rest / hover / focus-visible / active / disabled states; focus uses the global ring from section 8.
 
 ### Stat tile and figure rows (`.tiles`, `.figs`, `StatTile`, `Delta`)
 - No card box, no background fill, and no sparkline (`StatTile` accepts `series` for compatibility but does not render a sparkline).
@@ -569,16 +558,17 @@ All sizes in px. Updated to match `src/client/globals.css`, `src/client/csv-impo
 - **Group header (`.gh`) and grand total (`.grand`):** `.gh` carries uppercase `.lab` left, Fraunces `19px` (`17px` at ≤ 720px) `.tot` right, and a `1px solid var(--rs)` bottom rule. `.grand` carries a `2px solid var(--rs)` top rule and a Fraunces `26px` `.figure` total.
 - Legacy `.acct-row` / `.mono-tile` rules remain in `globals.css` for other pages (e.g. Settings).
 
-### Shared and transaction tables (`.tbl`)
-- `<table>` with no header fill: `th` is `36px` tall, `11.5px` 600 uppercase 0.1em tracking `--text-2`, bottom rule `1px solid var(--rs)`.
-- `td` is `40px` tall, `13px`, `padding: 0 12px` (`16px` outer edges), bottom rule `1px solid var(--hair)` (omitted on the last row). Row hover: `--sel`.
-- Amount column right-aligned (`.r`), tabular; `<Money>` dims cents in `<i class="ct">` (`--text-2`, weight 400).
-- Description cell (`.desc`): `max-width: 360px`, single line, ellipsis. Pending rows (`.tx.is-pending`) mute merchant and amount to `--text-2` with a `Pending` `.badge-outline`.
-- Phone variant (≤ 599px, `.tx-list`): two lines per row under sticky day headers (`.day-head`, `--bg` background).
-- Compact variant (Overview "Recent transactions" and "Upcoming bills", `.list-row`): `min-height: 56px`, `48px` date column, merchant + chip, right-aligned amount.
+### Transactions ledger and shared tables (`table.ledger`, `ul.txl`, `.totals`, legacy `.tbl`)
+- **Statement E Transactions ledger (`table.ledger`, desktop `> 720px`):** `table-layout: fixed`, tabular lining figures, `margin-top: 12px`. Column headers (`th`): `36px` tall, bottom-aligned (`padding: 0 0 8px`), `11.5px` 600 uppercase `0.1em` tracking `--text-2`, `border-bottom: 1px solid var(--rs)`; fixed widths `104px` (`.c-date`), flexible Description, `250px` (`.c-cat`), `130px` right-aligned (`.c-amt.r`).
+- **Ledger rows:** `td` is `44px` tall (`padding: 6px 0`, `border-bottom: 1px solid var(--hair)`), hover `--sel` on non-header rows. Date cell (`td.d`): `13.5px` `--text-2`. Description cell (`td.de`): `padding-right: 16px`, bold (`600`) merchant + optional `Pending` `.badge-outline` over `12.5px` `--text-2` `<small>` account + mask. Amount cell (`td.am`): `15px` `500` tabular `<Money>` with dimmed `<i class="ct">` cents. Pending rows (`.tx.is-pending`) mute `.tx-merchant` to `--text-2`.
+- **Day group headers:** desktop `tr.dayh td` (`52px`, `padding: 22px 0 6px`, `border-bottom: 1px solid var(--hair-2)`, `.lab` in `--text`) and phone `.dayp` (`padding: 22px 0 6px`, `border-bottom: 1px solid var(--hair-2)`) render when sorted by date.
+- **Phone ledger (`ul.txl`, `≤ 720px`):** two-column grid (`minmax(0, 1fr) auto`, `column-gap: 16px`, `min-height: 58px`, `padding: 9px 0`, `border-bottom: 1px solid var(--hair)`); title `.t` (`600`), sub-line `.s` (`13px` `--text-2` flex-wrap with `CategoryChip`, optional date when sorted by amount, and account), right-aligned `.amt` (`15px` `500` tabular).
+- **Footer totals (`.totals`) and pagination (`nav.pager`):** `.totals` has a `2px solid var(--rs)` top rule (`margin-top: 18px`, `padding-top: 16px`), left `.showing` (`13px` `--text-2`), right bordered `.totals > div` (`padding-left: 28px`, `border-left: 1px solid var(--hair-2)`) with Fraunces `26px` `.figure` (at `≤ 720px`, `.showing` takes `flex-basis: 100%` so `.totals > div` wraps onto the next line with no left border and a `21px` `.figure`). `nav.pager` sits below (`padding: 16px 0 0`, `12px` `--text-2`; links get `min-height: 44px` at `≤ 720px`).
+- **Legacy `.tbl`:** `th` `36px` (`border-bottom: 1px solid var(--rs)`), `td` `40px` `13px` (`padding: 0 12px`, `16px` outer edges, `border-bottom: 1px solid var(--hair)`), hover `--sel`, retained in `globals.css` for other tables.
 
 ### Category chip (`CategoryChip`, `.chip`, `.dot`)
 - Inline: `10×10` square mark (`border-radius: 0`) + label, gap `9px`, `13 / 1.3`, label in `--text`. No pill background.
+- Accepts an optional `lookup?: CategoryLookup` (built via `categoryLookup(listCategories())`) so owner-defined K1 custom categories resolve their label and colour slot dynamically.
 - Spending categories fill `--c` (`--chart-1` … `--chart-8`, or `--chart-other` for Other).
 - Income and transfers (`slot: null`) use a hollow square: transparent background with `box-shadow: inset 0 0 0 1.5px var(--text-3)` (`.dot-none`).
 - Uncategorized (`null` or `"UNCATEGORIZED"`) renders no square mark: `"Needs a category"` in Fraunces italic `--gold-text` (`.chip-uncat`).
@@ -594,8 +584,11 @@ All sizes in px. Updated to match `src/client/globals.css`, `src/client/csv-impo
 - Breakdown table beneath (`.iv-tbl.iv-al`): columns `Asset class` (with `10×10` square `.iv-sq` swatch), `Share` (rounded whole percent), and `Value` (`<Amount>`), plus a `Total` footer row (`border-top: 2px solid var(--rs)`).
 - Bar container carries `role="img"` and an `aria-label` listing every class and percentage.
 
-### Date-range picker and filter bar (`.filterbar`)
-- Transactions currently uses a `<form method="get" class="filterbar">` (enhanced by `src/client/filter-form.ts`) with `.input-search` (flex, `min-width: 180px`, `max-width: 320px`), select/date inputs and active state `.is-active` (`--accent-soft` fill, `--accent` text and border). While submitting (`[data-pending]`), sibling content dims to `0.6` opacity. (Statement E will refine the Transactions filter row.)
+### Date-range picker and filter bar (`.filterbar.filt`)
+- Transactions uses `<form method="get" class="filterbar filt">` enhanced by `src/client/filter-form.ts` (300ms debounced search, auto-submit on select change; sibling content dims to `0.6` opacity while `[data-pending]`).
+- Search input (`.filt .in`): `230px` (`min-width: 170px`, full-width `44px` at `≤ 720px`), `40px` tall, bottom-ruled (`1px solid var(--border-strong)`, focus `--accent` + `0 1px 0 0 var(--accent)`).
+- Select controls (`.f-ctl`): borderless uppercase `11.5 / 1.3` 600 `0.1em` tracking, `min-height: 40px` (`44px` at `≤ 720px`), `max-width: 165px` on desktop (`none` at `≤ 720px`), CSS chevron in `--text-2`, separated by `1px × 18px` `--hair-2` `.f-sep` rules (`.only-desktop`). Hover and active (`.is-active`) switch text colour to `--accent` (no pill fill).
+- Active filter pills (`.f-pills`, `flex-basis: 100%`): removable `.f-on` links (`11.5px` 600 uppercase `0.1em`, `min-height: 40px` / `44px` at `≤ 720px`, `2px solid var(--accent)` underline on label + `14px` `IconX`) plus `.f-clear` (`Clear filters`).
 
 ### Sync-status indicator
 
@@ -611,7 +604,7 @@ Replaced by the masthead status line in section 4 (Statement B): a 6px square pl
 |---|---|---|---|
 | Primary (`.btn-primary`) | `--accent-solid` fill + border, `--on-accent` text | `--accent-solid-hover` fill + border | One per view at most: Connect account, Allow, Save |
 | Secondary (`.btn-secondary`) | Transparent, `1px solid var(--text)`, `--text` | `--text` fill, `--bg` text | Default action |
-| Quiet / Ghost (`.btn-ghost`) | Transparent, `--text`, `1px` underline (`offset: 4px`), padding `0 2px` (`.btn-icon`: no underline, padding `0`) | Hover `--accent`, active `--accent-hover` | Secondary/inline actions, `⋯` icon trigger |
+| Quiet / Ghost (`.btn-ghost`, `.btn-quiet`) | Transparent, `--text`, `1px` underline (`offset: 4px`, or bottom hairline rule on `.btn-quiet`), padding `0 2px` (`.btn-icon`: no underline, padding `0`) | Hover `--accent`, active `--accent-hover` | Secondary/inline actions (`Rules`, `Clear filters`), `⋯` icon trigger |
 | Danger (`.btn-danger`) | Transparent, `1px solid var(--negative)`, `--negative` text | `--negative` fill, `--bg` text | Remove, Revoke |
 | Danger solid (`.btn-danger-solid`) | `--negative` fill + border, `--on-negative` text (`#ffffff` light / `#1c0f2b` dark) | — | Destructive confirm button inside dialogs |
 | Link (`.card-link`, `.btn-link`) | `12px` 600 uppercase 0.08em tracking `--accent`, `1px` `--hair-2` baseline | `1px` `currentColor` underline grows from left in 120ms, `--accent-hover` | Section footers ("View all", "Manage") |

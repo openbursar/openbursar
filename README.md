@@ -58,7 +58,17 @@ The dashboard and the MCP tools read the **same** SQL views (`agent_*`), so peop
 - `query_sql` accepts one `SELECT` over the `agent_*` views only, with a 500-row cap.
 - Plaid webhooks are verified (ES256 JWT plus body hash).
 
-See [docs/security.md](docs/security.md). Report vulnerabilities privately through GitHub Security Advisories.
+See [docs/security.md](docs/security.md). Report vulnerabilities privately through GitHub Security Advisories (see [SECURITY.md](SECURITY.md)).
+
+## Feedback
+
+- **Ask a question:** [Q&A in Discussions](https://github.com/openbursar/openbursar/discussions/new?category=q-a).
+- **Suggest an idea:** [Ideas in Discussions](https://github.com/openbursar/openbursar/discussions/new?category=ideas).
+- **Report a bug:** open an issue with the [bug form](https://github.com/openbursar/openbursar/issues/new?template=bug.yml).
+- **Show what you built:** rules, saved queries and plugins go in [Show and tell](https://github.com/openbursar/openbursar/discussions/categories/show-and-tell).
+- **Report a security problem:** privately — see [SECURITY.md](SECURITY.md).
+
+Releases and breaking changes are posted in [Announcements](https://github.com/openbursar/openbursar/discussions/categories/announcements). Posting needs a free GitHub account. Posts are public, so leave out balances, account numbers, transactions, tokens and your site's address.
 
 ## Updates
 

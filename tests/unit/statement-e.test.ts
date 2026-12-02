@@ -1,8 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { categoryLookup, type Category } from "../../lib/categories";
-import { CategoryChip } from "../../src/ui/ui";
-import { buildFilterPills, showingRange } from "../../src/web/pages/transactions";
+import { CategoryChip, Money } from "../../src/ui/ui";
+import { buildFilterPills, netCountLabel, showingRange } from "../../src/web/pages/transactions";
 
 describe("CategoryChip with custom lookup", () => {
   const customCategories: Category[] = [
@@ -103,5 +103,28 @@ describe("buildFilterPills", () => {
     const pills = buildFilterPills({ q: "tea" }, { range: "all" });
     assert.equal(pills.length, 1);
     assert.equal(pills[0]!.href, "/transactions");
+  });
+});
+
+describe("netCountLabel", () => {
+  test("formats plural, singular, and comma-separated counts", () => {
+    assert.equal(netCountLabel(738), "Net of 738 transactions");
+    assert.equal(netCountLabel(1), "Net of 1 transaction");
+    assert.equal(netCountLabel(1284), "Net of 1,284 transactions");
+  });
+});
+
+describe("Money transfer sign", () => {
+  test("renders positive transfers with + and neutral xfer class", () => {
+    const html = String(Money({ value: 1500, currency: "USD", kind: "transfer" }));
+    assert.ok(html.includes("+"));
+    assert.ok(html.includes("tx-amt xfer"));
+    assert.ok(!html.includes("tx-amt in"));
+  });
+
+  test("renders negative transfers with minus sign and xfer class", () => {
+    const html = String(Money({ value: -1500, currency: "USD", kind: "transfer" }));
+    assert.ok(html.includes("−"));
+    assert.ok(html.includes("tx-amt xfer"));
   });
 });

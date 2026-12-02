@@ -3,6 +3,7 @@ import "./client";
 import "./connect-ai";
 import "./connect-form";
 import "./add-passkey";
+import "./categories-manager";
 import "./csv-import";
 import "./login-form";
 import "./oauth-return";

@@ -3,11 +3,21 @@ import { island } from "./island";
 import { postJson, refresh } from "./net";
 import { CATEGORIES } from "@/lib/categories";
 
-const CATEGORY_OPTIONS = Object.entries(CATEGORIES)
-  .filter(([k]) => k !== "UNCATEGORIZED")
-  .sort((a, b) => a[1].label.localeCompare(b[1].label));
+type RuleCategoryOption = { key: string; label: string; kind: string };
 
-export const AddRuleForm = island("AddRuleForm", function AddRuleForm() {
+const FALLBACK_CATEGORIES: RuleCategoryOption[] = Object.entries(CATEGORIES)
+  .filter(([k]) => k !== "UNCATEGORIZED")
+  .map(([key, v]) => ({
+    key,
+    label: v.label,
+    kind: key === "INCOME" ? "income" : key === "TRANSFER_IN" || key === "TRANSFER_OUT" ? "transfer" : "spend",
+  }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+
+export const AddRuleForm = island("AddRuleForm", function AddRuleForm({ categories }: { categories?: RuleCategoryOption[] } = {}) {
+  const options = (categories && categories.length > 0 ? categories : FALLBACK_CATEGORIES).filter(
+    (c) => c.key !== "UNCATEGORIZED",
+  );
   const formRef = useRef<HTMLFormElement>(null);
   // Submitted by hand so a validation error doesn't clear what the user typed (React resets forms after actions).
   const [pending, setPending] = useState(false);
@@ -32,7 +42,7 @@ export const AddRuleForm = island("AddRuleForm", function AddRuleForm() {
       <div className="field"><label htmlFor="rule-category">Set category</label>
         <select id="rule-category" name="category" className="input">
           <option value="">Don&rsquo;t change</option>
-          {CATEGORY_OPTIONS.map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          {options.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
         </select></div>
       <div className="field"><label htmlFor="rule-transfer">Transfer flag</label>
         <select id="rule-transfer" name="transfer" className="input">

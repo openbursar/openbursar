@@ -12,7 +12,7 @@ import { DashboardQueries } from "../../ui/dashboard-queries";
 import { ColumnChart } from "../../ui/column-chart";
 import { LineChart } from "../../ui/line-chart";
 import { PlaidLinkButton, RefreshButton, SyncPoller } from "../../islands/client";
-import { Amount, Banner, CardLink, CategoryChip, heroSizeClass, Money, monthSlot, PageHead } from "../../ui/ui";
+import { Amount, Banner, CardLink, CategoryChip, EmptyState, heroSizeClass, Money, monthSlot, PageHead } from "../../ui/ui";
 
 const daysInMonth = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate();
 
@@ -31,6 +31,18 @@ export async function OverviewPage(c: C) {
   const active = conns.filter((c) => c.status !== "disconnected");
 
   if (!active.length) {
+    if (sp.skip === "1") {
+      return (
+        <>
+          <PageHead title="Overview" />
+          <EmptyState
+            title="No accounts connected yet"
+            body="Connect a bank, card, brokerage, or load demo data when you're ready."
+            action={<a className="btn btn-primary" href="/setup">Continue setup</a>}
+          />
+        </>
+      );
+    }
     return (
       <>
         <PageHead title="Welcome to OpenBursar" subtitle="A few steps left before your dashboard has data." />

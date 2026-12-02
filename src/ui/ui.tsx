@@ -117,7 +117,7 @@ export function Delta({ text, tone, period, dir }: { text: string; tone: Tone; p
 
 export function Money({ value, currency, base, kind }: { value: number | null; currency?: string | null; base?: string; kind?: "transfer" | "auto" }) {
   const cls = kind === "transfer" ? "tx-amt xfer" : value != null && value > 0 ? "tx-amt in" : "tx-amt";
-  const { sign, whole, cents, code } = moneyParts(value, { currency, base, sign: kind === "transfer" ? "auto" : "always" });
+  const { sign, whole, cents, code } = moneyParts(value, { currency, base, sign: "always" });
   return (
     <span className={`m num ${cls}`} title={value == null ? undefined : String(value)}>
       {sign}{whole}{cents ? <i className="ct">{cents}</i> : null}{code ? ` ${code}` : null}
@@ -289,10 +289,29 @@ export function StatTile({ label, value, delta, series: _series }: { label: stri
 export type ConnStatus = { status: string; last_synced_at: Date | string | null; syncing?: boolean };
 
 export type SyncLine = {
-  kind: "none" | "busy" | "warn" | "stale" | "ok";
+  kind: "none" | "busy" | "warn" | "stale" | "ok" | "setup";
   text: string;
   time?: { label: string; datetime: string; title: string };
 };
+
+/** Pure §16 helper for the masthead setup reminder when no data source is connected yet. */
+export function formatSetupReminder(p: {
+  hasConnection: boolean;
+  hasPasskey: boolean;
+  hasDataSource: boolean;
+  hasMcp: boolean;
+}): SyncLine | null {
+  if (p.hasConnection) return null;
+  const done = 1 + (p.hasPasskey ? 1 : 0) + (p.hasDataSource ? 1 : 0) + (p.hasMcp ? 1 : 0);
+  return { kind: "setup", text: `Setup ${done} of 5` };
+}
+
+/** Pure helper to detect cash/currency positions that have no share count. */
+export function isCashPosition(r: Record<string, unknown>): boolean {
+  const type = String(r.security_type ?? "").toLowerCase();
+  const ticker = String(r.ticker ?? "").toUpperCase();
+  return type === "cash" || ticker.startsWith("CUR:") || ticker === "$";
+}
 
 const DAY_MS = 86_400_000;
 
@@ -402,6 +421,8 @@ export function SyncStatus({
     : <span>{s.text}</span>;
   const line = s.kind === "warn"
     ? <a href="/settings" className="ms ms-warn">{body}</a>
-    : <span className={`ms ms-${s.kind}`}>{body}</span>;
+    : s.kind === "setup"
+      ? <a href="/setup" className="ms ms-setup">{body}</a>
+      : <span className={`ms ms-${s.kind}`}>{body}</span>;
   return <span className={className ? `mast-st ${className}` : "mast-st"}>{env}{line}</span>;
 }
