@@ -14,6 +14,7 @@ import { baseUrl, DEFAULT_ORIGIN } from "./settings";
 import { applyRulesSql, compiledRules } from "./rules";
 import { collectInvestmentInstitutions, detectTransferPairIds, looksLikeTransfer, shiftIsoDate, type PairTx } from "./transfers";
 import { reclassifyExistingTransfers } from "./transfer-backfill";
+import { backfillInitialReviewed } from "./review-backfill";
 import { getProvider, providerCtx, ProviderError, type Connected, type SyncBatch, type SyncReason } from "./providers";
 import { runInBackground } from "./background";
 import { refreshBenchmark } from "./benchmark";
@@ -155,7 +156,16 @@ const x = (path: string) => `json_extract(j.value,'$.${path}')`;
  * Build the statements for one provider batch (no I/O). Rows travel as JSON arrays, ids are resolved in SQL.
  * `known*` are the external ids already stored plus those in the batch, so dropped rows are counted exactly.
  */
-export function buildStatements(connId: string, provider: string, b: SyncBatch, today: string, stamp: string, knownAccounts: Set<string>, knownSecurities: Set<string>) {
+export function buildStatements(
+  connId: string,
+  provider: string,
+  b: SyncBatch,
+  today: string,
+  stamp: string,
+  knownAccounts: Set<string>,
+  knownSecurities: Set<string>,
+  accountsWithPriorTx: ReadonlySet<string> = new Set(),
+) {
   const out: Partial<SyncSummary> = {};
   const s: Sql[] = [];
   const aOk = (ext: string) => knownAccounts.has(ext);
@@ -192,6 +202,7 @@ export function buildStatements(connId: string, provider: string, b: SyncBatch, 
   }
 
   // Transactions. category_user / category_rule / is_transfer_rule / note are never touched by sync.
+  // reviewed_at is set on insert only during an account's first transaction import; updates never overwrite reviewed_at.
   let touchedExternalIds: string[] = [];
   if (b.transactions) {
     const rows = dedupe(b.transactions.upsert, (t) => t.externalId).filter((t) => aOk(t.accountExternalId));
@@ -199,13 +210,14 @@ export function buildStatements(connId: string, provider: string, b: SyncBatch, 
     for (const part of chunks(rows, 500)) {
       s.push(sql`
         insert into fin_transactions (connection_id, external_id, account_id, date, authorized_date, amount_cents, currency, description, merchant, logo_url, website,
-          category_provider, category_detailed, is_transfer, pending, payment_channel, updated_at)
+          category_provider, category_detailed, is_transfer, pending, payment_channel, reviewed_at, updated_at)
         select ${connId}, ${raw(x("e"))}, a.id, ${raw(x("d"))}, ${raw(x("ad"))}, ${raw(x("amt"))}, ${raw(x("cur"))}, ${raw(x("desc"))}, ${raw(x("m"))}, ${raw(x("logo"))}, ${raw(x("web"))},
-          ${raw(x("cat"))}, ${raw(x("catd"))}, ${raw(x("tr"))}, ${raw(x("pend"))}, ${raw(x("ch"))}, ${stamp}
+          ${raw(x("cat"))}, ${raw(x("catd"))}, ${raw(x("tr"))}, ${raw(x("pend"))}, ${raw(x("ch"))}, ${raw(x("rev"))}, ${stamp}
         from json_each(${json(part.map((t) => ({
           e: t.externalId, a: t.accountExternalId, d: t.date, ad: t.authorizedDate ?? null, amt: toCents(t.amount), cur: t.currency ?? null, desc: t.description,
           m: nonBlank(t.merchant), logo: t.logoUrl ?? null, web: t.website ?? null, cat: t.category ?? null, catd: t.categoryDetailed ?? null,
           tr: t.isTransfer ? 1 : 0, pend: t.pending ? 1 : 0, ch: t.paymentChannel ?? null,
+          rev: accountsWithPriorTx.has(t.accountExternalId) ? null : stamp,
         })))}) j join fin_accounts a on a.connection_id = ${connId} and a.external_id = ${raw(x("a"))} where true
         on conflict (connection_id, external_id) do update set account_id = excluded.account_id, date = excluded.date, authorized_date = excluded.authorized_date,
           amount_cents = excluded.amount_cents, currency = excluded.currency, description = excluded.description, merchant = excluded.merchant,
@@ -304,17 +316,34 @@ export function buildStatements(connId: string, provider: string, b: SyncBatch, 
 /** Apply a provider batch atomically (one D1 batch): accounts, transactions, snapshots, holdings, cursor. Then run the rules. */
 export async function applyBatch(c: Pick<Conn, "id" | "provider">, b: SyncBatch, today: string) {
   const stamp = iso();
-  const [accts, secs] = await Promise.all([
+  const [accts, secs, priorTxAccts] = await Promise.all([
     all<{ external_id: string }>(sql`select external_id from fin_accounts where connection_id = ${c.id}`),
     b.holdings?.length || b.holdingHistory?.length || b.investmentTransactions?.length
       ? all<{ external_id: string }>(sql`select external_id from fin_securities where provider = ${c.provider}`)
       : Promise.resolve([] as { external_id: string }[]),
+    b.transactions?.upsert.length
+      ? all<{ external_id: string }>(sql`
+          select distinct a.external_id
+          from fin_accounts a
+          join fin_transactions t on t.account_id = a.id
+          where a.connection_id = ${c.id}`)
+      : Promise.resolve([] as { external_id: string }[]),
   ]);
   const knownAccounts = new Set([...accts.map((r) => r.external_id), ...b.accounts.map((a) => a.externalId)]);
   const knownSecurities = new Set([...secs.map((r) => r.external_id), ...(b.securities ?? []).map((q) => q.externalId)]);
+  const accountsWithPriorTx = new Set(priorTxAccts.map((r) => r.external_id));
 
   const { batch: preparedBatch, extraPairUpdateIds } = await prepareBatchTransfers(c.id, b);
-  const { statements, out, touchedExternalIds } = buildStatements(c.id, c.provider, preparedBatch, today, stamp, knownAccounts, knownSecurities);
+  const { statements, out, touchedExternalIds } = buildStatements(
+    c.id,
+    c.provider,
+    preparedBatch,
+    today,
+    stamp,
+    knownAccounts,
+    knownSecurities,
+    accountsWithPriorTx,
+  );
   if (extraPairUpdateIds.length) {
     for (const part of chunks(extraPairUpdateIds, 5000)) {
       statements.push(sql`
@@ -489,6 +518,11 @@ export async function syncAll(reason: SyncReason, opts: { connectionId?: string 
     await reclassifyExistingTransfers();
   } catch (e) {
     console.error("[transfer-backfill] failed:", (e as Error).message);
+  }
+  try {
+    await backfillInitialReviewed();
+  } catch (e) {
+    console.error("[review-backfill] failed:", (e as Error).message);
   }
   return results;
 }

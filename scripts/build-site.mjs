@@ -10,6 +10,19 @@ import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdow
 import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
 const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
+const DEFAULT_RAILWAY_COST = "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
+const DEFAULT_PIKAPODS_COST = "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)";
+
+/** Extract monthly dollar amount(s) before "a month" / "/month" / "/mo" and return annual cost string. */
+function formatAnnualCostFromMonthly(costStr) {
+  if (!costStr) return "";
+  const monthlyMatch = /((?:(?!\.\s)[^;()])+?)\s*(?:a\s+month|\/month|\/mo)\b/i.exec(String(costStr));
+  const slice = monthlyMatch ? monthlyMatch[1] : String(costStr);
+  const amounts = [...slice.matchAll(/\$\s*(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]));
+  if (!amounts.length) return "";
+  const annuals = amounts.map((n) => `$${Math.round(n * 12)}`);
+  return annuals.length >= 2 ? `${annuals[0]} to ${annuals[1]}` : annuals[0];
+}
 
 const HEADERS_FILE = `/*
   X-Content-Type-Options: nosniff
@@ -375,9 +388,13 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
   });
 }
 
-function wrapMockup(screen, html, theme) {
-  const obAttr = theme ? ` data-ob="${escapeHtml(theme)}"` : "";
-  return `<div class="ob sx sx-statement"${obAttr} data-screen="${escapeHtml(screen)}">${html}</div>`;
+function renderScreenPicture(name) {
+  return `<picture class="st-pic">
+  <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/screens/${name}-phone-dark.png">
+  <source media="(max-width: 720px)" srcset="/assets/screens/${name}-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/${name}-desktop-dark.png">
+  <img src="/assets/screens/${name}-desktop-light.png" width="1180" height="830" alt="" loading="lazy" decoding="async">
+</picture>`;
 }
 
 function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
@@ -400,11 +417,9 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
   }
 
   const railwayTime = guidesBySlug.get("railway")?.meta.time || "About 5 minutes";
-  const railwayCost =
-    guidesBySlug.get("railway")?.meta.cost || "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
+  const railwayCost = guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST;
   const pikapodsTime = guidesBySlug.get("pikapods")?.meta.time || "About 5 minutes";
-  const pikapodsCost =
-    guidesBySlug.get("pikapods")?.meta.cost || "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)";
+  const pikapodsCost = guidesBySlug.get("pikapods")?.meta.cost || DEFAULT_PIKAPODS_COST;
 
   const columns = [
     {
@@ -416,7 +431,7 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
         ["Setup", railwayTime],
         ["Cost", railwayCost],
         ["Your data", "On Railway's servers, in your account"],
-        ["Updates", "Auto-updates on the stable image, or click Redeploy"],
+        ["Updates", "Click Redeploy, or turn on Railway's Image Auto Updates"],
         ["Assistants", "Any MCP client"],
       ],
     },
@@ -429,7 +444,7 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
         ["Setup", pikapodsTime],
         ["Cost", pikapodsCost],
         ["Your data", "On PikaPods' servers, in your account"],
-        ["Updates", "Automatic updates on stable releases"],
+        ["Updates", "Automatic updates by PikaPods on stable releases"],
         ["Assistants", "Any MCP client"],
       ],
     },
@@ -473,12 +488,6 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
 
 function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = false, hostedDisclosure = "" }) {
   const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
-  const screens = {
-    overview: rd("site/mockups/overview.html"),
-    transactions: rd("site/mockups/transactions.html"),
-    investments: rd("site/mockups/investments.html"),
-    spending: rd("site/mockups/spending.html"),
-  };
 
   const waysSubline = includeHosted
     ? "It is the short path, and the one the guides lead with. You can also have a host run the Docker image for you, or keep everything on your own hardware."
@@ -486,16 +495,38 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const compareYourData = includeHosted
     ? "Your own Cloudflare account, a host you choose, or your machine"
     : "Your own Cloudflare account, or your machine";
+  const compareCost = includeHosted ? "$0 to $15 on Cloudflare or Docker" : "$0 to $15";
+  let compareHostedNote = "";
+  if (includeHosted) {
+    const railwayAnnual = formatAnnualCostFromMonthly(
+      guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST
+    );
+    const pikapodsAnnual = formatAnnualCostFromMonthly(
+      guidesBySlug.get("pikapods")?.meta.cost || DEFAULT_PIKAPODS_COST
+    );
+    compareHostedNote = ` On Railway or PikaPods you also pay the host, about ${railwayAnnual} or ${pikapodsAnnual} a year.`;
+  }
 
   const askHtml = rd("site/ask.html");
-  const compareHtml = rd("site/compare.html").replaceAll("{{compareYourData}}", escapeHtml(compareYourData));
+  const compareHtml = rd("site/compare.html")
+    .replaceAll("{{compareYourData}}", escapeHtml(compareYourData))
+    .replaceAll("{{compareCost}}", escapeHtml(compareCost))
+    .replaceAll("{{compareHostedNote}}", escapeHtml(compareHostedNote));
   const screensHtml = rd("site/screens.html").replace(/<!--\s*screen:(\w+)\s*-->/g, (_, k) =>
-    screens[k] ? wrapMockup(k, screens[k]) : ""
+    renderScreenPicture(k)
   );
+  const overviewDesktopPic = `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-desktop-dark.png">
+  <img src="/assets/screens/overview-desktop-light.png" width="1180" height="830" alt="" loading="eager" decoding="async">
+</picture>`;
+  const overviewPhonePic = `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-phone-light.png">
+  <img src="/assets/screens/overview-phone-dark.png" width="390" height="658" alt="" loading="eager" decoding="async">
+</picture>`;
 
   const landingHtml = rd("site/landing.html")
-    .replace("<!-- overview -->", wrapMockup("overview", screens.overview, "light"))
-    .replace("<!-- overview-phone -->", wrapMockup("overview", screens.overview, "dark"))
+    .replace("<!-- overview -->", overviewDesktopPic)
+    .replace("<!-- overview-phone -->", overviewPhonePic)
     .replace("<!-- ask -->", askHtml)
     .replace("<!-- screens -->", screensHtml)
     .replace("<!-- compare -->", compareHtml)
@@ -512,10 +543,8 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     activeNav: "home",
     securityHref,
     wrapperClass: "lp",
-    extraHead: '<link rel="stylesheet" href="/assets/mockups.css">',
     extraBodyStart: renderIconSprite(),
-    extraScripts:
-      '<script src="/assets/charts.js" defer></script>\n  <script>document.addEventListener("DOMContentLoaded", function () { if (window.obCharts) window.obCharts(document); });</script>\n  <script src="/assets/fx.js" defer></script>',
+    extraScripts: '<script src="/assets/fx.js" defer></script>',
   });
 }
 
@@ -559,9 +588,17 @@ export function buildSite({
   const siteCss = readFileSync(path.join(root, "site/site.css"), "utf8");
   writeFileSync(path.join(outDir, "assets/site.css"), `${tokensCss}\n\n${siteCss}`, "utf8");
   copyFileSync(path.join(root, "site/guides.js"), path.join(outDir, "assets/guides.js"));
-  copyFileSync(path.join(root, "site/mockups/mockups.css"), path.join(outDir, "assets/mockups.css"));
-  copyFileSync(path.join(root, "site/mockups/charts.js"), path.join(outDir, "assets/charts.js"));
   copyFileSync(path.join(root, "site/fx.js"), path.join(outDir, "assets/fx.js"));
+  const screensSrcDir = path.join(root, "site/screens");
+  if (existsSync(screensSrcDir)) {
+    const screensOutDir = path.join(outDir, "assets/screens");
+    mkdirSync(screensOutDir, { recursive: true });
+    for (const file of readdirSync(screensSrcDir)) {
+      if (file.endsWith(".png")) {
+        copyFileSync(path.join(screensSrcDir, file), path.join(screensOutDir, file));
+      }
+    }
+  }
 
   // 4. Load docs with front matter
   const setupStepTitles = loadSetupStepTitles(root);

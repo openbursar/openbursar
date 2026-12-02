@@ -198,10 +198,21 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "guides/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "guides/security/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "assets/site.css")), true);
-      assert.equal(existsSync(path.join(tmp, "assets/mockups.css")), true);
-      assert.equal(existsSync(path.join(tmp, "assets/charts.js")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/mockups.css")), false);
+      assert.equal(existsSync(path.join(tmp, "assets/charts.js")), false);
       assert.equal(existsSync(path.join(tmp, "assets/fx.js")), true);
       assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
+      for (const screen of ["overview", "transactions", "investments", "spending"]) {
+        for (const device of ["desktop", "phone"]) {
+          for (const theme of ["light", "dark"]) {
+            assert.equal(
+              existsSync(path.join(tmp, `assets/screens/${screen}-${device}-${theme}.png`)),
+              true,
+              `missing assets/screens/${screen}-${device}-${theme}.png`
+            );
+          }
+        }
+      }
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.svg")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.ico")), true);
@@ -267,14 +278,25 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(indexHtml, /Terminal installer/);
       assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com/);
       assert.doesNotMatch(indexHtml, /Monarch Core|YNAB \$109/);
-      assert.match(indexHtml, /<script src="\/assets\/charts\.js" defer><\/script>[\s\S]*<script src="\/assets\/fx\.js" defer><\/script>/);
+      assert.match(indexHtml, /<picture/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-desktop-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-desktop-dark\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-phone-dark\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-phone-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/transactions-desktop-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/investments-desktop-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/spending-desktop-light\.png/);
+      assert.match(indexHtml, /Demo data/);
+      assert.match(indexHtml, /<script src="\/assets\/fx\.js" defer><\/script>/);
+      assert.doesNotMatch(indexHtml, /Design mockup/);
+      assert.doesNotMatch(indexHtml, /mockups\.css/);
+      assert.doesNotMatch(indexHtml, /charts\.js/);
 
       const fxJs = readFileSync(path.join(tmp, "assets/fx.js"), "utf8");
       assert.match(fxJs, /prefers-reduced-motion:\s*reduce/);
       assert.doesNotMatch(fxJs, /\[data-clone\]/);
 
       const siteCss = readFileSync(path.join(tmp, "assets/site.css"), "utf8");
-      assert.match(siteCss, /\.hx-browser\s+\.chart-end[^}]*\{[^}]*display:\s*none/);
       assert.match(siteCss, /overflow-wrap:\s*anywhere/);
 
       const securityBuiltHtml = readFileSync(path.join(tmp, "guides/security/index.html"), "utf8");
@@ -431,6 +453,10 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<div class="ways is-one">/);
       assert.doesNotMatch(indexHtml, /ways is-3/);
       assert.match(indexHtml, /Your own Cloudflare account, or your machine/);
+      assert.match(indexHtml, /<td class="n">\$0 to \$15<\/td>/);
+      assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15<\/dd>/);
+      assert.doesNotMatch(indexHtml, /\$0 to \$15 on Cloudflare or Docker/);
+      assert.doesNotMatch(indexHtml, /On Railway or PikaPods you also pay the host/);
       assert.doesNotMatch(indexHtml, /railway|pikapods/i);
 
       const pickerHtml = readFileSync(path.join(outDir, "guides/index.html"), "utf8");
@@ -498,13 +524,27 @@ describe("buildSite end-to-end", () => {
       assert.equal((waysSection[1].match(/<dt>Your data<\/dt>/g) || []).length, 3);
       assert.match(waysSection[1], /On Railway&#39;s servers, in your account|On Railway's servers, in your account/);
       assert.match(waysSection[1], /On PikaPods&#39; servers, in your account|On PikaPods' servers, in your account/);
+      assert.match(waysSection[1], /Click Redeploy, or turn on Railway&#39;s Image Auto Updates|Click Redeploy, or turn on Railway's Image Auto Updates/);
+      assert.match(waysSection[1], /Automatic updates by PikaPods on stable releases/);
       assert.match(waysSection[1], /On your own disk/);
       assert.doesNotMatch(waysSection[1], /OpenBursar receives a share/);
+
+      assert.match(indexHtml, /<td class="n">\$0 to \$15 on Cloudflare or Docker<\/td>/);
+      assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15 on Cloudflare or Docker<\/dd>/);
+      assert.match(
+        indexHtml,
+        /Cloudflare&#39;s optional Workers Paid plan is \$5 a month\. On Railway or PikaPods you also pay the host, about \$60 or \$24 to \$28 a year\.|Cloudflare's optional Workers Paid plan is \$5 a month\. On Railway or PikaPods you also pay the host, about \$60 or \$24 to \$28 a year\./
+      );
 
       assert.equal(
         (indexHtml.match(/Your own Cloudflare account, a host you choose, or your machine/g) || []).length,
         2
       );
+
+      const siteCss = readFileSync(path.join(outDirNoDisc, "assets/site.css"), "utf8");
+      assert.match(siteCss, /\.opts\.is-hosted\s*\{\s*grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\);/);
+      assert.match(siteCss, /\.opts\.is-hosted\s*>\s*\.opt:nth-child\(-n\+3\)\s*\{\s*grid-column:\s*span 2;/);
+      assert.match(siteCss, /\.opts\.is-hosted\s*>\s*\.opt:nth-child\(n\+4\)\s*\{\s*grid-column:\s*span 3;/);
 
       const pickerHtml = readFileSync(path.join(outDirNoDisc, "guides/index.html"), "utf8");
       assert.match(pickerHtml, /<div class="opts is-hosted">/);
@@ -538,6 +578,23 @@ describe("buildSite end-to-end", () => {
       assert.match(
         indexWithDisc,
         /<div class="ways is-3">[\s\S]*?<\/div>\s*<p class="cmp-note">OpenBursar receives a share of what you pay PikaPods\.<\/p>/
+      );
+
+      // Verify compare footnote derives annual host costs from guide front matter
+      const outDirCustomCost = path.join(tmpRoot, "dist-custom-cost");
+      writeFileSync(
+        path.join(docsDir, "railway.md"),
+        '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Pro plan is $10 a month"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
+      );
+      writeFileSync(
+        path.join(docsDir, "pikapods.md"),
+        '---\nslug: "pikapods"\ntitle: "Start on PikaPods"\ntime: "About 5 minutes"\ncost: "About $3.00 to $4.00/mo"\npicker: true\n---\n\n# Start on PikaPods\n\nBody.\n'
+      );
+      buildSite({ root, docsDir, outDir: outDirCustomCost, includeHosted: true });
+      const indexCustomCost = readFileSync(path.join(outDirCustomCost, "index.html"), "utf8");
+      assert.match(
+        indexCustomCost,
+        /On Railway or PikaPods you also pay the host, about \$120 or \$36 to \$48 a year\./
       );
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });

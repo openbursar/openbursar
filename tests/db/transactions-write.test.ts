@@ -30,18 +30,73 @@ async function seedSmall() {
   return id;
 }
 
+const ISO_UTC_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
 describe("review state and sync", () => {
-  test("a newly synced transaction is unreviewed, and a re-sync keeps its reviewed_at", async () => {
+  test("first import marks transactions reviewed; subsequent sync leaves new ones unreviewed and preserves existing reviewed_at", async () => {
     const id = await seedSmall();
-    assert.equal(await reviewedAt("t1"), null);
-    await setTransactionsReviewed([await idOf("t1")], true);
-    const stamp = await reviewedAt("t1");
-    assert.match(stamp!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t1", -11.5, { pending: true }), tx("t5", -5)] } });
+    for (const ext of ["t1", "t2", "t3", "t4"]) {
+      assert.match((await reviewedAt(ext))!, ISO_UTC_RE, `${ext} reviewed on first import`);
+    }
+    assert.equal(await countUnreviewed(), 0);
+
+    const t1Stamp = await reviewedAt("t1");
+    // Owner manually un-reviews t2; subsequent sync must preserve both t1's timestamp and t2's null.
+    await setTransactionsReviewed([await idOf("t2")], false);
+    assert.equal(await reviewedAt("t2"), null);
+
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t1", -11.5, { pending: true }), tx("t2", -20), tx("t5", -5)] } });
     await syncConnection(id, "cron");
     assert.equal((await T`select amount_cents from fin_transactions where external_id = 't1'`)[0].amount_cents, -1150, "the row did change");
-    assert.equal(await reviewedAt("t1"), stamp);
+    assert.equal(await reviewedAt("t1"), t1Stamp);
+    assert.equal(await reviewedAt("t2"), null);
     assert.equal(await reviewedAt("t5"), null);
+  });
+
+  test("a brand-new account added in a later sync has its first batch marked reviewed", async () => {
+    const id = await seedSmall();
+    fake.onSync = () => ({
+      accounts: [
+        { externalId: "a1", name: "Fake Checking", type: "depository", currency: "USD", current: 100, available: 100 },
+        { externalId: "a2", name: "Fake Savings", type: "depository", currency: "USD", current: 500, available: 500 },
+      ],
+      cursor: { n: 2 },
+      transactions: {
+        upsert: [
+          tx("t5", -5),
+          tx("s1", -15, { accountExternalId: "a2" }),
+          tx("s2", -25, { accountExternalId: "a2" }),
+        ],
+      },
+    });
+    await syncConnection(id, "cron");
+    assert.equal(await reviewedAt("t5"), null, "existing account's new transaction is unreviewed");
+    assert.match((await reviewedAt("s1"))!, ISO_UTC_RE, "new account's first batch is reviewed");
+    assert.match((await reviewedAt("s2"))!, ISO_UTC_RE, "new account's first batch is reviewed");
+    assert.equal(await countUnreviewed(), 1);
+  });
+
+  test("Plaid PRODUCT_NOT_READY: account created with no transactions, then first tx batch is marked reviewed", async () => {
+    const id = await createConnection("fake", { externalId: "fake-pnr", institution: "Fake Bank", secret: "tok" });
+    fake.onSync = () => baseBatch({ transactions: undefined });
+    await syncConnection(id, "connect");
+    assert.equal(await countUnreviewed(), 0);
+
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t1", -10), tx("t2", -20)] } });
+    await syncConnection(id, "webhook");
+    assert.match((await reviewedAt("t1"))!, ISO_UTC_RE);
+    assert.match((await reviewedAt("t2"))!, ISO_UTC_RE);
+    assert.equal(await countUnreviewed(), 0);
+
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("t3", -30)] } });
+    await syncConnection(id, "cron");
+    assert.equal(await reviewedAt("t3"), null);
+    assert.equal(await countUnreviewed(), 1);
+  });
+
+  test("demo seed marks all initial transactions reviewed (countUnreviewed === 0)", async () => {
+    await seedDemo();
+    assert.equal(await countUnreviewed(), 0);
   });
 });
 
@@ -73,8 +128,9 @@ describe("setTransactionCategories", () => {
     await assert.rejects(() => setTransactionCategories([{ id: a, key: "TRAVEL" }, { id: a, key: "MEDICAL" }]), /Duplicate/);
     await assert.rejects(() => setTransactionsReviewed(Array.from({ length: 101 }, (_, i) => `x${i}`), true), /At most 100/);
     await assert.rejects(() => setTransactionsReviewed([a, a], true), /Duplicate/);
+    const beforeRev = await reviewedAt("t1");
     for (const bad of ["false", "true", 0, 1, null, undefined]) await assert.rejects(() => setTransactionsReviewed([a], bad as never), /true or false/, String(bad));
-    assert.equal(await reviewedAt("t1"), null, "a non-boolean never writes");
+    assert.equal(await reviewedAt("t1"), beforeRev, "a non-boolean never writes");
   });
 
   test("an unknown category key is rejected before any write", async () => {
@@ -132,10 +188,14 @@ describe("setTransactionCategories", () => {
 describe("review count and filter", () => {
   test("setTransactionsReviewed, countUnreviewed and the reviewed filter agree; pending and transfers are excluded", async () => {
     const id = await createConnection("fake", { externalId: "fake-1", institution: "Fake Bank", secret: "tok" });
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("seed0", -1)] } });
+    await syncConnection(id, "connect");
+    const seed0 = await idOf("seed0");
+
     fake.onSync = () => baseBatch({ transactions: { upsert: [
       tx("t1", -10), tx("t2", -20), tx("t3", -30), tx("pend", -5, { pending: true }), tx("xfer", -50, { isTransfer: true }), tx("xrule", -60),
     ] } });
-    await syncConnection(id, "connect");
+    await syncConnection(id, "cron");
     // A rule-driven transfer (is_transfer_rule overrides the provider flag), and a provider transfer flipped back by a rule.
     await W`update fin_transactions set is_transfer_rule = 1 where external_id = 'xrule'`;
     const flagged = Number((await T`select count(*) as n from fin_transactions where is_transfer = 1`)[0].n);
@@ -145,7 +205,7 @@ describe("review count and filter", () => {
     const expectIds = (await Promise.all(["t1", "t2", "t3"].map(idOf))).sort();
     assert.deepEqual(await toReview(), expectIds, "pending and both transfers are not 'to review'");
     assert.equal(await countUnreviewed(), 3);
-    assert.deepEqual(await filterIds(true), []);
+    assert.deepEqual(await filterIds(true), [seed0]);
 
     const [t1, t2] = [await idOf("t1"), await idOf("t2")];
     const res = await setTransactionsReviewed([t1, t2, "ghost"], true);
@@ -154,12 +214,12 @@ describe("review count and filter", () => {
     assert.deepEqual(res.previous, [{ id: t1, reviewed_at: null }, { id: t2, reviewed_at: null }]);
     assert.equal(await countUnreviewed(), 1);
     assert.deepEqual(await toReview(), [await idOf("t3")]);
-    assert.deepEqual((await filterIds(true)).sort(), [t1, t2].sort());
+    assert.deepEqual((await filterIds(true)).sort(), [seed0, t1, t2].sort());
 
     // Marking a pending row or a transfer reviewed does not change the unreviewed count; un-marking restores.
     await setTransactionsReviewed([await idOf("pend"), await idOf("xfer")], true);
     assert.equal(await countUnreviewed(), 1);
-    assert.deepEqual((await filterIds(true)).length, 4);
+    assert.deepEqual((await filterIds(true)).length, 5);
     const back = await setTransactionsReviewed([t1, t2], false);
     assert.equal(back.previous.every((p) => typeof p.reviewed_at === "string"), true);
     assert.equal(await countUnreviewed(), 3);
@@ -171,8 +231,10 @@ describe("review count and filter", () => {
 
   test("coalesce semantics: a provider transfer that a rule flips back (is_transfer = 1, is_transfer_rule = 0) is to review", async () => {
     const id = await createConnection("fake", { externalId: "fake-1", institution: "Fake Bank", secret: "tok" });
-    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("plain", -10), tx("xback", -70, { isTransfer: true }), tx("xstay", -80, { isTransfer: true })] } });
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("seed0", -1)] } });
     await syncConnection(id, "connect");
+    fake.onSync = () => baseBatch({ transactions: { upsert: [tx("plain", -10), tx("xback", -70, { isTransfer: true }), tx("xstay", -80, { isTransfer: true })] } });
+    await syncConnection(id, "cron");
     await W`update fin_transactions set is_transfer_rule = 0 where external_id = 'xback'`;
     const row = (await T`select is_transfer, is_transfer_rule from fin_transactions where external_id = 'xback'`)[0];
     assert.equal(Number(row.is_transfer), 1, "provider flag is stored as a transfer");
