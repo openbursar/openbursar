@@ -169,13 +169,17 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
     setOpenPopId(null);
     try {
       if (applyMerchant && key !== null) {
-        await postJson("/actions/merchant-category", { merchant: row.merchant, category: key });
+        const res = await postJson<{ previousCategory?: string | null }>("/actions/merchant-category", {
+          merchant: row.merchant,
+          category: key,
+        });
+        const previousCategory = typeof res.previousCategory === "string" ? res.previousCategory : null;
         const prevById = new Map(rows.filter((r) => r.merchant === row.merchant).map((r) => [r.id, r.category]));
         setRows((cur) => cur.map((r) => (r.merchant === row.merchant ? { ...r, category: key } : r)));
         const label = catLookup.label(key);
         const message = `Always categorizing ${row.merchant} as ${label}.`;
         const undo = async () => {
-          await postJson("/actions/merchant-category", { merchant: row.merchant, category: null });
+          await postJson("/actions/merchant-category", { merchant: row.merchant, category: previousCategory });
           setRows((cur) => cur.map((r) => (prevById.has(r.id) ? { ...r, category: prevById.get(r.id) ?? null } : r)));
         };
         if (!opts?.silent) {
