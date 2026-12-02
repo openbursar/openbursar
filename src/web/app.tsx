@@ -63,10 +63,10 @@ export function createWeb() {
   // ---- pages ----
   const toLogin = (c: C) => c.redirect(`/login?next=${encodeURIComponent(c.req.path + new URL(c.req.url).search)}`);
   /** A page inside the app frame (masthead + nav row, tab bar on phone). */
-  const appPage = (title: string, Page: (c: C) => Promise<Child | Response>) => async (c: C) => {
+  const appPage = (title: string, Page: (c: C) => Promise<Child | Response>, { wide = false }: { wide?: boolean } = {}) => async (c: C) => {
     if (!c.get("owner")) return toLogin(c);
     const page = await Page(c);
-    return page instanceof Response ? page : render(c, title, <AppShell c={c}>{page}</AppShell>);
+    return page instanceof Response ? page : render(c, title, <AppShell c={c} wide={wide}>{page}</AppShell>);
   };
   /** A page on its own (setup, sign-in, consent). */
   const barePage = (title: string, Page: (c: C) => Child | Response | Promise<Child | Response>, { auth }: { auth: boolean }) => async (c: C) => {
@@ -76,7 +76,7 @@ export function createWeb() {
   };
 
   web.get("/", appPage("Overview", OverviewPage));
-  web.get("/transactions", appPage("Transactions", TransactionsPage));
+  web.get("/transactions", appPage("Transactions", TransactionsPage, { wide: true }));
   web.get("/spending", appPage("Spending", SpendingPage));
   web.get("/investments", appPage("Investments", InvestmentsPage));
   web.get("/settings", appPage("Settings", SettingsPage));
