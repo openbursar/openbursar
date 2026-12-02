@@ -1,0 +1,36 @@
+name: Request a feature
+description: Describe a specific, well-defined change to OpenBursar
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Not sure yet? Start in [Ideas](https://github.com/openbursar/openbursar/discussions/new?category=ideas), where others can weigh in. Use this form when you can say exactly what should change.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem you have
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like to happen
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do today instead
+    validations:
+      required: false
+
+  - type: textarea
+    id: audience
+    attributes:
+      label: Who else this helps
+    validations:
+      required: false
