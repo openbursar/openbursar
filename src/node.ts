@@ -24,6 +24,7 @@ import { runMcpStdio } from "./mcp-stdio";
 import { createWaitUntil } from "../lib/runtime/wait-until";
 import { runScheduledSync } from "../lib/sync";
 import { createWorker } from "./app";
+import { SECURITY_HEADERS } from "./security-headers";
 import { web } from "./web/app";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -104,6 +105,8 @@ async function main() {
         if (f) {
           const immutable = /^\/fonts\/[^/]+-\d+(?:\.\d+)*\.woff2$/.test(pathname);
           res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            "content-security-policy": "frame-ancestors 'none'",
             "content-type": MIME[extname(f.file).toLowerCase()] ?? "application/octet-stream",
             "content-length": f.size,
             "cache-control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
@@ -115,7 +118,7 @@ async function main() {
       await send(res, await worker.fetch(toRequest(req, origin), env as never, bg.ctx), head);
     } catch (e) {
       console.error("request failed:", e);
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+      if (!res.headersSent) res.writeHead(500, { ...SECURITY_HEADERS, "content-security-policy": "frame-ancestors 'none'", "content-type": "text/plain" });
       res.end("Internal error");
     }
   });

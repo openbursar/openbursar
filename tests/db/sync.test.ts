@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { decrypt } from "../../lib/crypto";
 import { demoProvider } from "../../lib/providers/demo";
 import { ProviderError } from "../../lib/providers";
-import { createConnection, disconnectConnection, syncAll, syncConnection } from "../../lib/sync";
+import { ConnectionNotFoundError, createConnection, disconnectConnection, syncAll, syncConnection } from "../../lib/sync";
 import { baseBatch, deferred, makeFake } from "../helpers/fake-provider";
 
 const fake = makeFake();
@@ -245,6 +245,14 @@ describe("applyBatch semantics (via a fake provider)", () => {
     await T`update fin_connections set provider = 'does-not-exist' where id = ${id}`;
     const res2 = await syncAll("cron");
     assert.match(res2[0].errors[0], /Unknown provider/);
+  });
+
+  test("syncAll with unknown connectionId rejects with ConnectionNotFoundError and inserts no fin_sync_runs row", async () => {
+    await assert.rejects(
+      syncAll("refresh", { connectionId: "no-such-conn" }),
+      (e: unknown) => e instanceof ConnectionNotFoundError && /Connection not found: no-such-conn/.test(e.message),
+    );
+    assert.equal(await count("sync_runs"), 0);
   });
 });
 

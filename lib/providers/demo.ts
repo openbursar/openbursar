@@ -185,15 +185,33 @@ export const demoProvider: Provider<Record<string, never>> = {
       batch.investmentTransactions = invTx;
     }
 
-    const recurring: RecurringIn[] = BILLS.map(([m, c, , amt, dom, acct]) => ({
-      externalId: `bill-${m}`, accountExternalId: acct, direction: "outflow", description: m.toUpperCase(), merchant: m, category: c,
-      frequency: "MONTHLY", averageAmount: -amt, lastAmount: -amt, firstDate: epoch, lastDate: addDays(nextOn(ctx.today, dom), -30),
-      predictedNextDate: nextOn(ctx.today, dom), isActive: true, status: "MATURE",
-    }));
+    const recurringDoms = new Set([1, 15, ...BILLS.map((b) => b[4])]);
+    const stats = new Map<string, { firstDate: string; lastDate: string; sum: number; count: number; lastAmount: number }>();
+    for (let d = epoch; d <= ctx.today; d = addDays(d, 1)) {
+      if (!recurringDoms.has(Number(d.slice(8, 10)))) continue;
+      for (const tx of transactionsFor(d)) {
+        if (!tx.merchant) continue;
+        const s = stats.get(tx.merchant);
+        if (!s) stats.set(tx.merchant, { firstDate: d, lastDate: d, sum: tx.amount, count: 1, lastAmount: tx.amount });
+        else { s.lastDate = d; s.sum += tx.amount; s.count++; s.lastAmount = tx.amount; }
+      }
+    }
+
+    const recurring: RecurringIn[] = BILLS.map(([m, c, , amt, dom, acct]) => {
+      const s = stats.get(m);
+      return {
+        externalId: `bill-${m}`, accountExternalId: acct, direction: "outflow", description: m.toUpperCase(), merchant: m, category: c,
+        frequency: "MONTHLY", averageAmount: s ? r2(s.sum / s.count) : -amt, lastAmount: s ? s.lastAmount : -amt,
+        firstDate: s?.firstDate ?? epoch, lastDate: s?.lastDate ?? addDays(nextOn(ctx.today, dom), -30),
+        predictedNextDate: nextOn(ctx.today, dom), isActive: true, status: "MATURE",
+      };
+    });
+    const pay = stats.get("Acme Corp Payroll");
     recurring.push({
       externalId: "payroll", accountExternalId: "chk", direction: "inflow", description: "ACME CORP PAYROLL", merchant: "Acme Corp Payroll",
-      category: "INCOME", frequency: "SEMI_MONTHLY", averageAmount: 6150, lastAmount: 6150, firstDate: epoch,
-      lastDate: addDays(ctx.today, -10), predictedNextDate: nextOn(ctx.today, Number(ctx.today.slice(8)) < 15 ? 15 : 1), isActive: true, status: "MATURE",
+      category: "INCOME", frequency: "SEMI_MONTHLY", averageAmount: pay ? r2(pay.sum / pay.count) : 6150, lastAmount: pay ? pay.lastAmount : 6150,
+      firstDate: pay?.firstDate ?? epoch, lastDate: pay?.lastDate ?? addDays(ctx.today, -10),
+      predictedNextDate: nextOn(ctx.today, Number(ctx.today.slice(8)) < 15 ? 15 : 1), isActive: true, status: "MATURE",
     });
     batch.recurring = recurring;
     return batch;

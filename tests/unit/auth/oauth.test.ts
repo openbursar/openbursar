@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { Client, ORIGIN, PASSPHRASE, startWorker, type Harness } from "../../helpers/worker-harness";
 import { VirtualAuthenticator } from "../../helpers/virtual-authenticator";
+import { withSecurityHeaders } from "../../../src/security-headers";
 
 const RPID = new URL(ORIGIN).hostname;
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
@@ -267,5 +268,28 @@ describe("tokens and the MCP endpoint", () => {
     assert.equal(r.json.error, "invalid_grant");
     const grants = (await owner.req("/__test/grants")).json as { id: string }[];
     assert.equal(grants.some((x) => x.id === grantId), false, "gone from the list");
+  });
+
+  it("withSecurityHeaders preserves multiple Set-Cookie headers, immutable redirects, and existing CSP", () => {
+    const h1 = new Headers({ "content-type": "text/plain" });
+    h1.append("set-cookie", "a=1; Path=/; HttpOnly");
+    h1.append("set-cookie", "b=2; Path=/; HttpOnly");
+    const wrapped = withSecurityHeaders(new Response("ok", { status: 200, headers: h1 }));
+    assert.deepEqual(wrapped.headers.getSetCookie(), ["a=1; Path=/; HttpOnly", "b=2; Path=/; HttpOnly"]);
+    assert.equal(wrapped.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(wrapped.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    assert.equal(wrapped.headers.get("x-frame-options"), "DENY");
+    assert.equal(wrapped.headers.get("content-security-policy"), "frame-ancestors 'none'");
+
+    const redir = withSecurityHeaders(Response.redirect("https://example.com/login", 302));
+    assert.equal(redir.status, 302);
+    assert.equal(redir.headers.get("location"), "https://example.com/login");
+    assert.equal(redir.headers.get("x-frame-options"), "DENY");
+
+    const custom = withSecurityHeaders(new Response("ok", {
+      status: 200,
+      headers: { "content-security-policy": "default-src 'none'; frame-ancestors 'none'" },
+    }));
+    assert.equal(custom.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
   });
 });
