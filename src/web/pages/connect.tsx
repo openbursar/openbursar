@@ -71,7 +71,7 @@ export async function ConnectAiPage(c: C) {
             <li className="said">Which subscriptions renew in the next two weeks?</li>
           </ul>
           <div className="se-foot">
-            <p className="said">Read-only: {toolCount} {toolCount === 1 ? "tool" : "tools"}, none can move money.</p>
+            <p className="said">{toolCount} {toolCount === 1 ? "tool" : "tools"}. None can edit your data or move money.</p>
             <a className="card-link" href="/settings#ai">See and revoke connected apps</a>
           </div>
         </div>

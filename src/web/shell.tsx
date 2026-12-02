@@ -1,13 +1,12 @@
 // The signed-in app frame: masthead, nav row, phone tab bar, sync status. Wraps the pages that were the (app) route group.
 import type { Child } from "hono/jsx";
 import { all, sql } from "@/lib/db";
-import { listPasskeys } from "@/lib/auth/store";
 import { prefs, rememberOrigin } from "@/lib/settings";
 import { providerConfig } from "@/lib/providers";
 import { plaidProvider } from "@/lib/providers/plaid";
-import { authEnv, requestOrigin } from "@/lib/owner";
-import { dataChecks } from "@/lib/setup";
+import { requestOrigin } from "@/lib/owner";
 import { countUnreviewed } from "@/lib/transactions";
+import { setupChecklistProgress } from "../ui/setup";
 import { formatSetupReminder, formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
 import type { C } from "./ctx";
 
@@ -25,17 +24,7 @@ export async function AppShell({ c, wide = false, children }: { c: C; wide?: boo
   const syncConns = conns.map((c) => ({ status: String(c.status), last_synced_at: c.last_synced_at, syncing: !!c.syncing }));
   const sandbox = plaid.config?.env === "sandbox";
   const setupLine = conns.length === 0
-    ? await Promise.all([
-        listPasskeys(authEnv().DB).catch(() => []),
-        dataChecks(),
-      ]).then(([passkeys, data]) =>
-        formatSetupReminder({
-          hasConnection: false,
-          hasPasskey: passkeys.length > 0,
-          hasDataSource: data.configured.length > 0,
-          hasMcp: !!data.mcp,
-        }),
-      )
+    ? await setupChecklistProgress(true).then(({ done, total }) => formatSetupReminder(done, total))
     : null;
   const syncLine = setupLine ?? formatSyncLine(syncConns, p.timezone);
   const longSync = isLongSync(syncLine, sandbox);

@@ -49,8 +49,9 @@ The setup checklist offers:
 
 - **Plaid (default):** banks, cards and brokerages in one, with up to 24 months of history and categories. Paste your keys from [dashboard.plaid.com](https://dashboard.plaid.com) and click **Test and save keys**. Sandbox works right away; for real accounts, apply for Plaid's free [Trial plan](https://plaid.com/docs/account/billing/#trial-plans) (US and Canada, up to 10 bank connections). Approval is usually quick. See [Plaid: from Sandbox to Production](plaid.md).
 - **SimpleFIN + SnapTrade:** no approval needed. SimpleFIN costs about $15/year and covers banks and cards ([SimpleFIN](simplefin.md)); SnapTrade Personal is free and covers brokerages ([SnapTrade (investments)](snaptrade.md)). You paste each one's token or keys in **Settings → Data sources**.
-- **CSV import:** for exports from a bank, Mint, YNAB or Quicken. See [Importing CSV files](csv-import.md).
 - **Demo data:** a fictional household with 13 months of history, to try everything before you connect a bank. Remove it in Settings whenever you like.
+
+You can also bring in CSV exports from a bank, Mint, YNAB or Quicken anytime from **Import** (or **Settings → Data sources**); see [Importing CSV files](csv-import.md).
 
 ## 4. Connect an account
 

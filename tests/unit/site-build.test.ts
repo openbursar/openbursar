@@ -102,8 +102,8 @@ describe("renderGuideArticle & markdown helpers", () => {
       ["plaid.md", "plaid"],
       ["setup.md", "cloudflare"],
     ]);
-    assert.equal(rewriteHref("plaid.md#production", slugs), "/guides/plaid#production");
-    assert.equal(rewriteHref("./setup.md", slugs), "/guides/cloudflare");
+    assert.equal(rewriteHref("plaid.md#production", slugs), "/guides/plaid/#production");
+    assert.equal(rewriteHref("./setup.md", slugs), "/guides/cloudflare/");
     assert.equal(rewriteHref("../README.md", slugs), "https://github.com/openbursar/openbursar#readme");
     assert.equal(rewriteHref("security.md", slugs), "https://github.com/openbursar/openbursar/blob/main/docs/security.md");
     assert.equal(rewriteHref("samples/bank.csv", slugs), "https://github.com/openbursar/openbursar/blob/main/docs/samples/bank.csv");
@@ -118,21 +118,24 @@ describe("renderGuideArticle & markdown helpers", () => {
       body: "See [plaid.md](plaid.md) or [custom label](plaid.md).",
       guideSlugs: guideMeta,
     });
-    assert.match(html, /<a href="\/guides\/plaid">Connect Plaid<\/a>/);
-    assert.match(html, /<a href="\/guides\/plaid">custom label<\/a>/);
+    assert.match(html, /<a href="\/guides\/plaid\/">Connect Plaid<\/a>/);
+    assert.match(html, /<a href="\/guides\/plaid\/">custom label<\/a>/);
     assert.doesNotMatch(html, />plaid\.md</);
   });
 });
 
 describe("checkSiteLinks", () => {
-  it("reports broken links and broken anchors", () => {
+  it("reports broken links, broken anchors, and guide links missing trailing slash", () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ob-links-"));
     try {
-      writeFileSync(path.join(tmp, "index.html"), '<a href="/missing">x</a><a href="#nope">y</a><a href="#ok">z</a><h2 id="ok">Ok</h2>');
+      mkdirSync(path.join(tmp, "guides"), { recursive: true });
+      writeFileSync(path.join(tmp, "guides/index.html"), "<h1>Guides</h1>");
+      writeFileSync(path.join(tmp, "index.html"), '<a href="/missing">x</a><a href="#nope">y</a><a href="#ok">z</a><a href="/guides">g</a><h2 id="ok">Ok</h2>');
       const problems = checkSiteLinks(tmp);
-      assert.equal(problems.length, 2);
+      assert.equal(problems.length, 3);
       assert.match(problems[0], /broken link "\/missing"/);
       assert.match(problems[1], /broken anchor "#nope"/);
+      assert.match(problems[2], /missing trailing slash/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -167,8 +170,20 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "assets/fx.js")), true);
       assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
+      assert.equal(existsSync(path.join(tmp, "favicon.svg")), true);
+      assert.equal(existsSync(path.join(tmp, "favicon.ico")), true);
 
       const indexHtml = readFileSync(path.join(tmp, "index.html"), "utf8");
+      assert.match(indexHtml, /<link rel="canonical" href="https:\/\/openbursar\.app\/">/);
+      assert.match(indexHtml, /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml">/);
+      assert.match(indexHtml, /<link rel="icon" href="\/favicon\.ico" sizes="any">/);
+      assert.match(indexHtml, /<meta property="og:site_name" content="OpenBursar">/);
+      assert.match(indexHtml, /<meta property="og:type" content="website">/);
+      assert.match(indexHtml, /<meta property="og:title" content="[^"]+">/);
+      assert.match(indexHtml, /<meta property="og:description" content="[^"]+">/);
+      assert.match(indexHtml, /<meta property="og:url" content="https:\/\/openbursar\.app\/">/);
+      assert.match(indexHtml, /<meta name="twitter:card" content="summary">/);
+      assert.doesNotMatch(indexHtml, /<a>Recurring<\/a>/);
       assert.match(indexHtml, /<div class="lp">/);
       assert.match(indexHtml, /Let the AI <em>you already use<\/em> <span class="h1-tail">read your finances\.<\/span>/);
       assert.match(indexHtml, /id="ways"/);
@@ -188,7 +203,8 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<a href="\/#compare">Compare<\/a>/);
       assert.match(indexHtml, /<b>Monarch<\/b><span>Core plan<\/span>[\s\S]*?Official connector to your own assistant, read-only or read and write/);
       assert.match(indexHtml, /<b>YNAB<\/b><span>Subscription<\/span>[\s\S]*?Official connector to your own assistant, read-only or read and write/);
-      assert.match(indexHtml, /Open source: your own rules, saved queries and plugins/);
+      assert.match(indexHtml, /Open source: your own categories, rules, saved queries and plugins/);
+      assert.match(indexHtml, /Add your own categories, rules, saved queries and plugins\./);
       assert.match(indexHtml, /checked on 2 December 2026/);
       assert.match(indexHtml, /CSV or demo data/);
       assert.match(indexHtml, /\$15 a year/);
@@ -197,7 +213,6 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(indexHtml, /MIT licence/);
 
       assert.doesNotMatch(indexHtml, /Not stated on its site/);
-      assert.doesNotMatch(indexHtml, /your own categories/);
       assert.doesNotMatch(indexHtml, /Set it up with your AI/);
       assert.doesNotMatch(indexHtml, /Reserved: hosted option/);
       assert.doesNotMatch(indexHtml, /Terminal installer/);
@@ -211,6 +226,12 @@ describe("buildSite end-to-end", () => {
 
       const siteCss = readFileSync(path.join(tmp, "assets/site.css"), "utf8");
       assert.match(siteCss, /\.hx-browser\s+\.chart-end[^}]*\{[^}]*display:\s*none/);
+      assert.match(siteCss, /overflow-wrap:\s*anywhere/);
+
+      const securityBuiltHtml = readFileSync(path.join(tmp, "guides/security/index.html"), "utf8");
+      assert.match(securityBuiltHtml, /<meta name="description" content="[^"]+">/);
+      assert.match(securityBuiltHtml, /<link rel="canonical" href="https:\/\/openbursar\.app\/guides\/security\/">/);
+      assert.match(securityBuiltHtml, /<meta property="og:url" content="https:\/\/openbursar\.app\/guides\/security\/">/);
 
       const pickerHtml = readFileSync(path.join(tmp, "guides/index.html"), "utf8");
       assert.doesNotMatch(pickerHtml, /\/assets\/fx\.js/);
@@ -259,10 +280,38 @@ describe("buildSite end-to-end", () => {
       assert.match(securityHtml, /<h1>Security model<\/h1>/);
 
       const cloudflareHtml = readFileSync(path.join(outDir, "guides/cloudflare/index.html"), "utf8");
-      assert.match(cloudflareHtml, /href="\/guides\/security"/);
+      assert.match(cloudflareHtml, /href="\/guides\/security\/"/);
 
       const pickerHtml = readFileSync(path.join(outDir, "guides/index.html"), "utf8");
       assert.doesNotMatch(pickerHtml, /"security":/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("uses meta.description for meta/og description without rendering an outcome box", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-meta-desc-"));
+    try {
+      const root = path.resolve(import.meta.dirname, "../..");
+      const docsDir = path.join(tmpRoot, "docs");
+      const outDir = path.join(tmpRoot, "dist-site");
+      mkdirSync(docsDir, { recursive: true });
+      writeFileSync(
+        path.join(docsDir, "custom.md"),
+        '---\nslug: "custom"\ntitle: "Custom Guide"\ndescription: "Custom summary for search and social."\n---\n\n# Custom Guide\n\nBody text.\n'
+      );
+
+      const { guides, linkProblems } = buildSite({ root, docsDir, outDir });
+      assert.deepEqual(guides, ["custom"]);
+      assert.deepEqual(
+        linkProblems.filter((p) => p.includes("/guides/custom")),
+        []
+      );
+
+      const customHtml = readFileSync(path.join(outDir, "guides/custom/index.html"), "utf8");
+      assert.match(customHtml, /<meta name="description" content="Custom summary for search and social\.">/);
+      assert.match(customHtml, /<meta property="og:description" content="Custom summary for search and social\.">/);
+      assert.doesNotMatch(customHtml, /You&#39;ll finish with|You'll finish with/);
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }

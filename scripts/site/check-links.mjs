@@ -78,6 +78,10 @@ export function checkSiteLinks(distDir) {
       const pathPart = hashIdx === -1 ? rawHref : rawHref.slice(0, hashIdx);
       const anchor = hashIdx === -1 ? "" : rawHref.slice(hashIdx + 1);
 
+      if (pathPart === "/guides" || (pathPart.startsWith("/guides/") && !pathPart.endsWith("/"))) {
+        problems.push(`${relFile}: guide link "${rawHref}" is missing trailing slash`);
+      }
+
       const targetFile = resolveTargetFile(absDist, file, pathPart);
       if (!targetFile) {
         problems.push(`${relFile}: broken link "${rawHref}" (target not found)`);

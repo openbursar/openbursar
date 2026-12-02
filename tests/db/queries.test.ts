@@ -394,4 +394,49 @@ describe("spending scope", () => {
       await T`delete from fin_accounts where id in (${eurAcct.id}, ${nullAcct.id})`;
     }
   });
+
+  test("MCP refresh with unknown connection_id returns Connection not found without FK error; query_sql lists agent_data", async () => {
+    const rpc = async (method: string, params: Record<string, unknown>, id: number) => {
+      const res = await serveMcp(new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      }), buildServer);
+      assert.equal(res.status, 200);
+      return (await res.json()) as { result: any };
+    };
+
+    const list = await rpc("tools/list", {}, 1);
+    const querySql = (list.result.tools as { name: string; description: string }[]).find((t) => t.name === "query_sql");
+    assert.ok(querySql, "query_sql tool is listed");
+    assert.match(querySql.description, /agent_data\(/);
+
+    const refreshRes = await rpc("tools/call", { name: "refresh", arguments: { connection_id: "no-such-conn" } }, 2);
+    assert.equal(refreshRes.result.isError, true);
+    const text = refreshRes.result.content[0].text as string;
+    assert.match(text, /Connection not found: no-such-conn/);
+    assert.doesNotMatch(text, /FOREIGN KEY/i);
+  });
+
+  test("overview.spending.top_categories_this_month excludes zero-spent categories like INCOME", async () => {
+    const o = await q.overview();
+    assert.ok(o.spending.top_categories_this_month.length > 0);
+    assert.ok(o.spending.top_categories_this_month.every((c) => Number(c.spent) > 0));
+    assert.ok(!o.spending.top_categories_this_month.some((c) => c.category === "INCOME"));
+  });
+
+  test("demo recurring streams match actual demo agent_transactions dates and amounts", async () => {
+    const rec = await q.recurring();
+    for (const merchant of ["PG&E", "Parkside Apartments", "Acme Corp Payroll"]) {
+      const stream = rec.streams.find((s) => s.merchant === merchant);
+      assert.ok(stream, `stream for ${merchant}`);
+      const rows = await T`select date, amount from agent_transactions where merchant = ${merchant} order by date asc`;
+      assert.ok(rows.length > 0, `transactions for ${merchant}`);
+      const last = rows[rows.length - 1];
+      const avg = rows.reduce((s, r) => s + Number(r.amount), 0) / rows.length;
+      assert.equal(stream.last_date, last.date, `${merchant} last_date`);
+      near(Number(stream.last_amount), Number(last.amount), `${merchant} last_amount`);
+      near(Number(stream.average_amount), avg, `${merchant} average_amount`);
+    }
+  });
 });
