@@ -15,7 +15,7 @@ import { providerCtx, ProviderError } from "@/lib/providers";
 import { createSandboxItem, plaidProvider } from "@/lib/providers/plaid";
 import { demoProvider } from "@/lib/providers/demo";
 import { listCategories } from "@/lib/categories";
-import { applyRulesToAll, deleteRuleRow, insertRule, parseRule, setRuleEnabledRow } from "@/lib/rules";
+import { applyRulesToAll, deleteRuleRow, insertRule, parseRule, setMerchantCategory, setRuleEnabledRow } from "@/lib/rules";
 import { deleteSavedQuery, getSavedQuery, runSavedQuery, saveQuery as storeQuery, validateQueryInput } from "@/lib/saved-queries";
 import { UUID_RE } from "@/lib/http";
 import { background, body, type C, type WebEnv } from "./ctx";
@@ -169,6 +169,25 @@ actions.post("/rules/:id/delete", async (c) => {
   await deleteRuleRow(c.req.param("id"));
   await applyRulesToAll();
   return c.json({ ok: true });
+});
+
+actions.post("/merchant-category", async (c) => {
+  const f = await body<{ merchant?: unknown; category?: unknown }>(c);
+  try {
+    const merchant = typeof f.merchant === "string" ? f.merchant : "";
+    let categoryKey: string | null;
+    if (f.category === null || f.category === undefined || f.category === "") {
+      categoryKey = null;
+    } else if (typeof f.category === "string") {
+      categoryKey = f.category;
+    } else {
+      return fail(c, "Invalid category key.");
+    }
+    const result = await setMerchantCategory(merchant, categoryKey);
+    return c.json({ ok: true, ...result });
+  } catch (e) {
+    return fail(c, (e as Error).message);
+  }
 });
 
 // ---- saved queries ----
