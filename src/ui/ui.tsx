@@ -295,15 +295,8 @@ export type SyncLine = {
 };
 
 /** Pure §16 helper for the masthead setup reminder when no data source is connected yet. */
-export function formatSetupReminder(p: {
-  hasConnection: boolean;
-  hasPasskey: boolean;
-  hasDataSource: boolean;
-  hasMcp: boolean;
-}): SyncLine | null {
-  if (p.hasConnection) return null;
-  const done = 1 + (p.hasPasskey ? 1 : 0) + (p.hasDataSource ? 1 : 0) + (p.hasMcp ? 1 : 0);
-  return { kind: "setup", text: `Setup ${done} of 5` };
+export function formatSetupReminder(done: number, total = 7): SyncLine {
+  return { kind: "setup", text: `Setup ${done} of ${total}` };
 }
 
 /** Pure helper to detect cash/currency positions that have no share count. */

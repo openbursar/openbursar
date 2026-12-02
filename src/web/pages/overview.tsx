@@ -35,7 +35,7 @@ export async function OverviewPage(c: C) {
           <PageHead title="Overview" />
           <EmptyState
             title="No accounts connected yet"
-            body="Connect a bank, card, brokerage, or load demo data when you're ready."
+            body="Connect a bank, card or brokerage, or load demo data, when you're ready."
             action={<a className="btn btn-primary" href="/setup">Continue setup</a>}
           />
         </>
