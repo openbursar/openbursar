@@ -7,8 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSiteLinks } from "./site/check-links.mjs";
 import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdown.mjs";
+import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
-const REPO_URL = "https://github.com/openbursar/openbursar";
 const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
 const DEFAULT_RAILWAY_COST = "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
 const DEFAULT_PIKAPODS_COST = "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)";
@@ -183,6 +183,7 @@ function renderFooter({ securityHref }) {
       <nav aria-label="Footer">
         <a href="/guides/">Guides</a>
         <a href="${escapeHtml(securityHref)}">Security model</a>
+        <a href="${DISCUSSIONS_URL}" target="_blank" rel="noopener noreferrer">Feedback</a>
         <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT license</a>
       </nav>
@@ -276,6 +277,23 @@ function wrapPage({
 `;
 }
 
+function renderGuideFeedback({ isPicker = false, isSecurity = false } = {}) {
+  const securityLine = isSecurity
+    ? `\n  <p>To report a vulnerability, use the <a class="s-ilink" href="${FEEDBACK_URLS.security}" target="_blank" rel="noopener noreferrer">private report form</a>, not a public post.</p>`
+    : "";
+  const bugLink = isPicker
+    ? ""
+    : ` <span aria-hidden="true">&middot;</span> <a class="s-link" href="${FEEDBACK_URLS.bug}" target="_blank" rel="noopener noreferrer">Report a problem with this guide</a>`;
+
+  return `<section class="g-feedback" aria-label="Feedback">
+  <span class="s-lab">Stuck, or found a mistake?</span>
+  <p>Ask in the Q&amp;A and someone who runs OpenBursar will answer. If the guide itself is wrong or out of date, report it and we will fix the page.</p>${securityLine}
+  <div class="g-feedback-links">
+    <a class="s-link" href="${FEEDBACK_URLS.qa}" target="_blank" rel="noopener noreferrer">Ask a question</a>${bugLink}
+  </div>
+</section>`;
+}
+
 function renderPickerHostOptions(includeHosted) {
   if (!includeHosted) {
     return `<div class="opts">
@@ -353,6 +371,7 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
   ${renderSidebar({ activeSlug: "start", guidesBySlug })}
   <div class="dg-main">
     ${mainHtml}
+    ${renderGuideFeedback({ isPicker: true })}
   </div>
 </main>`;
 
@@ -507,7 +526,8 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     .replace("<!-- compare -->", compareHtml)
     .replace("{{waysSubline}}", escapeHtml(waysSubline))
     .replace("{{otherWays}}", renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }))
-    .replaceAll("{{securityHref}}", escapeHtml(securityHref));
+    .replaceAll("{{securityHref}}", escapeHtml(securityHref))
+    .replaceAll("{{discussionsHref}}", escapeHtml(DISCUSSIONS_URL));
 
   return wrapPage({
     title: "Personal finance for your AI assistant",
@@ -598,6 +618,7 @@ export function buildSite({
   ${renderSidebar({ activeSlug: meta.slug, guidesBySlug })}
   <div class="dg-main">
     ${articleHtml}
+    ${renderGuideFeedback({ isSecurity: meta.slug === "security" })}
   </div>
 </main>`;
     const description =
