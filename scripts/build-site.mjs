@@ -9,9 +9,9 @@ import { checkSiteLinks } from "./site/check-links.mjs";
 import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdown.mjs";
 import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
-const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
+const HOSTED_SLUGS = new Set(["railway"]);
+const TABLED_SLUGS = new Set(["pikapods"]);
 const DEFAULT_RAILWAY_COST = "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
-const DEFAULT_PIKAPODS_COST = "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)";
 
 /** Extract monthly dollar amount(s) before "a month" / "/month" / "/mo" and return annual cost string. */
 function formatAnnualCostFromMonthly(costStr) {
@@ -44,7 +44,6 @@ const SIDEBAR_GROUPS = [
     items: [
       { slug: "cloudflare", label: "Cloudflare" },
       { slug: "railway", label: "Railway" },
-      { slug: "pikapods", label: "PikaPods" },
       { slug: "docker", label: "Docker" },
     ],
   },
@@ -69,7 +68,6 @@ const SIDEBAR_GROUPS = [
 const PICKER_SUBTITLES = {
   cloudflare: "Your own copy of the code, built by Cloudflare",
   railway: "Railway runs the Docker image on your own Railway account",
-  pikapods: "PikaPods runs the Docker image as an always-on pod",
   docker: "Run it on your own machine or server",
   plaid: "Keys, a test bank now, real accounts on the free Trial plan",
   simplefin: "Banks and cards via SimpleFIN Bridge",
@@ -82,7 +80,6 @@ const PICKER_SUBTITLES = {
 const GROUP_KICKERS = new Map([
   ["cloudflare", "Hosting"],
   ["railway", "Hosting"],
-  ["pikapods", "Hosting"],
   ["docker", "Hosting"],
   ["plaid", "Data sources"],
   ["simplefin", "Data sources"],
@@ -329,7 +326,6 @@ function renderPickerHostOptions(includeHosted) {
   return `<div class="opts is-hosted">
       <button type="button" class="opt" data-host="cloudflare" aria-pressed="true"><em>Recommended</em><b>Cloudflare</b><span>Your own copy of the code, built by Cloudflare. Free plan works.</span></button>
       <button type="button" class="opt" data-host="railway" aria-pressed="false"><b>Railway</b><span>Railway runs the Docker image on your account. Hobby plan is $5 a month.</span></button>
-      <button type="button" class="opt" data-host="pikapods" aria-pressed="false"><b>PikaPods</b><span>Always-on managed pod on your account. About $2.00 to $2.35 a month.</span></button>
       <button type="button" class="opt" data-host="docker" aria-pressed="false"><b>Docker on this machine</b><span>Private to your computer or home network.</span></button>
       <button type="button" class="opt" data-host="dockerpublic" aria-pressed="false"><b>Docker, public address</b><span>Your server and your own domain. Works with hosted chat assistants.</span></button>
     </div>`;
@@ -455,8 +451,6 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
 
   const railwayTime = guidesBySlug.get("railway")?.meta.time || "About 5 minutes";
   const railwayCost = guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST;
-  const pikapodsTime = guidesBySlug.get("pikapods")?.meta.time || "About 5 minutes";
-  const pikapodsCost = guidesBySlug.get("pikapods")?.meta.cost || DEFAULT_PIKAPODS_COST;
 
   const columns = [
     {
@@ -469,19 +463,6 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
         ["Cost", railwayCost],
         ["Your data", "On Railway's servers, in your account"],
         ["Updates", "Click Redeploy, or turn on Railway's Image Auto Updates"],
-        ["Assistants", "Any MCP client"],
-      ],
-    },
-    {
-      name: "PikaPods",
-      slug: "pikapods",
-      forLine: "For people who want the Docker version without running a server. PikaPods runs it on your account with them.",
-      linkLabel: "PikaPods guide",
-      rows: [
-        ["Setup", pikapodsTime],
-        ["Cost", pikapodsCost],
-        ["Your data", "On PikaPods' servers, in your account"],
-        ["Updates", "Automatic updates by PikaPods on stable releases"],
         ["Assistants", "Any MCP client"],
       ],
     },
@@ -518,7 +499,7 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
     ? `\n    <p class="cmp-note">${escapeHtml(hostedDisclosure)}</p>`
     : "";
 
-  return `<div class="ways is-3">
+  return `<div class="ways">
       ${colsHtml}
     </div>${disclosureHtml}`;
 }
@@ -527,7 +508,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
 
   const waysSubline = includeHosted
-    ? "It is the short path, and the one the guides lead with. You can also have a host run the Docker image for you, or keep everything on your own hardware."
+    ? "It is the short path, and the one the guides lead with. You can also have Railway run the Docker image for you, or keep everything on your own hardware."
     : "It is the short path, and the one the guides lead with. If you would rather keep everything on your own hardware, that works too.";
   const compareYourData = includeHosted
     ? "Your own Cloudflare account, a host you choose, or your machine"
@@ -541,10 +522,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     const railwayAnnual = formatAnnualCostFromMonthly(
       guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST
     );
-    const pikapodsAnnual = formatAnnualCostFromMonthly(
-      guidesBySlug.get("pikapods")?.meta.cost || DEFAULT_PIKAPODS_COST
-    );
-    compareHostedNote = ` On Railway or PikaPods you also pay the host, about ${railwayAnnual} or ${pikapodsAnnual} a year.`;
+    compareHostedNote = ` On Railway you also pay the host, about ${railwayAnnual} a year.`;
   }
 
   const askHtml = rd("site/ask.html");
@@ -657,6 +635,7 @@ export function buildSite({
     const raw = readFileSync(path.join(docsDir, file), "utf8");
     const { meta, body } = parseFrontMatter(raw);
     if (!meta || !meta.slug) continue;
+    if (TABLED_SLUGS.has(meta.slug)) continue;
     if (!includeHosted && HOSTED_SLUGS.has(meta.slug)) continue;
     docs.push({ file, meta, body });
     guideSlugs.set(file, { slug: meta.slug, title: meta.title });
