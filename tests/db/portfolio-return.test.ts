@@ -1,5 +1,5 @@
 // DB tests for portfolioReturnSeries through agent_portfolio_value_daily (runs on both D1 and OB_TEST_DB=node).
-import { closeDb, resetData, startDb, T, W, daysAgo } from "../helpers/db";
+import { closeDb, resetData, seedDemo, startDb, T, W, daysAgo } from "../helpers/db";
 import { test, describe, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { applyBatch, createConnection } from "../../lib/sync";
@@ -236,5 +236,29 @@ describe("portfolioReturnSeries (DB)", () => {
     assert.deepEqual(inKind.excluded, [{ account_id: brkId, account: "Individual Brokerage", reason: `in-kind transfer on ${daysAgo(4)}` }]);
     assert.equal(inKind.warnings.length, 1);
     assert.match(inKind.warnings[0], /in-kind transfer/i);
+  });
+
+  test("real seedDemo() produces TWR (not value_change) across full demo history", async () => {
+    await seedDemo();
+    const hist = await portfolioHistory({ interval: "day" });
+    assert.ok(hist.series.length > 0);
+    const start_date = String(hist.series[0].date);
+    const end_date = String(hist.series.at(-1)!.date);
+
+    const res = await portfolioReturnSeries({ start_date, end_date, interval: "day" });
+    assert.equal(res.mode, "twr");
+    assert.equal(res.label, TWR_LABEL);
+    assert.deepEqual(res.excluded, []);
+    assert.deepEqual(res.warnings, []);
+    assert.equal(res.points.length, hist.series.length);
+    assert.equal(res.points[0].value, 100);
+
+    const firstVal = Number(hist.series[0].value);
+    const lastVal = Number(hist.series.at(-1)!.value);
+    const naiveValueChange = (lastVal / firstVal) * 100;
+    assert.ok(
+      res.points.at(-1)!.value < naiveValueChange,
+      `expected TWR (${res.points.at(-1)!.value}) < naive value-change (${naiveValueChange})`,
+    );
   });
 });
