@@ -104,6 +104,23 @@ describe("buildFilterPills", () => {
     assert.equal(pills.length, 1);
     assert.equal(pills[0]!.href, "/transactions");
   });
+
+  test("does not emit pills for tab state while keeping filter pills", () => {
+    assert.deepEqual(buildFilterPills({ tab: "review" }, { range: "all" }), []);
+    assert.deepEqual(buildFilterPills({ tab: "uncategorized", category: "UNCATEGORIZED" }, { range: "all" }), []);
+    const pills = buildFilterPills(
+      { tab: "review", q: "coffee", account: "acc_1", dir: "out" },
+      { range: "all", accountLabel: () => "Checking" },
+    );
+    assert.deepEqual(
+      pills.map((p) => [p.key, p.label]),
+      [
+        ["q", "“coffee”"],
+        ["account", "Checking"],
+        ["dir", "Money out"],
+      ],
+    );
+  });
 });
 
 describe("netCountLabel", () => {

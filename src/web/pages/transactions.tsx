@@ -42,11 +42,6 @@ export function buildFilterPills(
   },
 ): ActiveFilterPill[] {
   const pills: ActiveFilterPill[] = [];
-  if (sp.tab === "review") {
-    pills.push({ key: "tab", label: "To review", href: txQueryHref(sp, { tab: undefined, page: undefined }) });
-  } else if (sp.tab === "uncategorized") {
-    pills.push({ key: "tab", label: "Uncategorized", href: txQueryHref(sp, { tab: undefined, page: undefined }) });
-  }
   if (sp.q) {
     pills.push({ key: "q", label: `“${sp.q}”`, href: txQueryHref(sp, { q: undefined, page: undefined }) });
   }
