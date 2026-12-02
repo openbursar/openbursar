@@ -345,6 +345,10 @@ describe("buildSite end-to-end", () => {
 
       const siteCss = readFileSync(path.join(tmp, "assets/site.css"), "utf8");
       assert.match(siteCss, /overflow-wrap:\s*anywhere/);
+      assert.match(
+        siteCss,
+        /@container dg \(max-width: 720px\)[\s\S]*\.dg \.opts \.opt\s*\{\s*padding:\s*12px 11px 14px;/
+      );
 
       const securityBuiltHtml = readFileSync(path.join(tmp, "guides/security/index.html"), "utf8");
       assert.match(securityBuiltHtml, /<meta name="description" content="[^"]+">/);
@@ -355,6 +359,8 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(pickerHtml, /\/assets\/fx\.js/);
       assert.match(pickerHtml, /"cloudflare":/);
       assert.match(pickerHtml, /About 10 minutes/);
+      assert.match(pickerHtml, /\$15 a year for banks; brokerages free\./);
+      assert.doesNotMatch(pickerHtml, /\$15\/year/);
       assert.doesNotMatch(pickerHtml, /data-host="agent"/);
 
       const pickerDataMatch = pickerHtml.match(/<script id="guide-picker-data" type="application\/json">([\s\S]*?)<\/script>/);
@@ -505,7 +511,7 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<td class="n">\$0 to \$15<\/td>/);
       assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15<\/dd>/);
       assert.doesNotMatch(indexHtml, /\$0 to \$15 on Cloudflare or Docker/);
-      assert.doesNotMatch(indexHtml, /On Railway you also pay the host/);
+      assert.doesNotMatch(indexHtml, /Railway charges about/);
       assert.doesNotMatch(indexHtml, /railway|pikapods/i);
 
       const pickerHtml = readFileSync(path.join(outDir, "guides/index.html"), "utf8");
@@ -583,7 +589,7 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15 on Cloudflare or Docker<\/dd>/);
       assert.match(
         indexHtml,
-        /Cloudflare&#39;s optional Workers Paid plan is \$5 a month\. On Railway you also pay the host, about \$60 a year\.|Cloudflare's optional Workers Paid plan is \$5 a month\. On Railway you also pay the host, about \$60 a year\./
+        /Cloudflare&#39;s optional Workers Paid plan is \$5 a month\. Railway charges about \$60 a year\.|Cloudflare's optional Workers Paid plan is \$5 a month\. Railway charges about \$60 a year\./
       );
 
       assert.equal(
@@ -599,7 +605,7 @@ describe("buildSite end-to-end", () => {
       );
       assert.match(
         siteCss,
-        /@container dg \(max-width: 720px\)[\s\S]*\.opts\.is-hosted \.opt\s*\{\s*padding:\s*12px 11px 14px;/
+        /@container dg \(max-width: 720px\)[\s\S]*\.dg \.opts \.opt\s*\{\s*padding:\s*12px 11px 14px;/
       );
       assert.doesNotMatch(siteCss, /\.ways\.is-3/);
 
@@ -649,7 +655,7 @@ describe("buildSite end-to-end", () => {
       const indexCustomCost = readFileSync(path.join(outDirCustomCost, "index.html"), "utf8");
       assert.match(
         indexCustomCost,
-        /On Railway you also pay the host, about \$120 a year\./
+        /Railway charges about \$120 a year\./
       );
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });

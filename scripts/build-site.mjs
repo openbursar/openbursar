@@ -12,7 +12,7 @@ import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
 const HOSTED_SLUGS = new Set(["railway"]);
 const TABLED_SLUGS = new Set(["pikapods"]);
-const DEFAULT_RAILWAY_COST = "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
+const DEFAULT_RAILWAY_COST = "$5 a month on Railway's Hobby plan, which includes $5 of usage";
 
 /** Extract monthly dollar amount(s) before "a month" / "/month" / "/mo" and return annual cost string. */
 function formatAnnualCostFromMonthly(costStr) {
@@ -366,7 +366,7 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
     <h2 class="q">2. Where will your data come from?</h2>
     <div class="opts">
       <button type="button" class="opt" data-data="plaid" aria-pressed="false"><em>Default</em><b>Plaid</b><span>Banks, cards and brokerages. Real accounts on Plaid's free Trial plan; approval is usually quick.</span></button>
-      <button type="button" class="opt" data-data="simplefin" aria-pressed="false"><b>SimpleFIN + SnapTrade</b><span>No approval. $15/year for banks; brokerages free.</span></button>
+      <button type="button" class="opt" data-data="simplefin" aria-pressed="false"><b>SimpleFIN + SnapTrade</b><span>No approval. $15 a year for banks; brokerages free.</span></button>
       <button type="button" class="opt" data-data="csv" aria-pressed="false"><b>CSV files</b><span>Exports from a bank or another app.</span></button>
       <button type="button" class="opt" data-data="demo" aria-pressed="true"><b>Demo data first</b><span>Look around before connecting anything.</span></button>
     </div>
@@ -523,7 +523,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     const railwayAnnual = formatAnnualCostFromMonthly(
       guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST
     );
-    compareHostedNote = ` On Railway you also pay the host, about ${railwayAnnual} a year.`;
+    compareHostedNote = ` Railway charges about ${railwayAnnual} a year.`;
   }
 
   const askHtml = rd("site/ask.html");
