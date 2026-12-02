@@ -198,10 +198,21 @@ describe("buildSite end-to-end", () => {
       assert.equal(existsSync(path.join(tmp, "guides/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "guides/security/index.html")), true);
       assert.equal(existsSync(path.join(tmp, "assets/site.css")), true);
-      assert.equal(existsSync(path.join(tmp, "assets/mockups.css")), true);
-      assert.equal(existsSync(path.join(tmp, "assets/charts.js")), true);
+      assert.equal(existsSync(path.join(tmp, "assets/mockups.css")), false);
+      assert.equal(existsSync(path.join(tmp, "assets/charts.js")), false);
       assert.equal(existsSync(path.join(tmp, "assets/fx.js")), true);
       assert.equal(existsSync(path.join(tmp, "assets/guides.js")), true);
+      for (const screen of ["overview", "transactions", "investments", "spending"]) {
+        for (const device of ["desktop", "phone"]) {
+          for (const theme of ["light", "dark"]) {
+            assert.equal(
+              existsSync(path.join(tmp, `assets/screens/${screen}-${device}-${theme}.png`)),
+              true,
+              `missing assets/screens/${screen}-${device}-${theme}.png`
+            );
+          }
+        }
+      }
       assert.equal(existsSync(path.join(tmp, "fonts/fraunces-roman-5.3.0.woff2")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.svg")), true);
       assert.equal(existsSync(path.join(tmp, "favicon.ico")), true);
@@ -267,14 +278,25 @@ describe("buildSite end-to-end", () => {
       assert.doesNotMatch(indexHtml, /Terminal installer/);
       assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com/);
       assert.doesNotMatch(indexHtml, /Monarch Core|YNAB \$109/);
-      assert.match(indexHtml, /<script src="\/assets\/charts\.js" defer><\/script>[\s\S]*<script src="\/assets\/fx\.js" defer><\/script>/);
+      assert.match(indexHtml, /<picture/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-desktop-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-desktop-dark\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-phone-dark\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/overview-phone-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/transactions-desktop-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/investments-desktop-light\.png/);
+      assert.match(indexHtml, /\/assets\/screens\/spending-desktop-light\.png/);
+      assert.match(indexHtml, /Demo data/);
+      assert.match(indexHtml, /<script src="\/assets\/fx\.js" defer><\/script>/);
+      assert.doesNotMatch(indexHtml, /Design mockup/);
+      assert.doesNotMatch(indexHtml, /mockups\.css/);
+      assert.doesNotMatch(indexHtml, /charts\.js/);
 
       const fxJs = readFileSync(path.join(tmp, "assets/fx.js"), "utf8");
       assert.match(fxJs, /prefers-reduced-motion:\s*reduce/);
       assert.doesNotMatch(fxJs, /\[data-clone\]/);
 
       const siteCss = readFileSync(path.join(tmp, "assets/site.css"), "utf8");
-      assert.match(siteCss, /\.hx-browser\s+\.chart-end[^}]*\{[^}]*display:\s*none/);
       assert.match(siteCss, /overflow-wrap:\s*anywhere/);
 
       const securityBuiltHtml = readFileSync(path.join(tmp, "guides/security/index.html"), "utf8");
