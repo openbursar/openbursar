@@ -252,4 +252,28 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(f2.ariaChecked, "true");
     assert.equal(f2.hiddenVal, "0");
   });
+
+  it("(7) Settings -> Connect your AI (/settings/connect and /actions/grants)", async () => {
+    const unauthPage = await new Client().req("/settings/connect");
+    assert.equal(unauthPage.status, 302);
+    assert.equal(unauthPage.headers.get("location"), "/login?next=%2Fsettings%2Fconnect");
+
+    const unauthGrants = await new Client().req("/actions/grants");
+    assert.equal(unauthGrants.status, 401);
+
+    const page = await state.owner!.req("/settings/connect");
+    assert.equal(page.status, 200);
+    assert.match(page.text, /Connect your AI/);
+    assert.match(page.text, /Let the AI you already use read your finances\./);
+    assert.ok(page.text.includes(`${origin}/api/mcp`), "renders site MCP URL");
+    assert.match(page.text, /Read-only: 12 tools, none can move money\./);
+    assert.match(page.text, /Steps were last checked on 1 December 2026\./);
+    assert.match(page.text, /Claude Code/);
+
+    const grants = await state.owner!.req("/actions/grants");
+    assert.equal(grants.status, 200);
+    assert.equal(grants.headers.get("cache-control"), "no-store");
+    assert.ok(Array.isArray(grants.json?.grants) && grants.json.grants.length >= 1, grants.text);
+    assert.ok(grants.json.grants.some((g: { redirectHost?: string }) => g.redirectHost === "claude.ai"), grants.text);
+  });
 });

@@ -38,6 +38,21 @@ const local = async (offsetDays = 0) => localDate((await prefs()).timezone, offs
 
 export type BuildServerOptions = { /** false: `refresh` explains it is unavailable (stdio mode without OWNER_PASSPHRASE). Default true. */ refresh?: boolean };
 
+const CORE_TOOL_COUNT = 11;
+
+/** Total MCP tools registered by `buildServer()` for the current database and plugin registry. */
+export async function mcpToolCount(): Promise<number> {
+  let saved = 0;
+  try {
+    const queries = (await listSavedQueries()).filter((q) => q.expose_as_tool);
+    saved = 1 + queries.length; // list_saved_queries + each exposed q_<slug>
+  } catch {
+    // table missing (migration not applied yet): built-in tools still work
+  }
+  const pluginTools = getPluginRegistry().plugins.reduce((n, p) => n + p.tools.length, 0);
+  return CORE_TOOL_COUNT + saved + pluginTools;
+}
+
 export async function buildServer(opts: BuildServerOptions = {}) {
   const server = new McpServer({ name: "openbursar", version: "0.1.0" }, { instructions: INSTRUCTIONS });
 

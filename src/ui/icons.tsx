@@ -29,5 +29,7 @@ export const IconDown = (p: P) => <I className="icon icon-sm" {...p} d="M8 3v10M
 export const IconMore = (p: P) => <I {...p}><circle cx="3.5" cy="8" r=".8" /><circle cx="8" cy="8" r=".8" /><circle cx="12.5" cy="8" r=".8" /></I>;
 export const IconExternal = (p: P) => <I className="icon icon-sm" {...p} d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" />;
 export const IconCopy = (p: P) => <I {...p}><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-1h-8v8h1" /></I>;
+export const IconLink = (p: P) => <I {...p} d="M6.5 9.5l3-3M5 7.5l-1.5 1.5a2.1 2.1 0 0 0 3 3L8 10.5M8 5.5L9.5 4a2.1 2.1 0 0 1 3 3L11 8.5" />;
+export const IconKey = (p: P) => <I {...p}><circle cx="5.5" cy="8" r="2.8" /><path d="M8.3 8H14v2.2M11.8 8v1.6" /></I>;
 export const IconPlus = (p: P) => <I {...p} d="M8 3v10M3 8h10" />;
 export const IconChevron = (p: P) => <I className="icon icon-sm" {...p} d="M6 4l4 4-4 4" />;

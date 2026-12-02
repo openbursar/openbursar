@@ -4,7 +4,7 @@
 //   * Form routes (plain <form method="post">): do the work, then redirect back (303, post/redirect/get).
 import { Hono } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
-import { revokeGrant } from "@/lib/auth/grants";
+import { listGrants, revokeGrant } from "@/lib/auth/grants";
 import { removePasskey } from "@/lib/auth/store";
 import { exec, first, sql } from "@/lib/db";
 import { authEnv } from "@/lib/owner";
@@ -215,6 +215,11 @@ actions.post("/passkeys/:id/remove", async (c) => {
   const ok = await removePasskey(authEnv().DB, c.req.param("id"));
   if (!ok) return fail(c, "You can't remove your only passkey. Add another one first.");
   return c.json({ ok: true });
+});
+
+actions.get("/grants", async (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ grants: await listGrants(authEnv()) });
 });
 
 actions.post("/grants/:id/revoke", async (c) => {

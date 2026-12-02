@@ -5,6 +5,7 @@ import { authEnv } from "@/lib/owner";
 import { plainDate, relativeTime } from "@/lib/format";
 import { AddPasskey } from "../islands/add-passkey";
 import { ActionButton, CopyField } from "../islands/client";
+import { ConnectAiLink, mcpUrl } from "./connect-ai";
 
 const day = (iso: string) => plainDate(iso.slice(0, 10));
 
@@ -16,12 +17,12 @@ export async function AiAccessSection({ origin }: { origin: string }) {
   try {
     [grants, last] = await Promise.all([listGrants(env), getMcpUse(env.DB).then((u) => u.last)]);
   } catch (e) { error = (e as Error).message; }
-  const url = `${origin}/api/mcp`;
+  const url = mcpUrl(origin);
   return (
     <section className="card" id="ai">
       <div className="card-head"><h2 className="card-title">AI access (MCP)</h2>{last ? <span className="muted">last used {relativeTime(last.at)}</span> : null}</div>
       <div className="field"><span className="label">Server URL</span><CopyField value={url} /></div>
-      <p className="help">Add this URL to your AI assistant as a custom connector: Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT or any MCP client. From a terminal: <code>claude mcp add --transport http openbursar {url}</code> or <code>gemini mcp add --transport http openbursar {url}</code>. You&rsquo;ll be asked to approve it with your passkey. <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/connect-your-assistant.md" rel="noreferrer" target="_blank">Steps for each assistant</a></p>
+      <p className="help">Add this URL to your AI assistant as a custom connector: Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT or any MCP client. From a terminal: <code>claude mcp add --transport http openbursar {url}</code> or <code>gemini mcp add --transport http openbursar {url}</code>. You&rsquo;ll be asked to approve it with your passkey. <ConnectAiLink /></p>
       <h3 className="label mt-4">Connected apps</h3>
       {error ? <p className="help mt-1">Connected apps can&rsquo;t be listed right now ({error.replace(/[!.]+$/, "")}).</p>
         : grants.length === 0 ? <p className="help mt-1">No AI apps connected. Add the server URL above as a custom connector.</p>
