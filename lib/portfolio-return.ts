@@ -11,7 +11,7 @@ import { prefs } from "./settings";
 export const TWR_LABEL = "Time-weighted return";
 export const VALUE_CHANGE_LABEL = "Value change (includes deposits)";
 
-const ACTIVITY_PROVIDERS = new Set(["plaid", "snaptrade"]);
+const ACTIVITY_PROVIDERS = new Set(["plaid", "snaptrade", "demo"]);
 const MIN_DENOM_DOLLARS = 1.0;
 const GUARD_MIN_PREV_DOLLARS = 100;
 const GUARD_MAX_ABS_RETURN = 0.5;
