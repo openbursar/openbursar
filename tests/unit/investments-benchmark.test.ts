@@ -6,6 +6,8 @@ import { alignBenchmarkComparison } from "../../src/ui/benchmark";
 import { InvestmentsChart } from "../../src/ui/benchmark-chart";
 import { LineChart } from "../../src/ui/line-chart";
 
+const esc = (s: string) => s.replace(/&/g, "&amp;");
+
 describe("alignBenchmarkComparison", () => {
   test("aligns daily portfolio snapshots with trading-day closes using carry-forward and rebases to 0%", () => {
     const portfolio = [
@@ -133,8 +135,8 @@ describe("InvestmentsChart states", () => {
     assert.ok(!html.includes("line-muted"));
     assert.ok(!html.includes("Compare with S&amp;P 500"));
     assert.ok(!html.includes("Index comparison is unavailable right now."));
-    assert.ok(!html.includes(BENCHMARK_ATTRIBUTION));
-    assert.ok(!html.includes(BENCHMARK_LABEL));
+    assert.ok(!html.includes(esc(BENCHMARK_ATTRIBUTION)));
+    assert.ok(!html.includes(esc(BENCHMARK_LABEL)));
   });
 
   test("State B (unavailable): renders unavailable note and omits compare line and switch", () => {
@@ -150,7 +152,7 @@ describe("InvestmentsChart states", () => {
     assert.ok(html.includes("Index comparison is unavailable right now."));
     assert.ok(!html.includes("line-muted"));
     assert.ok(!html.includes("Compare with S&amp;P 500"));
-    assert.ok(!html.includes(BENCHMARK_ATTRIBUTION));
+    assert.ok(!html.includes(esc(BENCHMARK_ATTRIBUTION)));
   });
 
   test("State C (available): renders compare chart, dollar chart, verbatim label & attribution, and switch", () => {
@@ -171,8 +173,8 @@ describe("InvestmentsChart states", () => {
     assert.ok(html.includes("+20.4%"));
     assert.ok(html.includes("+17.2%"));
     assert.ok(html.includes("$120,400"));
-    assert.ok(html.includes(BENCHMARK_LABEL));
-    assert.ok(html.includes(BENCHMARK_ATTRIBUTION));
+    assert.ok(html.includes(esc(BENCHMARK_LABEL)));
+    assert.ok(html.includes(esc(BENCHMARK_ATTRIBUTION)));
     assert.ok(html.includes("Compare with S&amp;P 500"));
     assert.ok(html.includes('data-island="PortfolioCompareToggle"'));
   });
