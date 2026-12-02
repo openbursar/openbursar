@@ -551,6 +551,14 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .g-feedback p { margin-top: 8px; font-size: 15.5px; color: var(--text-2); max-width: 60ch; }
 .g-feedback-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-top: 14px; color: var(--text-2); }
 
+/* 404 page */
+.dg.is-nf { display: flex; flex-direction: column; }
+.nf-main { flex: 1; padding: 72px 0 24px; }
+.nf { max-width: 56ch; }
+.nf h1 { font: 500 44px/1.05 var(--serif); letter-spacing: -.02em; margin-top: 12px; text-wrap: balance; }
+.nf-sub { font-size: 18px; line-height: 1.5; color: var(--text-2); margin-top: 14px; }
+.nf-cta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
+
 @container dg (max-width: 720px) {
   .s-wrap { padding: 0 16px; }
   .site-links { overflow-x: auto; scrollbar-width: none; }
@@ -573,6 +581,8 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .opts.is-hosted > .opt:nth-child(n) { grid-column: auto; }
   .opts > .opt:nth-child(odd):last-child { grid-column: 1 / -1; }
   .path li small { flex-shrink: 0; margin-left: auto; }
+  .nf-main { padding: 48px 0 16px; }
+  .nf h1 { font-size: 34px; }
   .site-foot { margin-top: 48px; }
 }
 
