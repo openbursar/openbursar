@@ -180,6 +180,13 @@ export function looksLikeTransfer(input: TransferCheckInput): boolean {
   return false;
 }
 
+/** True if `d` is a valid calendar YYYY-MM-DD date string. */
+export function isValidIsoDate(d: unknown): d is string {
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const ms = Date.parse(d + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d;
+}
+
 /** Calendar day difference (b - a) in days for YYYY-MM-DD strings. */
 export function daysBetweenIso(a: string, b: string): number {
   const ta = Date.parse(a + "T00:00:00Z");
@@ -289,7 +296,7 @@ export function detectTransferPairIds(txs: readonly PairTx[]): Set<string> {
       if (currencyOf(dep) !== currencyOf(crd)) continue;
       if (Math.abs(dep.amount_cents) !== Math.abs(crd.amount_cents)) continue;
       const diff = Math.abs(daysBetweenIso(dep.date, crd.date));
-      if (diff > 3) continue;
+      if (!Number.isFinite(diff) || diff > 3) continue;
       if (isRetailRefund(crd, dep)) continue;
       shape1Candidates.push({ dep, crd, diff });
     }
@@ -313,7 +320,7 @@ export function detectTransferPairIds(txs: readonly PairTx[]): Set<string> {
       if (currencyOf(dep) !== currencyOf(crd)) continue;
       if (dep.amount_cents !== crd.amount_cents) continue;
       const diff = Math.abs(daysBetweenIso(dep.date, crd.date));
-      if (diff > 2) continue;
+      if (!Number.isFinite(diff) || diff > 2) continue;
       if (!looksLikeAchFundingLeg(dep, crd)) continue;
       shape2Candidates.push({ dep, crd, diff });
     }

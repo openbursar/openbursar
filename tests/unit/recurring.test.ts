@@ -7,7 +7,7 @@ import {
   processRecurringStreams,
   type RawRecurringStream,
 } from "../../lib/recurring";
-import { detectTransferPairIds, looksLikeTransfer, looksLikeTransferMerchantOrDesc, type PairTx } from "../../lib/transfers";
+import { detectTransferPairIds, isValidIsoDate, looksLikeTransfer, looksLikeTransferMerchantOrDesc, type PairTx } from "../../lib/transfers";
 
 describe("cleanMerchantName", () => {
   test("returns trimmed merchant when present and non-blank", () => {
@@ -171,6 +171,25 @@ describe("detectTransferPairIds", () => {
     const ids = detectTransferPairIds([
       tx({ id: "crd_ref", account_id: "cc", account_type: "credit", date: "2026-11-12", amount_cents: 8500, merchant: "Northstar Retail", description: "NORTHSTAR RETAIL", category_provider: "GENERAL_MERCHANDISE", payment_channel: "online" }),
       tx({ id: "dep_buy", account_id: "chk", account_type: "depository", date: "2026-11-13", amount_cents: -8500, merchant: "Harbor Supply", description: "HARBOR SUPPLY", category_provider: "GENERAL_MERCHANDISE", payment_channel: "online" }),
+    ]);
+    assert.equal(ids.size, 0);
+  });
+
+  test("malformed dates never match pairs via NaN bypass and isValidIsoDate rejects non-calendar dates", () => {
+    assert.equal(isValidIsoDate("2026-11-15"), true);
+    assert.equal(isValidIsoDate("2024-02-29"), true);
+    assert.equal(isValidIsoDate("2025-02-29"), false);
+    assert.equal(isValidIsoDate("2026-13-01"), false);
+    assert.equal(isValidIsoDate("2026-02-30"), false);
+    assert.equal(isValidIsoDate("unknown"), false);
+    assert.equal(isValidIsoDate(""), false);
+    assert.equal(isValidIsoDate(null), false);
+
+    const ids = detectTransferPairIds([
+      tx({ id: "dep_bad", account_id: "chk", account_type: "depository", date: "2026-13-01", amount_cents: -50000, description: "CARD PAYMENT" }),
+      tx({ id: "crd_ok", account_id: "cc", account_type: "credit", date: "2026-11-17", amount_cents: 50000, description: "PAYMENT RECEIVED" }),
+      tx({ id: "crd_bad", account_id: "cc", account_type: "credit", date: "unknown", amount_cents: -250000, merchant: "Northside Housing Payment", payment_channel: "online" }),
+      tx({ id: "dep_ok", account_id: "chk", account_type: "depository", date: "2026-11-01", amount_cents: -250000, description: "NORTHSIDE HOUSING ~ Tran: ACHDW 88412", payment_channel: "other" }),
     ]);
     assert.equal(ids.size, 0);
   });

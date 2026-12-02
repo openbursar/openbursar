@@ -11,6 +11,7 @@ import {
   TRANSFER_CLASSIFIER_VERSION,
   VERSION_KEY,
   logKey,
+  logShardKey,
   reclassifyExistingTransfers,
   revertTransferBackfill,
   type BackfillCursor,
@@ -192,10 +193,11 @@ describe("transfer classification backfill (DB)", () => {
     assert.equal(byExt["rule-1"].is_transfer, 1);
     assert.equal(byExt["rule-1"].is_transfer_rule, 1);
 
-    // Settings state: version marker set, cursor cleared, log populated accurately, and hidden from agent_data
+    // Settings state: version marker set, cursor cleared, sharded log populated accurately, and hidden from agent_data
     assert.equal(await getSetting<number>(VERSION_KEY), TRANSFER_CLASSIFIER_VERSION);
     assert.equal(await getSetting(CURSOR_KEY), undefined);
-    const log = await getSetting<BackfillLog>(logKey(TRANSFER_CLASSIFIER_VERSION));
+    assert.equal(await getSetting(logKey(TRANSFER_CLASSIFIER_VERSION)), undefined);
+    const log = await getSetting<BackfillLog>(logShardKey(TRANSFER_CLASSIFIER_VERSION, 0));
     assert.deepEqual(log?.version, TRANSFER_CLASSIFIER_VERSION);
     assert.deepEqual(new Set(log?.to_transfer), new Set([f1ChkId, f2BrokId, f2InstId, f2CardPayId]));
     assert.deepEqual(new Set(log?.to_spending), new Set([f6aOtherId, f6aNullDetId]));
@@ -319,9 +321,14 @@ describe("transfer classification backfill (DB)", () => {
     assert.equal(byExt["boundary-chk"], 1);
     assert.equal(byExt["end-autopay"], 1);
 
-    const log = await getSetting<BackfillLog>(logKey(1));
-    assert.equal(log?.to_transfer.length, 2);
-    assert.equal(log?.to_spending.length, 1);
+    const shardRows = await T`
+      select key, value from fin_settings where key like ${logKey(1) + ":%"} order by key`;
+    assert.equal(shardRows.length, 3);
+    assert.deepEqual(shardRows.map((r) => r.key), [logShardKey(1, 0), logShardKey(1, 1), logShardKey(1, 2)]);
+    const allToTransfer = shardRows.flatMap((r) => (JSON.parse(r.value as string) as BackfillLog).to_transfer);
+    const allToSpending = shardRows.flatMap((r) => (JSON.parse(r.value as string) as BackfillLog).to_spending);
+    assert.equal(allToTransfer.length, 2);
+    assert.equal(allToSpending.length, 1);
   });
 
   test("reversibility: revertTransferBackfill restores original flags, respects rules, and clears settings", async () => {
@@ -359,7 +366,9 @@ describe("transfer classification backfill (DB)", () => {
 
     assert.equal(await getSetting(VERSION_KEY), undefined);
     assert.equal(await getSetting(CURSOR_KEY), undefined);
+    assert.equal(await getSetting(LEASE_KEY), undefined);
     assert.equal(await getSetting(logKey(1)), undefined);
+    assert.equal(await getSetting(logShardKey(1, 0)), undefined);
 
     // After revert, backfill can run cleanly again.
     const rerun = await reclassifyExistingTransfers();
@@ -420,5 +429,205 @@ describe("transfer classification backfill (DB)", () => {
     await syncAll("cron", { connectionId: id });
     assert.equal((await T`select is_transfer from fin_transactions where external_id = 'hist-misclass'`)[0].is_transfer, 0);
     assert.equal(await getSetting<number>(VERSION_KEY), 1);
+  });
+
+  test("malformed dates and corrupted cursor JSON are ignored safely without skipping valid rows", async () => {
+    const bankConn = await createConnection("fakebackfill", { externalId: "bank-1", institution: "Harbor Bank" });
+    const chkAcct = await createAccount(bankConn, "chk", "Harbor Checking", "depository", "checking");
+
+    // Only malformed dates -> completes cleanly with zero flips.
+    await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "bad-cal", date: "2026-13-01", amountCents: -10000,
+      merchant: "Summit Card Autopay", description: "SUMMIT CARD AUTOPAY", isTransfer: 0,
+    });
+    await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "bad-unk", date: "unknown", amountCents: -10000,
+      merchant: "Summit Card Autopay", description: "SUMMIT CARD AUTOPAY", isTransfer: 0,
+    });
+    await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "bad-empty", date: "", amountCents: -10000,
+      merchant: "Summit Card Autopay", description: "SUMMIT CARD AUTOPAY", isTransfer: 0,
+    });
+
+    const onlyBad = await reclassifyExistingTransfers();
+    assert.deepEqual(onlyBad, { done: true, skipped: false, toTransfer: 0, toSpending: 0, chunks: 0 });
+    assert.equal(await getSetting<number>(VERSION_KEY), 1);
+
+    // Clear version, insert valid rows alongside malformed rows, and corrupt cursor JSON.
+    await W`delete from fin_settings where key = ${VERSION_KEY}`;
+    await W`insert into fin_settings (key, value) values (${CURSOR_KEY}, '{corrupt json')`;
+
+    await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "valid-autopay", date: daysAgo(15), amountCents: -40000,
+      merchant: "Summit Card Autopay", description: "SUMMIT CARD AUTOPAY", isTransfer: 0,
+    });
+    await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "valid-6a", date: daysAgo(10), amountCents: -1999,
+      merchant: "Orbit Cloud Backup", description: "ORBIT CLOUD BACKUP",
+      categoryProvider: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_OTHER_TRANSFER_OUT", isTransfer: 1,
+    });
+
+    // Also verify non-finite options fall back safely.
+    const res1 = await reclassifyExistingTransfers({ windowDays: Number.NaN, maxChunks: Number.POSITIVE_INFINITY });
+    assert.equal(res1.done, true);
+    assert.equal(res1.toTransfer, 1);
+    assert.equal(res1.toSpending, 1);
+
+    // Invalid calendar nextDate in cursor also falls back to minDate on a fresh run.
+    await revertTransferBackfill(1);
+    await setSetting(CURSOR_KEY, { version: 1, nextDate: "2026-13-01" });
+    const res2 = await reclassifyExistingTransfers();
+    assert.equal(res2.done, true);
+    assert.equal(res2.toTransfer, 1);
+    assert.equal(res2.toSpending, 1);
+
+    const byExt = Object.fromEntries(
+      (await T`select external_id, is_transfer from fin_transactions`).map((r) => [r.external_id, r.is_transfer]),
+    );
+    assert.equal(byExt["valid-autopay"], 1);
+    assert.equal(byExt["valid-6a"], 0);
+    assert.equal(byExt["bad-cal"], 0);
+    assert.equal(byExt["bad-unk"], 0);
+    assert.equal(byExt["bad-empty"], 0);
+  });
+
+  test("active lease blocks revertTransferBackfill; expired lease allows revert and preserves newer version", async () => {
+    const bankConn = await createConnection("fakebackfill", { externalId: "bank-1", institution: "Harbor Bank" });
+    const chkAcct = await createAccount(bankConn, "chk", "Harbor Checking", "depository", "checking");
+    const txId = await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "rev-lease", date: daysAgo(5), amountCents: -15000,
+      merchant: "Apex Brokerage Auto Invest", description: "APEX BROKERAGE AUTO INVEST", isTransfer: 0,
+    });
+
+    await reclassifyExistingTransfers();
+    assert.equal((await T`select is_transfer from fin_transactions where id = ${txId}`)[0].is_transfer, 1);
+
+    await setSetting(LEASE_KEY, { id: "active-worker", until: Date.now() + 60_000 });
+    await assert.rejects(() => revertTransferBackfill(1), /active lease/i);
+    assert.equal((await T`select is_transfer from fin_transactions where id = ${txId}`)[0].is_transfer, 1);
+    assert.equal((await getSetting<{ id: string }>(LEASE_KEY))?.id, "active-worker");
+
+    // Expired lease allows revert; newer VERSION_KEY (2) is preserved when reverting v1.
+    await setSetting(LEASE_KEY, { id: "stale-worker", until: Date.now() - 60_000 });
+    await setSetting(VERSION_KEY, 2);
+    const reverted = await revertTransferBackfill(1);
+    assert.deepEqual(reverted, { revertedFromTransfer: 1, revertedFromSpending: 0 });
+    assert.equal((await T`select is_transfer from fin_transactions where id = ${txId}`)[0].is_transfer, 0);
+    assert.equal(await getSetting(LEASE_KEY), undefined);
+    assert.equal(await getSetting<number>(VERSION_KEY), 2);
+  });
+
+  test("sharded logs across multiple chunks (skipping empty chunks), lease renewal, and legacy key revert", async () => {
+    const bankConn = await createConnection("fakebackfill", { externalId: "bank-1", institution: "Harbor Bank" });
+    const chkAcct = await createAccount(bankConn, "chk", "Harbor Checking", "depository", "checking");
+
+    // Chunk 0 [daysAgo(240)..daysAgo(151)]: 1 flip; Chunk 1 [daysAgo(150)..daysAgo(61)]: 0 flips; Chunk 2 [daysAgo(60)..daysAgo(0)]: 1 flip.
+    const c0Id = await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "c0-flip", date: daysAgo(240), amountCents: -20000,
+      merchant: "Apex Brokerage Auto Invest", description: "APEX BROKERAGE AUTO INVEST", isTransfer: 0,
+    });
+    await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "c1-noop", date: daysAgo(120), amountCents: -1200,
+      merchant: "Harbor Coffee", description: "HARBOR COFFEE", categoryProvider: "FOOD_AND_DRINK", isTransfer: 0,
+    });
+    const c2Id = await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "c2-flip", date: daysAgo(5), amountCents: -1999,
+      merchant: "Orbit Cloud Backup", description: "ORBIT CLOUD BACKUP",
+      categoryProvider: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_OTHER_TRANSFER_OUT", isTransfer: 1,
+    });
+
+    // Spy on lease renewal statements inside chunk batches.
+    const env = getEnv();
+    const origDb = env.DB;
+    const leaseUpdates: string[] = [];
+    const spyDb = new Proxy(origDb, {
+      get(target, prop) {
+        if (prop === "prepare") {
+          return (q: string) => {
+            const norm = q.replace(/\s+/g, " ").trim();
+            if (/^update fin_settings set value = \?/i.test(norm) && /json_extract\(value, '\$\.id'\) = \?/i.test(norm)) {
+              leaseUpdates.push(norm);
+            }
+            return origDb.prepare(q);
+          };
+        }
+        const v = (target as unknown as Record<string | symbol, unknown>)[prop];
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    bindEnv({ ...env, DB: spyDb });
+    try {
+      const res = await reclassifyExistingTransfers({ windowDays: 90, maxChunks: 5 });
+      assert.deepEqual(res, { done: true, skipped: false, toTransfer: 1, toSpending: 1, chunks: 3 });
+    } finally {
+      bindEnv(env);
+    }
+    assert.equal(leaseUpdates.length, 3);
+
+    // Only 2 shards written (:0000 and :0001); empty chunk 1 wrote nothing.
+    const shards = await T`
+      select key, value from fin_settings where key like ${logKey(1) + ":%"} order by key`;
+    assert.deepEqual(shards.map((r) => r.key), [logShardKey(1, 0), logShardKey(1, 1)]);
+    assert.deepEqual((JSON.parse(shards[0].value as string) as BackfillLog).to_transfer, [c0Id]);
+    assert.deepEqual((JSON.parse(shards[1].value as string) as BackfillLog).to_spending, [c2Id]);
+
+    // Also place a legacy single-key log entry for an extra row to verify combined legacy + shard revert.
+    const legacyId = await insertTx({
+      connId: bankConn, accountId: chkAcct, extId: "legacy-flip", date: daysAgo(3), amountCents: -30000,
+      merchant: "Summit Card Autopay", description: "SUMMIT CARD AUTOPAY", isTransfer: 1,
+    });
+    await setSetting(logKey(1), { version: 1, to_transfer: [legacyId], to_spending: [] } satisfies BackfillLog);
+
+    const reverted = await revertTransferBackfill(1);
+    assert.deepEqual(reverted, { revertedFromTransfer: 2, revertedFromSpending: 1 });
+    assert.equal((await T`select is_transfer from fin_transactions where id = ${c0Id}`)[0].is_transfer, 0);
+    assert.equal((await T`select is_transfer from fin_transactions where id = ${c2Id}`)[0].is_transfer, 1);
+    assert.equal((await T`select is_transfer from fin_transactions where id = ${legacyId}`)[0].is_transfer, 0);
+    assert.equal(await getSetting(logKey(1)), undefined);
+    assert.equal(await getSetting(logShardKey(1, 0)), undefined);
+    assert.equal(await getSetting(logShardKey(1, 1)), undefined);
+    assert.equal(await getSetting(CURSOR_KEY), undefined);
+    assert.equal(await getSetting(VERSION_KEY), undefined);
+  });
+
+  test("more than 100 flipped IDs in a single chunk work via json_each on backfill and revert", async () => {
+    const bankConn = await createConnection("fakebackfill", { externalId: "bank-1", institution: "Harbor Bank" });
+    const chkAcct = await createAccount(bankConn, "chk", "Harbor Checking", "depository", "checking");
+    const d = daysAgo(5);
+
+    const toTransferIds: string[] = [];
+    for (let i = 0; i < 80; i++) {
+      toTransferIds.push(
+        await insertTx({
+          connId: bankConn, accountId: chkAcct, extId: `bulk-t-${i}`, date: d, amountCents: -1000 - i,
+          merchant: "Summit Card Autopay", description: "SUMMIT CARD AUTOPAY", isTransfer: 0,
+        }),
+      );
+    }
+
+    const toSpendingIds: string[] = [];
+    for (let i = 0; i < 45; i++) {
+      toSpendingIds.push(
+        await insertTx({
+          connId: bankConn, accountId: chkAcct, extId: `bulk-s-${i}`, date: d, amountCents: -2000 - i,
+          merchant: "Orbit Cloud Backup", description: "ORBIT CLOUD BACKUP",
+          categoryProvider: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_OTHER_TRANSFER_OUT", isTransfer: 1,
+        }),
+      );
+    }
+
+    const res = await reclassifyExistingTransfers();
+    assert.deepEqual(res, { done: true, skipped: false, toTransfer: 80, toSpending: 45, chunks: 1 });
+
+    const shard = await getSetting<BackfillLog>(logShardKey(1, 0));
+    assert.equal(shard?.to_transfer.length, 80);
+    assert.equal(shard?.to_spending.length, 45);
+    assert.equal((await T`select count(*) as n from fin_transactions where is_transfer = 1`)[0].n, 80);
+    assert.equal((await T`select count(*) as n from fin_transactions where is_transfer = 0`)[0].n, 45);
+
+    const reverted = await revertTransferBackfill(1);
+    assert.deepEqual(reverted, { revertedFromTransfer: 80, revertedFromSpending: 45 });
+    assert.equal((await T`select count(*) as n from fin_transactions where is_transfer = 0`)[0].n, 80);
+    assert.equal((await T`select count(*) as n from fin_transactions where is_transfer = 1`)[0].n, 45);
   });
 });
