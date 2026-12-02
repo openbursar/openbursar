@@ -2,12 +2,15 @@ import type { C } from "../ctx";
 import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { categoryLookup, listCategories } from "@/lib/categories";
+import { countUnreviewed } from "@/lib/transactions";
 import { dayHeader, mask, plainDate } from "@/lib/format";
-import { Amount, CategoryChip, EmptyState, Money, PageHead } from "../../ui/ui";
-import { IconDown, IconUp, IconX } from "../../ui/icons";
+import { Amount, EmptyState, PageHead } from "../../ui/ui";
+import { IconX } from "../../ui/icons";
+import { TransactionLedger, type TxLedgerRow } from "../../islands/transaction-ledger";
 
 const PAGE = 50;
-export type TxQueryParams = { q?: string; range?: string; from?: string; to?: string; account?: string; category?: string; dir?: string; sort?: string; page?: string };
+export type TxTab = "all" | "review" | "uncategorized";
+export type TxQueryParams = { tab?: string; q?: string; range?: string; from?: string; to?: string; account?: string; category?: string; dir?: string; sort?: string; page?: string };
 const RANGES: Record<string, string> = { "30d": "Last 30 days", "90d": "Last 90 days", month: "This month", lastmonth: "Last month", year: "This year", "12m": "Last 12 months", all: "All time" };
 
 export type ActiveFilterPill = { key: string; label: string; href: string };
@@ -35,6 +38,11 @@ export function buildFilterPills(
   },
 ): ActiveFilterPill[] {
   const pills: ActiveFilterPill[] = [];
+  if (sp.tab === "review") {
+    pills.push({ key: "tab", label: "To review", href: txQueryHref(sp, { tab: undefined, page: undefined }) });
+  } else if (sp.tab === "uncategorized") {
+    pills.push({ key: "tab", label: "Uncategorized", href: txQueryHref(sp, { tab: undefined, page: undefined }) });
+  }
   if (sp.q) {
     pills.push({ key: "q", label: `“${sp.q}”`, href: txQueryHref(sp, { q: undefined, page: undefined }) });
   }
@@ -55,7 +63,7 @@ export function buildFilterPills(
       href: txQueryHref(sp, { account: undefined, page: undefined }),
     });
   }
-  if (sp.category) {
+  if (sp.category && sp.tab !== "uncategorized") {
     pills.push({
       key: "category",
       label: opts.categoryLabel ? opts.categoryLabel(sp.category) : sp.category,
@@ -91,20 +99,26 @@ function rangeDates(range: string, today: string): { from?: string; to?: string 
 
 export async function TransactionsPage(c: C) {
   const sp = c.req.query() as TxQueryParams;
+  const tab: TxTab = sp.tab === "review" ? "review" : sp.tab === "uncategorized" ? "uncategorized" : "all";
   const { baseCurrency: cur } = await prefs();
   const today = await q.localToday();
   const range = sp.range ?? (sp.from || sp.to ? "custom" : "all");
   const dates = range === "custom" ? { from: sp.from, to: sp.to } : rangeDates(range, today);
   const page = Math.max(1, Number(sp.page) || 1);
-  const sort = (["date_desc", "date_asc", "amount_asc", "amount_desc"].includes(sp.sort ?? "") ? sp.sort : "date_desc") as q.TxFilters["sort"];
+  const sort = (["date_desc", "date_asc", "amount_asc", "amount_desc"].includes(sp.sort ?? "") ? sp.sort : "date_desc") as NonNullable<q.TxFilters["sort"]>;
   const filters: q.TxFilters = {
     text: sp.q || undefined, start_date: dates.from, end_date: dates.to, account_id: sp.account || undefined,
-    category: sp.category || undefined, direction: sp.dir === "in" || sp.dir === "out" ? sp.dir : undefined,
+    category: tab === "uncategorized" ? "UNCATEGORIZED" : (sp.category || undefined),
+    reviewed: tab === "review" ? false : undefined,
+    direction: sp.dir === "in" || sp.dir === "out" ? sp.dir : undefined,
   };
-  const [{ accounts }, conns, list, totals, categories] = await Promise.all([
+  const [{ accounts }, conns, list, totals, categories, unreviewedCount, uncatTotals] = await Promise.all([
     q.listAccounts({ includeHidden: true }), q.connections(),
-    q.searchTransactions({ ...filters, sort, limit: PAGE, offset: (page - 1) * PAGE }), q.transactionTotals(filters),
+    q.searchTransactions({ ...filters, sort, limit: PAGE, offset: (page - 1) * PAGE }, { reviewState: true }),
+    q.transactionTotals(filters),
     listCategories(),
+    countUnreviewed(),
+    q.transactionTotals({ category: "UNCATEGORIZED" }),
   ]);
 
   if (!conns.length) {
@@ -125,73 +139,42 @@ export async function TransactionsPage(c: C) {
   });
   const qs = (patch: Partial<TxQueryParams>) => txQueryHref(sp, patch);
   const sortLink = (col: "date" | "amount") => {
-    const curSort = sort!.startsWith(col) ? sort : null;
+    const curSort = sort.startsWith(col) ? sort : null;
     const next = curSort === `${col}_desc` ? `${col}_asc` : `${col}_desc`;
     return {
       href: qs({ sort: next, page: undefined }),
       aria: (curSort ? (curSort.endsWith("desc") ? "descending" : "ascending") : undefined) as "descending" | "ascending" | undefined,
-      icon: curSort ? (curSort.endsWith("desc") ? <IconDown /> : <IconUp />) : null,
     };
   };
   const ds = sortLink("date"), as = sortLink("amount");
 
   const rows = list.transactions;
   const byDate = sort === "date_desc" || sort === "date_asc";
-  const byDay = new Map<string, typeof rows>();
-  if (byDate) {
-    for (const t of rows) {
-      const d = String(t.date);
-      byDay.set(d, [...(byDay.get(d) ?? []), t]);
-    }
-  }
+  const ledgerRows: TxLedgerRow[] = rows.map((t) => ({
+    id: String(t.id),
+    date: String(t.date),
+    dateLabel: plainDate(String(t.date), { today }),
+    dayHeader: dayHeader(String(t.date), today),
+    merchant: String(t.merchant),
+    description: String(t.description ?? ""),
+    account: String(t.account),
+    accountMask: String(t.account_mask ?? ""),
+    category: (t.category as string | null) ?? null,
+    amount: Number(t.amount),
+    currency: String(t.currency ?? cur),
+    pending: Boolean(t.pending),
+    isTransfer: Boolean(t.is_transfer),
+    reviewedAt: t.reviewed_at ? String(t.reviewed_at) : null,
+  }));
 
-  const amt = (t: (typeof rows)[number]) => (
-    <Money
-      value={Number(t.amount)}
-      currency={String(t.currency ?? cur)}
-      base={cur}
-      kind={t.is_transfer ? "transfer" : undefined}
-    />
-  );
-
-  const renderDesktopRow = (t: (typeof rows)[number]) => (
-    <tr key={String(t.id)} className={t.pending ? "tx is-pending" : "tx"}>
-      <td className="d num"><time dateTime={String(t.date)}>{plainDate(String(t.date), { today })}</time></td>
-      <td className="de" title={String(t.description ?? "")}>
-        <span className="tx-merchant">
-          <b>{String(t.merchant)}</b>
-          {t.pending ? <span className="badge badge-outline">Pending</span> : null}
-        </span>
-        <small>{String(t.account)} <span className="mask">{mask(t.account_mask as string)}</span></small>
-      </td>
-      <td className="ca"><CategoryChip category={t.category as string} lookup={catLookup} /></td>
-      <td className="am r">{amt(t)}</td>
-    </tr>
-  );
-
-  const renderPhoneRow = (t: (typeof rows)[number], showDate: boolean) => (
-    <li key={String(t.id)} className={t.pending ? "tx is-pending" : "tx"}>
-      <div style={{ minWidth: 0 }}>
-        <div className="t">
-          <span className="tx-merchant">
-            <span>{String(t.merchant)}</span>
-            {t.pending ? <span className="badge badge-outline">Pending</span> : null}
-          </span>
-        </div>
-        <div className="s">
-          <CategoryChip category={t.category as string} lookup={catLookup} />
-          {showDate ? <span>· {plainDate(String(t.date), { today })}</span> : null}
-          <span>· {String(t.account)} {mask(t.account_mask as string)}</span>
-        </div>
-      </div>
-      <span className="amt">{amt(t)}</span>
-    </li>
-  );
+  const eyebrow = unreviewedCount > 0
+    ? `${totals.count.toLocaleString("en-US")} transactions · ${unreviewedCount.toLocaleString("en-US")} to review`
+    : `${totals.count.toLocaleString("en-US")} transactions`;
 
   return (
     <>
       <PageHead
-        eyebrow={`${totals.count.toLocaleString("en-US")} transactions`}
+        eyebrow={eyebrow}
         title="Transactions"
         actions={
           <>
@@ -200,6 +183,30 @@ export async function TransactionsPage(c: C) {
           </>
         }
       />
+
+      <nav className="tx-tabs" aria-label="Transaction views">
+        <a
+          href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })}
+          className={tab === "all" ? "is-on" : undefined}
+          aria-current={tab === "all" ? "page" : undefined}
+        >
+          All
+        </a>
+        <a
+          href={qs({ tab: "review", page: undefined })}
+          className={tab === "review" ? "is-on" : undefined}
+          aria-current={tab === "review" ? "page" : undefined}
+        >
+          To review{unreviewedCount > 0 ? <sup>{unreviewedCount}</sup> : null}
+        </a>
+        <a
+          href={qs({ tab: "uncategorized", page: undefined, category: undefined })}
+          className={tab === "uncategorized" ? "is-on" : undefined}
+          aria-current={tab === "uncategorized" ? "page" : undefined}
+        >
+          Uncategorized{uncatTotals.count > 0 ? <sup>{uncatTotals.count}</sup> : null}
+        </a>
+      </nav>
 
       <form method="get" className="filterbar filt">
         <input className="in input-search" type="search" name="q" value={sp.q} placeholder="Search merchant, note or amount" aria-label="Search" />
@@ -224,6 +231,7 @@ export async function TransactionsPage(c: C) {
           <option value="out" selected={sp.dir === "out"}>Money out</option>
           <option value="in" selected={sp.dir === "in"}>Money in</option>
         </select>
+        {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
         {range === "custom" && sp.from ? <input type="hidden" name="from" value={sp.from} /> : null}
         {range === "custom" && sp.to ? <input type="hidden" name="to" value={sp.to} /> : null}
         {sort !== "date_desc" ? <input type="hidden" name="sort" value={sort} /> : null}
@@ -245,42 +253,19 @@ export async function TransactionsPage(c: C) {
         <EmptyState title="No transactions match these filters" action={<a className="btn btn-secondary" href="/transactions">Clear filters</a>} />
       ) : (
         <>
-          <div className="lab tbl-l">Ledger</div>
-          <div className="only-desktop">
-            <table className="ledger">
-              <thead>
-                <tr>
-                  <th scope="col" className="c-date" aria-sort={ds.aria}><a href={ds.href}>Date{ds.icon}</a></th>
-                  <th scope="col">Description</th>
-                  <th scope="col" className="c-cat">Category</th>
-                  <th scope="col" className="c-amt r" aria-sort={as.aria}><a href={as.href}>Amount{as.icon}</a></th>
-                </tr>
-              </thead>
-              <tbody>
-                {byDate
-                  ? [...byDay.entries()].flatMap(([d, ts]) => [
-                      <tr key={`day-${d}`} className="dayh">
-                        <td colSpan={4}><span className="lab">{dayHeader(d, today)}</span></td>
-                      </tr>,
-                      ...ts.map(renderDesktopRow),
-                    ])
-                  : rows.map(renderDesktopRow)}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="only-phone">
-            {byDate ? (
-              [...byDay.entries()].map(([d, ts]) => (
-                <div key={`pday-${d}`}>
-                  <div className="dayp"><span className="lab">{dayHeader(d, today)}</span></div>
-                  <ul className="txl">{ts.map((t) => renderPhoneRow(t, false))}</ul>
-                </div>
-              ))
-            ) : (
-              <ul className="txl">{rows.map((t) => renderPhoneRow(t, true))}</ul>
-            )}
-          </div>
+          <TransactionLedger
+            rows={ledgerRows}
+            categories={categories}
+            byDate={byDate}
+            baseCurrency={cur}
+            sort={sort}
+            sortDateHref={ds.href}
+            sortDateAria={ds.aria}
+            sortAmtHref={as.href}
+            sortAmtAria={as.aria}
+            tab={tab}
+            unreviewedCount={unreviewedCount}
+          />
 
           <div className="totals">
             <span className="showing lab">{showingRange(page, PAGE, rows.length, totals.count)}</span>
