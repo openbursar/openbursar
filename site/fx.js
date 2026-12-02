@@ -1,9 +1,8 @@
-/* Landing page scroll motion, progressive enhancement, and hero frame theme sync.
+/* Landing page scroll motion and progressive enhancement.
    Zero external libraries. Window-only scrolling.
    Contract:
    - Adds .fx-on to .lp ONLY when !prefers-reduced-motion and IntersectionObserver is supported.
-   - All "before" states in site.css are scoped under .fx-on, so reduced motion or no JS shows the static finished state.
-   - Hero frame theme sync runs regardless of reduced motion preference. */
+   - All "before" states in site.css are scoped under .fx-on, so reduced motion or no JS shows the static finished state. */
 (function () {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const canIO = "IntersectionObserver" in window;
@@ -77,25 +76,7 @@
 
   window.obFx = { reduce, each, reveal, track, viewport };
 
-  /* Hero frames follow the system color scheme: desktop matches it, phone takes the opposite theme.
-     Runs even when reduced motion is preferred. Does not touch .st-scr .sx (CSS @media handles those). */
-  const darkQuery = matchMedia("(prefers-color-scheme: dark)");
-  const syncHeroTheme = () => {
-    const t = darkQuery.matches ? "dark" : "light";
-    const o = t === "dark" ? "light" : "dark";
-    document.querySelectorAll(".lp .hx-zoom .sx").forEach((s) => {
-      s.dataset.ob = t;
-    });
-    document.querySelectorAll(".lp .hx-phone-in .sx").forEach((s) => {
-      s.dataset.ob = o;
-    });
-  };
-  syncHeroTheme();
-  if (darkQuery.addEventListener) darkQuery.addEventListener("change", syncHeroTheme);
-
   const init = () => {
-    const EASE = "cubic-bezier(.2,.7,.2,1)";
-
     if (allowMotion) {
       const seen = (el, fn, margin) => {
         const io = new IntersectionObserver(
@@ -112,94 +93,8 @@
         io.observe(el);
       };
 
-      const countUp = (el, from, ms) => {
-        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        let node, m;
-        while ((node = w.nextNode())) {
-          if ((m = /\d[\d,]*/.exec(node.nodeValue))) break;
-        }
-        if (!node || !m) return;
-        const orig = node.nodeValue;
-        const to = parseInt(m[0].replace(/,/g, ""), 10);
-        const commas = m[0].includes(",");
-        const fmt = (v) => (commas ? v.toLocaleString("en-US") : String(v));
-        if (!(from < to) || fmt(to) !== m[0]) return;
-        const t0 = performance.now();
-        const dur = ms || 900;
-        const set = (v) => {
-          node.nodeValue = orig.slice(0, m.index) + fmt(v) + orig.slice(m.index + m[0].length);
-        };
-        set(from);
-        const tick = (now) => {
-          const k = Math.min(1, (now - t0) / dur);
-          if (k >= 1) {
-            node.nodeValue = orig;
-            return;
-          }
-          set(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      };
-
-      const lineLen = (path) => {
-        const svg = path.ownerSVGElement;
-        if (!svg) return 0;
-        const r = svg.getBoundingClientRect();
-        const z = svg.clientWidth ? r.width / svg.clientWidth : 1;
-        const w = r.width / z;
-        const h = r.height / z;
-        const d = path.getAttribute("d") || "";
-        const pts = (d.match(/-?\d+(\.\d+)?/g) || []).map(Number);
-        let L = 0;
-        for (let i = 2; i + 1 < pts.length; i += 2) {
-          L += Math.hypot(((pts[i] - pts[i - 2]) * w) / 100, ((pts[i + 1] - pts[i - 1]) * h) / 100);
-        }
-        return L;
-      };
-
-      /* Hero chart line draw-in & net worth count-up */
-      each(".hx-stage", (st) =>
-        seen(
-          st,
-          () => {
-            const lines = [...st.querySelectorAll(".chart-plot .line:not(.is-compare)")].filter(
-              (p) => p.ownerSVGElement && p.ownerSVGElement.clientWidth
-            );
-            lines.forEach((p) => {
-              const L = Math.ceil(lineLen(p)) + 2;
-              p.style.strokeDasharray = L;
-              p.style.strokeDashoffset = L;
-              p.style.transition = "none";
-            });
-            st.getBoundingClientRect();
-            requestAnimationFrame(() => {
-              st.classList.add("hx-in");
-              lines.forEach((p) => {
-                p.style.transition = "stroke-dashoffset 1s " + EASE + " .25s";
-                p.style.strokeDashoffset = 0;
-              });
-              setTimeout(
-                () =>
-                  lines.forEach((p) => {
-                    p.style.strokeDasharray = "";
-                    p.style.strokeDashoffset = "";
-                    p.style.transition = "";
-                  }),
-                1400
-              );
-              setTimeout(
-                () =>
-                  st.querySelectorAll(".hero-fig").forEach((el) => {
-                    if (el.offsetParent) countUp(el, 278375, 900);
-                  }),
-                200
-              );
-            });
-          },
-          "0px 0px -60px 0px"
-        )
-      );
+      /* Hero rule reveal */
+      each(".hx-stage", (st) => seen(st, () => st.classList.add("hx-in"), "0px 0px -60px 0px"));
 
       /* Hairline rules and section heading reveals */
       each(".lp-facts", (el) => seen(el, () => el.classList.add("hx-in"), "0px 0px -20px 0px"));

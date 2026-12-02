@@ -375,9 +375,13 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
   });
 }
 
-function wrapMockup(screen, html, theme) {
-  const obAttr = theme ? ` data-ob="${escapeHtml(theme)}"` : "";
-  return `<div class="ob sx sx-statement"${obAttr} data-screen="${escapeHtml(screen)}">${html}</div>`;
+function renderScreenPicture(name) {
+  return `<picture class="st-pic">
+  <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="/assets/screens/${name}-phone-dark.png">
+  <source media="(max-width: 720px)" srcset="/assets/screens/${name}-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/${name}-desktop-dark.png">
+  <img src="/assets/screens/${name}-desktop-light.png" width="1180" height="830" alt="" loading="lazy" decoding="async">
+</picture>`;
 }
 
 function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
@@ -473,12 +477,6 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
 
 function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = false, hostedDisclosure = "" }) {
   const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
-  const screens = {
-    overview: rd("site/mockups/overview.html"),
-    transactions: rd("site/mockups/transactions.html"),
-    investments: rd("site/mockups/investments.html"),
-    spending: rd("site/mockups/spending.html"),
-  };
 
   const waysSubline = includeHosted
     ? "It is the short path, and the one the guides lead with. You can also have a host run the Docker image for you, or keep everything on your own hardware."
@@ -490,12 +488,20 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const askHtml = rd("site/ask.html");
   const compareHtml = rd("site/compare.html").replaceAll("{{compareYourData}}", escapeHtml(compareYourData));
   const screensHtml = rd("site/screens.html").replace(/<!--\s*screen:(\w+)\s*-->/g, (_, k) =>
-    screens[k] ? wrapMockup(k, screens[k]) : ""
+    renderScreenPicture(k)
   );
+  const overviewDesktopPic = `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-desktop-dark.png">
+  <img src="/assets/screens/overview-desktop-light.png" width="1180" height="830" alt="" loading="eager" decoding="async">
+</picture>`;
+  const overviewPhonePic = `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-phone-light.png">
+  <img src="/assets/screens/overview-phone-dark.png" width="390" height="658" alt="" loading="eager" decoding="async">
+</picture>`;
 
   const landingHtml = rd("site/landing.html")
-    .replace("<!-- overview -->", wrapMockup("overview", screens.overview, "light"))
-    .replace("<!-- overview-phone -->", wrapMockup("overview", screens.overview, "dark"))
+    .replace("<!-- overview -->", overviewDesktopPic)
+    .replace("<!-- overview-phone -->", overviewPhonePic)
     .replace("<!-- ask -->", askHtml)
     .replace("<!-- screens -->", screensHtml)
     .replace("<!-- compare -->", compareHtml)
@@ -512,10 +518,8 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     activeNav: "home",
     securityHref,
     wrapperClass: "lp",
-    extraHead: '<link rel="stylesheet" href="/assets/mockups.css">',
     extraBodyStart: renderIconSprite(),
-    extraScripts:
-      '<script src="/assets/charts.js" defer></script>\n  <script>document.addEventListener("DOMContentLoaded", function () { if (window.obCharts) window.obCharts(document); });</script>\n  <script src="/assets/fx.js" defer></script>',
+    extraScripts: '<script src="/assets/fx.js" defer></script>',
   });
 }
 
@@ -559,9 +563,17 @@ export function buildSite({
   const siteCss = readFileSync(path.join(root, "site/site.css"), "utf8");
   writeFileSync(path.join(outDir, "assets/site.css"), `${tokensCss}\n\n${siteCss}`, "utf8");
   copyFileSync(path.join(root, "site/guides.js"), path.join(outDir, "assets/guides.js"));
-  copyFileSync(path.join(root, "site/mockups/mockups.css"), path.join(outDir, "assets/mockups.css"));
-  copyFileSync(path.join(root, "site/mockups/charts.js"), path.join(outDir, "assets/charts.js"));
   copyFileSync(path.join(root, "site/fx.js"), path.join(outDir, "assets/fx.js"));
+  const screensSrcDir = path.join(root, "site/screens");
+  if (existsSync(screensSrcDir)) {
+    const screensOutDir = path.join(outDir, "assets/screens");
+    mkdirSync(screensOutDir, { recursive: true });
+    for (const file of readdirSync(screensSrcDir)) {
+      if (file.endsWith(".png")) {
+        copyFileSync(path.join(screensSrcDir, file), path.join(screensOutDir, file));
+      }
+    }
+  }
 
   // 4. Load docs with front matter
   const setupStepTitles = loadSetupStepTitles(root);
