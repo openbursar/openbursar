@@ -21,7 +21,7 @@ OpenBursar is an MCP server. Any AI assistant that can connect to a remote MCP s
 - An AI assistant that supports remote MCP servers (see [the list below](#2-add-it-to-your-assistant)).
 - An assistant you trust with your whole financial history. Once you approve it, it can read all your balances, transactions and holdings, and what it reads goes to that company's servers under your account's privacy settings there. Use a personal account, not a work or school workspace whose admins can see your chats.
 
-> **Running OpenBursar in Docker on your own machine?** Web and mobile assistants connect from their company's cloud, so they need a public HTTPS address. On `http://localhost:3000`, use a desktop or terminal agent on the same machine instead; see [local-mcp.md](local-mcp.md).
+> **Running OpenBursar in Docker on your own machine?** Web and mobile assistants connect from their company's cloud, so they need a public HTTPS address. On `http://localhost:3000`, use a desktop or terminal agent on the same machine instead; see [Local MCP (stdio and localhost)](local-mcp.md).
 
 ## 1. Copy your connector address
 
@@ -197,7 +197,7 @@ More to try:
 
 In OpenBursar, open **Settings → AI access (MCP)**. Under **Connected apps**, click **Revoke** next to the app and confirm. It loses access immediately, including any session it has open, and would have to ask you to approve it again.
 
-The connector is read-only. It can't move money, and its `refresh` tool can only start a sync. Transaction descriptions, such as merchant names, are text written by other people, so be careful about combining this connector with tools that can send data elsewhere. See [security.md](security.md).
+The connector is read-only. It can't move money, and its `refresh` tool can only start a sync. Transaction descriptions, such as merchant names, are text written by other people, so be careful about combining this connector with tools that can send data elsewhere. See [Security model](security.md).
 
 ## Without OAuth: a static token
 
@@ -216,6 +216,6 @@ Anyone who has the token can read all your data and start syncs. It doesn't appe
 ## If something goes wrong
 
 - **The passkey prompt never appears.** Check that your address starts with `https://`. Browsers refuse passkeys on plain HTTP and on network addresses such as `192.168.1.5`; only `localhost` is allowed without HTTPS.
-- **The connector stopped working after I changed my site's address.** Add it again with the new address. Passkeys are tied to the address too, so you also need to claim the site again; see [setup.md](setup.md#2-claim-the-site).
+- **The connector stopped working after I changed my site's address.** Add it again with the new address. Passkeys are tied to the address too, so you also need to claim the site again; see [Set up OpenBursar on Cloudflare](setup.md#2-claim-the-site).
 - **I reset the owner with `RESET_OWNER` and my assistant was signed out.** Resetting signs out every connected app. After you claim the site again, approve each assistant again.
-- **A web assistant can't reach my Docker install.** Open `https://<your-host>/healthz` from outside your network, and check that `BASE_URL` matches the address exactly, with no trailing path. See [docker.md](docker.md).
+- **A web assistant can't reach my Docker install.** Open `https://<your-host>/healthz` from outside your network, and check that `BASE_URL` matches the address exactly, with no trailing path. See [Running OpenBursar in Docker](docker.md).
