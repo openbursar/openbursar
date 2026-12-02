@@ -12,6 +12,7 @@ import { all, bindEnv, db, exec, first, inList, json, prepare, raw, sql, type En
 import { decrypt, deriveKey, encrypt } from "./crypto";
 import { baseUrl, DEFAULT_ORIGIN } from "./settings";
 import { applyRulesSql, compiledRules } from "./rules";
+import { detectTransferPairIds, looksLikeTransfer, type PairTx } from "./transfers";
 import { getProvider, providerCtx, ProviderError, type Connected, type SyncBatch, type SyncReason } from "./providers";
 import { runInBackground } from "./background";
 import { refreshBenchmark } from "./benchmark";
@@ -38,6 +39,11 @@ export const REFRESH_COOLDOWN_MS = 5 * 60_000;
 const dedupe = <T>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
 const chunks = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
+const nonBlank = (s: string | null | undefined): string | null => {
+  const t = s?.trim();
+  return t ? t : null;
+};
+const shiftIsoDate = (d: string, days: number) => new Date(Date.parse(d + "T00:00:00Z") + days * 86400_000).toISOString().slice(0, 10);
 
 /** Dollars (provider float) to integer cents, rounding half away from zero and shaking off float noise (1.005 -> 101). */
 export function toCents(n: number | null | undefined): number | null {
@@ -198,7 +204,7 @@ export function buildStatements(connId: string, provider: string, b: SyncBatch, 
           ${raw(x("cat"))}, ${raw(x("catd"))}, ${raw(x("tr"))}, ${raw(x("pend"))}, ${raw(x("ch"))}, ${stamp}
         from json_each(${json(part.map((t) => ({
           e: t.externalId, a: t.accountExternalId, d: t.date, ad: t.authorizedDate ?? null, amt: toCents(t.amount), cur: t.currency ?? null, desc: t.description,
-          m: t.merchant ?? null, logo: t.logoUrl ?? null, web: t.website ?? null, cat: t.category ?? null, catd: t.categoryDetailed ?? null,
+          m: nonBlank(t.merchant), logo: t.logoUrl ?? null, web: t.website ?? null, cat: t.category ?? null, catd: t.categoryDetailed ?? null,
           tr: t.isTransfer ? 1 : 0, pend: t.pending ? 1 : 0, ch: t.paymentChannel ?? null,
         })))}) j join fin_accounts a on a.connection_id = ${connId} and a.external_id = ${raw(x("a"))} where true
         on conflict (connection_id, external_id) do update set account_id = excluded.account_id, date = excluded.date, authorized_date = excluded.authorized_date,
@@ -279,7 +285,7 @@ export function buildStatements(connId: string, provider: string, b: SyncBatch, 
           first_date, last_date, predicted_next_date, is_active, status, updated_at)
         select ${connId}, ${raw(x("e"))}, a.id, ${raw(x("dir"))}, ${raw(x("desc"))}, ${raw(x("m"))}, ${raw(x("cat"))}, ${raw(x("f"))}, ${raw(x("avg"))}, ${raw(x("last"))},
           ${raw(x("fd"))}, ${raw(x("ld"))}, ${raw(x("nd"))}, ${raw(x("act"))}, ${raw(x("st"))}, ${stamp}
-        from json_each(${json(rows.map((r) => ({ e: r.externalId, a: r.accountExternalId ?? null, dir: r.direction, desc: r.description ?? null, m: r.merchant ?? null,
+        from json_each(${json(rows.map((r) => ({ e: r.externalId, a: r.accountExternalId ?? null, dir: r.direction, desc: r.description ?? null, m: nonBlank(r.merchant),
           cat: r.category ?? null, f: r.frequency ?? null, avg: toCents(r.averageAmount), last: toCents(r.lastAmount), fd: r.firstDate ?? null, ld: r.lastDate ?? null,
           nd: r.predictedNextDate ?? null, act: r.isActive === false ? 0 : 1, st: r.status ?? null })))}) j
         left join fin_accounts a on a.connection_id = ${connId} and a.external_id = ${raw(x("a"))} where true`);
@@ -306,7 +312,16 @@ export async function applyBatch(c: Pick<Conn, "id" | "provider">, b: SyncBatch,
   ]);
   const knownAccounts = new Set([...accts.map((r) => r.external_id), ...b.accounts.map((a) => a.externalId)]);
   const knownSecurities = new Set([...secs.map((r) => r.external_id), ...(b.securities ?? []).map((q) => q.externalId)]);
-  const { statements, out, touchedExternalIds } = buildStatements(c.id, c.provider, b, today, stamp, knownAccounts, knownSecurities);
+
+  const { batch: preparedBatch, extraPairUpdateIds } = await prepareBatchTransfers(c.id, b);
+  const { statements, out, touchedExternalIds } = buildStatements(c.id, c.provider, preparedBatch, today, stamp, knownAccounts, knownSecurities);
+  if (extraPairUpdateIds.length) {
+    for (const part of chunks(extraPairUpdateIds, 5000)) {
+      statements.push(sql`
+        update fin_transactions set is_transfer = 1
+        where id in ${inList(part)} and is_transfer_rule is null and is_transfer = 0`);
+    }
+  }
   await batchRun(statements);
 
   const result: Partial<SyncSummary> & { warnings?: string[] } = out;
@@ -322,6 +337,130 @@ export async function applyBatch(c: Pick<Conn, "id" | "provider">, b: SyncBatch,
     }
   }
   return result;
+}
+
+async function prepareBatchTransfers(connId: string, b: SyncBatch): Promise<{ batch: SyncBatch; extraPairUpdateIds: string[] }> {
+  const upsert = b.transactions?.upsert;
+  if (!upsert?.length) return { batch: b, extraPairUpdateIds: [] };
+
+  const allAccts = await all<{
+    id: string; connection_id: string; external_id: string; name: string | null;
+    type: string | null; currency: string | null; institution_name: string | null; status: string;
+  }>(sql`
+    select a.id, a.connection_id, a.external_id, a.name, a.type, a.currency, c.institution_name, c.status
+    from fin_accounts a join fin_connections c on c.id = a.connection_id`);
+
+  const connAccountIds = new Map<string, { id: string; type: string | null; currency: string | null }>();
+  const connHasNonInv = new Set<string>();
+  for (const a of allAccts) {
+    if (a.type !== "investment") connHasNonInv.add(a.connection_id);
+    if (a.connection_id === connId) connAccountIds.set(a.external_id, { id: a.id, type: a.type, currency: a.currency });
+  }
+  for (const a of b.accounts) {
+    if (a.type !== "investment") connHasNonInv.add(connId);
+    const prev = connAccountIds.get(a.externalId);
+    connAccountIds.set(a.externalId, {
+      id: prev?.id ?? `__new__:${a.externalId}`,
+      type: a.type,
+      currency: a.currency ?? prev?.currency ?? null,
+    });
+  }
+
+  const investmentInstitutions = [
+    ...new Set([
+      ...allAccts
+        .filter((a) => a.type === "investment" && a.status !== "disconnected")
+        .flatMap((a) => [a.name, connHasNonInv.has(a.connection_id) ? null : a.institution_name]),
+      ...b.accounts.filter((a) => a.type === "investment").map((a) => a.name),
+    ].filter((s): s is string => !!s?.trim())),
+  ];
+
+  const enriched = upsert.map((t) => {
+    if (t.isTransfer) return t;
+    const acct = connAccountIds.get(t.accountExternalId);
+    if (looksLikeTransfer({
+      category: t.category,
+      categoryDetailed: t.categoryDetailed,
+      merchant: t.merchant,
+      description: t.description,
+      accountType: acct?.type ?? null,
+      investmentInstitutions,
+    })) {
+      return { ...t, isTransfer: true };
+    }
+    return t;
+  });
+
+  const hasCredit = allAccts.some((a) => a.type === "credit") || b.accounts.some((a) => a.type === "credit");
+  const hasDepository = allAccts.some((a) => a.type === "depository") || b.accounts.some((a) => a.type === "depository");
+  const extraPairUpdateIds: string[] = [];
+
+  if (hasCredit && hasDepository) {
+    const dates = enriched.map((t) => t.date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    if (dates.length) {
+      const lo = shiftIsoDate(dates[0], -3);
+      const hi = shiftIsoDate(dates[dates.length - 1], 3);
+      const existing = await all<PairTx & { connection_id: string; external_id: string }>(sql`
+        select t.id, t.connection_id, t.external_id, t.account_id, a.type as account_type, coalesce(t.currency, a.currency) as currency,
+               t.date, t.amount_cents, t.merchant, t.description, t.category_provider, t.category_detailed,
+               t.payment_channel, t.is_transfer, t.is_transfer_rule
+        from fin_transactions t
+        join fin_accounts a on a.id = t.account_id
+        where t.date between ${lo} and ${hi}`);
+
+      const upsertExt = new Set(enriched.map((t) => t.externalId));
+      const removedExt = new Set(b.transactions?.removeExternalIds ?? []);
+      const ruleByExt = new Map<string, number | boolean | null>();
+      const remainingExisting: PairTx[] = [];
+      for (const row of existing) {
+        if (row.connection_id === connId && upsertExt.has(row.external_id)) {
+          ruleByExt.set(row.external_id, row.is_transfer_rule);
+          continue;
+        }
+        if (row.connection_id === connId && removedExt.has(row.external_id)) continue;
+        remainingExisting.push(row);
+      }
+
+      const incomingPairTxs: PairTx[] = [];
+      for (const t of dedupe(enriched, (r) => r.externalId)) {
+        const acct = connAccountIds.get(t.accountExternalId);
+        const amtCents = toCents(t.amount);
+        if (!acct || amtCents == null || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) continue;
+        incomingPairTxs.push({
+          id: `__in__:${t.externalId}`,
+          account_id: acct.id,
+          account_type: acct.type,
+          currency: t.currency ?? acct.currency ?? null,
+          date: t.date,
+          amount_cents: amtCents,
+          merchant: nonBlank(t.merchant),
+          description: t.description,
+          category_provider: t.category ?? null,
+          category_detailed: t.categoryDetailed ?? null,
+          payment_channel: t.paymentChannel ?? null,
+          is_transfer: t.isTransfer ? 1 : 0,
+          is_transfer_rule: ruleByExt.get(t.externalId) ?? null,
+        });
+      }
+
+      const markIds = detectTransferPairIds([...remainingExisting, ...incomingPairTxs]);
+      const markIncoming = new Set<string>();
+      for (const id of markIds) {
+        if (id.startsWith("__in__:")) markIncoming.add(id.slice("__in__:".length));
+        else extraPairUpdateIds.push(id);
+      }
+      if (markIncoming.size) {
+        for (let i = 0; i < enriched.length; i++) {
+          if (markIncoming.has(enriched[i].externalId)) enriched[i] = { ...enriched[i], isTransfer: true };
+        }
+      }
+    }
+  }
+
+  return {
+    batch: { ...b, transactions: { ...b.transactions, upsert: enriched } },
+    extraPairUpdateIds,
+  };
 }
 
 async function batchRun(statements: Sql[]) {
