@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -312,6 +312,152 @@ describe("buildSite end-to-end", () => {
       assert.match(customHtml, /<meta name="description" content="Custom summary for search and social\.">/);
       assert.match(customHtml, /<meta property="og:description" content="Custom summary for search and social\.">/);
       assert.doesNotMatch(customHtml, /You&#39;ll finish with|You'll finish with/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("hides railway and pikapods when includeHosted is false even if their docs exist", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-hosted-off-"));
+    try {
+      const root = path.resolve(import.meta.dirname, "../..");
+      const liveDocsDir = path.join(root, "docs");
+      const docsDir = path.join(tmpRoot, "docs");
+      const outDir = path.join(tmpRoot, "dist-site");
+      mkdirSync(docsDir, { recursive: true });
+      for (const file of readdirSync(liveDocsDir)) {
+        if (file.endsWith(".md")) {
+          copyFileSync(path.join(liveDocsDir, file), path.join(docsDir, file));
+        }
+      }
+      writeFileSync(
+        path.join(docsDir, "railway.md"),
+        '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
+      );
+      writeFileSync(
+        path.join(docsDir, "pikapods.md"),
+        '---\nslug: "pikapods"\ntitle: "Start on PikaPods"\ntime: "About 5 minutes"\ncost: "About $2.00 to $2.35 a month"\npicker: true\n---\n\n# Start on PikaPods\n\nBody.\n'
+      );
+
+      const { guides, linkProblems } = buildSite({ root, docsDir, outDir, includeHosted: false });
+      assert.equal(guides.includes("railway"), false);
+      assert.equal(guides.includes("pikapods"), false);
+      assert.equal(existsSync(path.join(outDir, "guides/railway/index.html")), false);
+      assert.equal(existsSync(path.join(outDir, "guides/pikapods/index.html")), false);
+      assert.deepEqual(linkProblems, []);
+
+      const indexHtml = readFileSync(path.join(outDir, "index.html"), "utf8");
+      assert.match(indexHtml, /<div class="ways is-one">/);
+      assert.doesNotMatch(indexHtml, /ways is-3/);
+      assert.match(indexHtml, /Your own Cloudflare account, or your machine/);
+      assert.doesNotMatch(indexHtml, /railway|pikapods/i);
+
+      const pickerHtml = readFileSync(path.join(outDir, "guides/index.html"), "utf8");
+      const hostMatches = [...pickerHtml.matchAll(/data-host="([^"]+)"/g)].map((m) => m[1]);
+      assert.deepEqual(hostMatches, ["cloudflare", "docker", "dockerpublic"]);
+      assert.doesNotMatch(pickerHtml, /opts is-hosted/);
+      assert.doesNotMatch(pickerHtml, /railway|pikapods/i);
+
+      const pickerDataMatch = pickerHtml.match(/<script id="guide-picker-data" type="application\/json">([\s\S]*?)<\/script>/);
+      assert.ok(pickerDataMatch);
+      const pickerData = JSON.parse(pickerDataMatch[1].replace(/\\u003c/g, "<"));
+      assert.equal("railway" in pickerData, false);
+      assert.equal("pikapods" in pickerData, false);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("renders railway and pikapods on landing, picker, sidebar, and guides when includeHosted is true", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-hosted-on-"));
+    try {
+      const root = path.resolve(import.meta.dirname, "../..");
+      const liveDocsDir = path.join(root, "docs");
+      const docsDir = path.join(tmpRoot, "docs");
+      const outDirNoDisc = path.join(tmpRoot, "dist-no-disc");
+      const outDirWithDisc = path.join(tmpRoot, "dist-with-disc");
+      mkdirSync(docsDir, { recursive: true });
+      for (const file of readdirSync(liveDocsDir)) {
+        if (file.endsWith(".md")) {
+          copyFileSync(path.join(liveDocsDir, file), path.join(docsDir, file));
+        }
+      }
+      writeFileSync(
+        path.join(docsDir, "railway.md"),
+        '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month (always-on; includes $5 usage credit)"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
+      );
+      writeFileSync(
+        path.join(docsDir, "pikapods.md"),
+        '---\nslug: "pikapods"\ntitle: "Start on PikaPods"\ntime: "About 5 minutes"\ncost: "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)"\npicker: true\n---\n\n# Start on PikaPods\n\nBody.\n'
+      );
+
+      const { guides, linkProblems } = buildSite({
+        root,
+        docsDir,
+        outDir: outDirNoDisc,
+        includeHosted: true,
+        hostedDisclosure: "",
+      });
+      assert.equal(guides.includes("railway"), true);
+      assert.equal(guides.includes("pikapods"), true);
+      assert.deepEqual(linkProblems, []);
+      assert.equal(existsSync(path.join(outDirNoDisc, "guides/railway/index.html")), true);
+      assert.equal(existsSync(path.join(outDirNoDisc, "guides/pikapods/index.html")), true);
+
+      const indexHtml = readFileSync(path.join(outDirNoDisc, "index.html"), "utf8");
+      assert.match(indexHtml, /You can also have a host run the Docker image for you, or keep everything on your own hardware\./);
+      assert.match(indexHtml, /<div class="ways is-3">/);
+      assert.doesNotMatch(indexHtml, /ways is-one/);
+      assert.doesNotMatch(indexHtml, /\{\{/);
+
+      const waysSection = indexHtml.match(/<div class="ways is-3">([\s\S]*?)<\/div>\s*<\/div>\s*<\/div><\/section>/);
+      assert.ok(waysSection, "expected .ways.is-3 section");
+      const wayHeadings = [...waysSection[1].matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+      assert.deepEqual(wayHeadings, ["Railway", "PikaPods", "Docker"]);
+      assert.equal((waysSection[1].match(/<dt>Your data<\/dt>/g) || []).length, 3);
+      assert.match(waysSection[1], /On Railway&#39;s servers, in your account|On Railway's servers, in your account/);
+      assert.match(waysSection[1], /On PikaPods&#39; servers, in your account|On PikaPods' servers, in your account/);
+      assert.match(waysSection[1], /On your own disk/);
+      assert.doesNotMatch(waysSection[1], /OpenBursar receives a share/);
+
+      assert.equal(
+        (indexHtml.match(/Your own Cloudflare account, a host you choose, or your machine/g) || []).length,
+        2
+      );
+
+      const pickerHtml = readFileSync(path.join(outDirNoDisc, "guides/index.html"), "utf8");
+      assert.match(pickerHtml, /<div class="opts is-hosted">/);
+      const hostMatches = [...pickerHtml.matchAll(/data-host="([^"]+)"/g)].map((m) => m[1]);
+      assert.deepEqual(hostMatches, ["cloudflare", "railway", "pikapods", "docker", "dockerpublic"]);
+
+      const pickerDataMatch = pickerHtml.match(/<script id="guide-picker-data" type="application\/json">([\s\S]*?)<\/script>/);
+      assert.ok(pickerDataMatch);
+      const pickerData = JSON.parse(pickerDataMatch[1].replace(/\\u003c/g, "<"));
+      assert.equal(pickerData.railway.time, "About 5 minutes");
+      assert.equal(pickerData.pikapods.time, "About 5 minutes");
+
+      const sidebarMatch = pickerHtml.match(/<aside class="dg-side"[\s\S]*?<\/aside>/);
+      assert.ok(sidebarMatch);
+      const hostingSlice = sidebarMatch[0].match(/<div class="lbl">Hosting<\/div>([\s\S]*?)<div class="lbl">Data sources<\/div>/);
+      assert.ok(hostingSlice);
+      const hostingLabels = [...hostingSlice[1].matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]);
+      assert.deepEqual(hostingLabels, ["Cloudflare", "Railway", "PikaPods", "Docker"]);
+
+      const guidesJs = readFileSync(path.join(outDirNoDisc, "assets/guides.js"), "utf8");
+      assert.match(guidesJs, /host === "cloudflare" \|\| host === "railway" \|\| host === "pikapods"/);
+
+      buildSite({
+        root,
+        docsDir,
+        outDir: outDirWithDisc,
+        includeHosted: true,
+        hostedDisclosure: "OpenBursar receives a share of what you pay PikaPods.",
+      });
+      const indexWithDisc = readFileSync(path.join(outDirWithDisc, "index.html"), "utf8");
+      assert.match(
+        indexWithDisc,
+        /<div class="ways is-3">[\s\S]*?<\/div>\s*<p class="cmp-note">OpenBursar receives a share of what you pay PikaPods\.<\/p>/
+      );
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }

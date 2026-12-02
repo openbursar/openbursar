@@ -38,7 +38,7 @@
     const data = dataBtn.dataset.data;
 
     const slugs = [];
-    slugs.push(host === "cloudflare" ? "cloudflare" : "docker");
+    slugs.push(host === "cloudflare" || host === "railway" || host === "pikapods" ? host : "docker");
     if (data === "simplefin") {
       slugs.push("simplefin", "snaptrade");
     } else if (data !== "demo") {
