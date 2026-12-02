@@ -56,19 +56,20 @@ describe("transaction write route security", () => {
 });
 
 describe("Statement F helpers", () => {
-  test("buildFilterPills includes tab pills and clears tab + page on removal", () => {
+  test("buildFilterPills omits tab state pills and preserves tab when removing a filter", () => {
+    assert.deepEqual(buildFilterPills({ tab: "review" }, { range: "all" }), []);
     const reviewPills = buildFilterPills({ tab: "review", q: "coffee", page: "2" }, { range: "all" });
     assert.deepEqual(
       reviewPills.map((p) => [p.key, p.label]),
-      [["tab", "To review"], ["q", "“coffee”"]],
+      [["q", "“coffee”"]],
     );
-    assert.equal(reviewPills[0]!.href, "/transactions?q=coffee");
+    assert.equal(reviewPills[0]!.href, "/transactions?tab=review");
 
     const uncatPills = buildFilterPills(
       { tab: "uncategorized", category: "UNCATEGORIZED" },
       { range: "all", categoryLabel: () => "Uncategorized" },
     );
-    assert.deepEqual(uncatPills.map((p) => [p.key, p.label]), [["tab", "Uncategorized"]]);
+    assert.deepEqual(uncatPills, []);
     assert.equal(txQueryHref({ tab: "review", page: "3" }, { tab: undefined, page: undefined }), "/transactions");
   });
 
@@ -87,13 +88,24 @@ describe("Statement F helpers", () => {
       { key: "INCOME", label: "Income", kind: "income", slot: null, builtin: true, position: 4 },
       { key: "TRANSFER_OUT", label: "Transfer out", kind: "transfer", slot: null, builtin: true, position: 5 },
     ];
-    const all = buildCategoryMenuItems(cats);
+    const all = buildCategoryMenuItems(cats, "", { moneyIn: false });
     assert.deepEqual(
       all.map((i) => [i.key, i.shortcut]),
       [
         ["FOOD_AND_DRINK", "1"],
         ["SHOPPING", "2"],
         ["INCOME", "3"],
+        ["TRANSFER_OUT", "4"],
+        [null, null],
+      ],
+    );
+    const moneyIn = buildCategoryMenuItems(cats, "", { moneyIn: true });
+    assert.deepEqual(
+      moneyIn.map((i) => [i.key, i.shortcut]),
+      [
+        ["INCOME", "1"],
+        ["FOOD_AND_DRINK", "2"],
+        ["SHOPPING", "3"],
         ["TRANSFER_OUT", "4"],
         [null, null],
       ],

@@ -267,10 +267,11 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     const badCat = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "NO_SUCH_CATEGORY" } });
     assert.equal(badCat.status, 400);
 
-    // Owner sets and clears merchant category override
+    // Owner sets, overwrites, restores via previousCategory, and clears merchant category override
     const setRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" } });
     assert.equal(setRes.status, 200, setRes.text);
     assert.equal(setRes.json.ok, true);
+    assert.equal(setRes.json.previousCategory, null);
     assert.ok(typeof setRes.json.ruleId === "string");
 
     const db = new DatabaseSync(dbFile, { readOnly: true });
@@ -281,10 +282,28 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
       assert.deepEqual(JSON.parse(rule.action), { category: "PERSONAL_CARE", is_transfer: false });
     } finally { db.close(); }
 
+    const overwriteRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "FOOD_AND_DRINK" } });
+    assert.equal(overwriteRes.status, 200, overwriteRes.text);
+    assert.equal(overwriteRes.json.ok, true);
+    assert.equal(overwriteRes.json.previousCategory, "PERSONAL_CARE");
+
+    const restoreRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: overwriteRes.json.previousCategory } });
+    assert.equal(restoreRes.status, 200, restoreRes.text);
+    assert.equal(restoreRes.json.ok, true);
+    assert.equal(restoreRes.json.previousCategory, "FOOD_AND_DRINK");
+
+    const dbRestored = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const rule = dbRestored.prepare("select action from fin_rules where id = ?").get(restoreRes.json.ruleId) as { action: string } | undefined;
+      assert.ok(rule);
+      assert.deepEqual(JSON.parse(rule.action), { category: "PERSONAL_CARE", is_transfer: false });
+    } finally { dbRestored.close(); }
+
     const clearRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: null } });
     assert.equal(clearRes.status, 200, clearRes.text);
     assert.equal(clearRes.json.ok, true);
     assert.equal(clearRes.json.ruleId, null);
+    assert.equal(clearRes.json.previousCategory, "PERSONAL_CARE");
 
     // MCP tool list still contains zero write tools
     const list = await rpc(state.access, "tools/list");

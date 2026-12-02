@@ -23,7 +23,7 @@ describe("Settings FeedbackSection", () => {
     assert.match(html, /id="feedback"/);
     assert.match(html, /Help &amp; feedback/);
     assert.match(html, /These links open GitHub in a new tab\. OpenBursar sends nothing with them: no account data, no site address, no version\. Posting needs a free GitHub account\./);
-    assert.match(html, /Questions, ideas and bug reports are public\. Leave out balances, account numbers, tokens and your site(&rsquo;|’)s address\. Security reports are private\./);
+    assert.match(html, /Questions, ideas and bug reports are public\. Leave out balances, account numbers, transactions, tokens and your site(&rsquo;|’)s address\. Security reports are private\./);
 
     const expectedRows = [
       ["Guides", SITE_GUIDES_URL, "Open the guides"],

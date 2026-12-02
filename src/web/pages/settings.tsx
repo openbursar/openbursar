@@ -49,7 +49,7 @@ export function FeedbackSection() {
         <dt>Something is broken</dt><dd><a className="card-link" href={FEEDBACK_URLS.bug} target="_blank" rel="noopener noreferrer">Report a bug</a></dd>
         <dt>A security problem</dt><dd><a className="card-link" href={FEEDBACK_URLS.security} target="_blank" rel="noopener noreferrer">Report privately</a></dd>
       </dl>
-      <p className="help fb-note">Questions, ideas and bug reports are public. Leave out balances, account numbers, tokens and your site&rsquo;s address. Security reports are private.</p>
+      <p className="help fb-note">Questions, ideas and bug reports are public. Leave out balances, account numbers, transactions, tokens and your site&rsquo;s address. Security reports are private.</p>
     </section>
   );
 }

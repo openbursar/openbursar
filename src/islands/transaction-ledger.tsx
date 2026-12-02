@@ -43,6 +43,7 @@ const KIND_LABELS: Record<CategoryKind, string> = {
   transfer: "Transfers",
 };
 const KIND_ORDER: readonly CategoryKind[] = ["spend", "income", "transfer"];
+const MONEY_IN_KIND_ORDER: readonly CategoryKind[] = ["income", "spend", "transfer"];
 
 export function isReviewableUnreviewed(row: Pick<TxLedgerRow, "reviewedAt" | "pending" | "isTransfer">): boolean {
   return !row.reviewedAt && !row.pending && !row.isTransfer;
@@ -56,21 +57,27 @@ export type CategoryMenuEntry = {
   shortcut: string | null;
 };
 
-/** Build ordered category menu entries with 1-9 shortcuts on the first 9 non-UNCATEGORIZED categories. */
-export function buildCategoryMenuItems(categories: readonly Category[], filter = ""): CategoryMenuEntry[] {
+/** Build ordered category menu entries with 1-9 shortcuts on the first 9 non-UNCATEGORIZED categories in display order. */
+export function buildCategoryMenuItems(
+  categories: readonly Category[],
+  filter = "",
+  opts?: { moneyIn?: boolean },
+): CategoryMenuEntry[] {
   const q = filter.trim().toLowerCase();
-  let n = 0;
-  const numbered = categories.map((c) => {
-    const shortcut = c.key !== "UNCATEGORIZED" && n < 9 ? String(++n) : null;
-    return { key: c.key, label: c.label, kind: c.kind, slot: c.slot, shortcut };
-  });
-  const matched = numbered.filter((c) => c.key !== "UNCATEGORIZED" && (!q || c.label.toLowerCase().includes(q)));
-  const out: CategoryMenuEntry[] = [];
-  for (const kind of KIND_ORDER) {
-    for (const item of matched) {
-      if (item.kind === kind) out.push(item);
+  const order = opts?.moneyIn ? MONEY_IN_KIND_ORDER : KIND_ORDER;
+  const nonUncat = categories.filter((c) => c.key !== "UNCATEGORIZED");
+  const ordered: Category[] = [];
+  for (const kind of order) {
+    for (const c of nonUncat) {
+      if (c.kind === kind) ordered.push(c);
     }
   }
+  let n = 0;
+  const numbered: CategoryMenuEntry[] = ordered.map((c) => {
+    const shortcut = n < 9 ? String(++n) : null;
+    return { key: c.key, label: c.label, kind: c.kind, slot: c.slot, shortcut };
+  });
+  const out = numbered.filter((c) => !q || c.label.toLowerCase().includes(q));
   if (!q || "clear category uncategorized".includes(q)) {
     out.push({ key: null, label: "Clear category (Uncategorized)", kind: "clear", slot: 0, shortcut: null });
   }
@@ -103,9 +110,9 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const catLookup = categoryLookup(props.categories);
-  const menuItems = buildCategoryMenuItems(props.categories, popFilter);
   const openRow = openPopId ? rows.find((r) => r.id === openPopId) ?? null : null;
   const sheetRow = sheetRowId ? rows.find((r) => r.id === sheetRowId) ?? null : null;
+  const menuItems = buildCategoryMenuItems(props.categories, popFilter, { moneyIn: (openRow?.amount ?? 0) > 0 });
 
   const showToast = (message: string, undo?: () => Promise<void>) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -162,13 +169,17 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
     setOpenPopId(null);
     try {
       if (applyMerchant && key !== null) {
-        await postJson("/actions/merchant-category", { merchant: row.merchant, category: key });
+        const res = await postJson<{ previousCategory?: string | null }>("/actions/merchant-category", {
+          merchant: row.merchant,
+          category: key,
+        });
+        const previousCategory = typeof res.previousCategory === "string" ? res.previousCategory : null;
         const prevById = new Map(rows.filter((r) => r.merchant === row.merchant).map((r) => [r.id, r.category]));
         setRows((cur) => cur.map((r) => (r.merchant === row.merchant ? { ...r, category: key } : r)));
         const label = catLookup.label(key);
-        const message = `Always categorising ${row.merchant} as ${label}.`;
+        const message = `Always categorizing ${row.merchant} as ${label}.`;
         const undo = async () => {
-          await postJson("/actions/merchant-category", { merchant: row.merchant, category: null });
+          await postJson("/actions/merchant-category", { merchant: row.merchant, category: previousCategory });
           setRows((cur) => cur.map((r) => (prevById.has(r.id) ? { ...r, category: prevById.get(r.id) ?? null } : r)));
         };
         if (!opts?.silent) {
@@ -361,15 +372,42 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
   const unreviewedVisibleIds = rows.filter(isReviewableUnreviewed).map((r) => r.id).slice(0, 100);
   const selectedTotal = rows.filter((r) => selectedIds.has(r.id)).reduce((s, r) => s + r.amount, 0);
 
+  const renderMerchantRuleOption = (
+    merchant: string,
+    categoryLabel: string,
+    checked: boolean,
+    onToggle: () => void,
+    extraClass?: string,
+  ) => (
+    <div className={extraClass ? `rule-opt ${extraClass}` : "rule-opt"} onClick={onToggle}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={checked ? "true" : "false"}
+        aria-label={`Always use ${categoryLabel} for ${merchant}`}
+        className={`tx-check${checked ? " is-on" : ""}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      >
+        {checked ? <IconCheck /> : null}
+      </button>
+      <div>
+        Always use <b>{categoryLabel}</b> for {merchant}
+        <small>Adds a rule for future transactions.</small>
+      </div>
+    </div>
+  );
+
   const renderPop = (row: TxLedgerRow) => {
     const activeEntry = menuItems[popActiveIdx] ?? menuItems[0];
-    const activeLabel = activeEntry && activeEntry.key ? activeEntry.label : "this category";
     let lastKind: string | null = null;
     return (
       <div
         className={`pop${popAbove ? " is-above" : ""}`}
         role="dialog"
-        aria-label={`Categorise ${row.merchant}`}
+        aria-label={`Categorize ${row.merchant}`}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -423,17 +461,15 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
             );
           })}
         </div>
-        <label className="pop-f">
-          <input
-            type="checkbox"
-            checked={alwaysMerchant}
-            onChange={(e) => setAlwaysMerchant((e.currentTarget as HTMLInputElement).checked)}
-          />
-          <div>
-            Always categorise <b>{row.merchant}</b> as {activeLabel}
-            <small>Creates a merchant rule for future transactions</small>
-          </div>
-        </label>
+        {activeEntry && activeEntry.key !== null
+          ? renderMerchantRuleOption(
+              row.merchant,
+              activeEntry.label,
+              alwaysMerchant,
+              () => setAlwaysMerchant((v) => !v),
+              "pop-f",
+            )
+          : null}
       </div>
     );
   };
@@ -582,7 +618,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
         </table>
         <div className="kh">
           <span><kbd>J</kbd><kbd>K</kbd>move</span>
-          <span><kbd>C</kbd>categorise</span>
+          <span><kbd>C</kbd>categorize</span>
           <span><kbd>R</kbd>reviewed</span>
           <span><kbd>X</kbd>select</span>
         </div>
@@ -661,7 +697,10 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
         </div>
       ) : null}
 
-      {sheetRow ? (
+      {sheetRow ? (() => {
+        const sheetItems = buildCategoryMenuItems(props.categories, "", { moneyIn: sheetRow.amount > 0 });
+        let lastKind: string | null = null;
+        return (
         <div
           className="sheet-backdrop"
           onClick={(e) => {
@@ -674,41 +713,33 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
               <b className="num"><Money value={sheetRow.amount} currency={sheetRow.currency} base={props.baseCurrency} kind={sheetRow.isTransfer ? "transfer" : undefined} /></b>
             </div>
             <div className="sheet-list">
-              {props.categories.filter((c) => c.key !== "UNCATEGORIZED").map((c) => {
-                const active = sheetCatKey === c.key;
+              {sheetItems.map((item) => {
+                const showGroup = item.kind !== "clear" && item.kind !== lastKind;
+                if (item.kind !== "clear") lastKind = item.kind;
+                const active = sheetCatKey === item.key;
                 return (
-                  <button
-                    key={c.key}
-                    type="button"
-                    className={`sheet-opt${active ? " is-on" : ""}`}
-                    onClick={() => setSheetCatKey(c.key)}
-                  >
-                    <CategoryChip category={c.key} lookup={catLookup} />
-                    {active ? <IconCheck /> : null}
-                  </button>
+                  <div key={item.key ?? "__clear"}>
+                    {showGroup ? <div className="pop-l">{KIND_LABELS[item.kind as CategoryKind]}</div> : null}
+                    <button
+                      type="button"
+                      className={`sheet-opt${active ? " is-on" : ""}`}
+                      onClick={() => setSheetCatKey(item.key)}
+                    >
+                      {item.key ? <CategoryChip category={item.key} lookup={catLookup} /> : <span>{item.label}</span>}
+                      {active ? <IconCheck /> : null}
+                    </button>
+                  </div>
                 );
               })}
-              <button
-                type="button"
-                className={`sheet-opt${sheetCatKey === null ? " is-on" : ""}`}
-                onClick={() => setSheetCatKey(null)}
-              >
-                <span>Clear category (Uncategorized)</span>
-                {sheetCatKey === null ? <IconCheck /> : null}
-              </button>
             </div>
-            {sheetCatKey !== null ? (
-              <label className="sheet-sw">
-                <button
-                  type="button"
-                  role="switch"
-                  className="switch"
-                  aria-checked={sheetAlways ? "true" : "false"}
-                  onClick={() => setSheetAlways((v) => !v)}
-                />
-                <span>Always use {catLookup.label(sheetCatKey)} for this merchant</span>
-              </label>
-            ) : null}
+            {sheetCatKey !== null
+              ? renderMerchantRuleOption(
+                  sheetRow.merchant,
+                  catLookup.label(sheetCatKey),
+                  sheetAlways,
+                  () => setSheetAlways((v) => !v),
+                )
+              : null}
             <div className="sheet-acts">
               <button
                 type="button"
@@ -772,7 +803,8 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
             </div>
           </div>
         </div>
-      ) : null}
+        );
+      })() : null}
 
       {toast ? (
         <div className="toast" role="status">
