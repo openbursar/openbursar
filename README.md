@@ -72,7 +72,16 @@ Releases and breaking changes are posted in [Announcements](https://github.com/o
 
 ## Updates
 
-Your copy tracks this repo's `release` branch. To update, use **Sync fork** on GitHub (or open a pull request from `openbursar/openbursar:release` into your repo). Workers Builds redeploys, and `npm run deploy` applies any new database migrations. Your data stays in your D1 database.
+Cloudflare's Deploy button creates a standalone copy in your GitHub account (not a fork), so GitHub's **Sync fork** button isn't available. To update, add this repository as `upstream`, pull its `release` branch, and push:
+
+```bash
+git clone https://github.com/<your-username>/openbursar.git && cd openbursar
+git remote add upstream https://github.com/openbursar/openbursar.git   # first time only
+git pull --no-rebase upstream release
+git push
+```
+
+Workers Builds redeploys on push, and `npm run deploy` applies any new database migrations. Your data stays in your D1 database. See [docs/setup.md#updates](docs/setup.md#updates).
 
 ## Local development
 

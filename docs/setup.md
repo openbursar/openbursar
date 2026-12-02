@@ -82,7 +82,19 @@ Most of these check their own credentials: `/api/mcp` needs an OAuth token or `M
 
 ## Updates
 
-Your copy was created from the upstream repository. To update, pull from its `release` branch: on GitHub, click **Sync fork**, or open a pull request from `openbursar/openbursar` `release` into your copy. Merging starts a build, and `npm run deploy` applies any new migrations. Your data is untouched.
+Cloudflare's Deploy button creates a standalone copy of OpenBursar in your GitHub account (not a GitHub fork), so GitHub's **Sync fork** button isn't available. To update, pull OpenBursar's `release` branch into a local checkout of your repository and push:
+
+```bash
+# First time only (skip if you already have a local copy with upstream set)
+git clone https://github.com/<your-username>/openbursar.git && cd openbursar
+git remote add upstream https://github.com/openbursar/openbursar.git
+
+# Each time you update
+git pull --no-rebase upstream release
+git push
+```
+
+Pushing triggers Workers Builds, and `npm run deploy` applies any new database migrations. Your data in D1 is untouched.
 
 ### Reverting the v1 transfer backfill
 
