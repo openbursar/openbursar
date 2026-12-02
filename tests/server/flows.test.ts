@@ -297,4 +297,40 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(revoke.status, 200);
     assert.deepEqual(revoke.json, { ok: true });
   });
+
+  it("(8) /actions/merchant-category: owner-only, sets & clears override, MCP remains read-only", async () => {
+    // Unauthenticated & bad-origin rejected
+    const unauth = await new Client().req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" } });
+    assert.equal(unauth.status, 401);
+    const badOrigin = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" }, origin: "https://evil.example" });
+    assert.equal(badOrigin.status, 403);
+
+    // Invalid category returns 400
+    const badCat = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "NO_SUCH_CATEGORY" } });
+    assert.equal(badCat.status, 400);
+
+    // Owner sets and clears merchant category override
+    const setRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" } });
+    assert.equal(setRes.status, 200, setRes.text);
+    assert.equal(setRes.json.ok, true);
+    assert.ok(typeof setRes.json.ruleId === "string");
+
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const rule = db.prepare("select match, action from fin_rules where id = ?").get(setRes.json.ruleId) as { match: string; action: string } | undefined;
+      assert.ok(rule);
+      assert.deepEqual(JSON.parse(rule.match), { merchant_exact: "Metro Gym" });
+      assert.deepEqual(JSON.parse(rule.action), { category: "PERSONAL_CARE", is_transfer: false });
+    } finally { db.close(); }
+
+    const clearRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: null } });
+    assert.equal(clearRes.status, 200, clearRes.text);
+    assert.equal(clearRes.json.ok, true);
+    assert.equal(clearRes.json.ruleId, null);
+
+    // MCP tool list still contains zero write tools
+    const list = await rpc(state.access, "tools/list");
+    const names = (list.json.result.tools as { name: string }[]).map((t) => t.name);
+    for (const n of names) assert.doesNotMatch(n, /^(set|update|delete|create|review|mark)_|_(set|update|delete|create)$/, n);
+  });
 });

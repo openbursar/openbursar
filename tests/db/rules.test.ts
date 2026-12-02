@@ -2,9 +2,10 @@
 import { closeDb, count, resetData, seedDemo, startDb, T, W } from "../helpers/db";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { applyRulesToAll, deleteRuleRow, insertRule, listRules, parseRule, setRuleEnabledRow } from "../../lib/rules";
+import { applyRulesToAll, deleteRuleRow, insertRule, listMerchantCategoryOverrides, listRules, parseRule, setMerchantCategory, setRuleEnabledRow } from "../../lib/rules";
 import { syncAll } from "../../lib/sync";
-import { CATEGORIES } from "../../lib/categories";
+import { CATEGORIES, createCategory } from "../../lib/categories";
+import { bindEnv, getEnv } from "../../lib/db";
 
 const BUILTIN = Object.entries(CATEGORIES).map(([key, v]) => ({ key, label: v.label }));
 
@@ -86,5 +87,86 @@ describe("rules", () => {
     const expected = Number((await T`select count(*) as n from fin_transactions where account_id = ${acct} and category_provider = 'FOOD_AND_DRINK'`)[0].n);
     assert.equal(await count("transactions", `category_rule = 'TRAVEL' and account_id = '${acct}'`), expected);
     assert.ok(expected > 0);
+  });
+
+  test("merchant_exact validation and setMerchantCategory overrides, priority, transfer kind, and reversibility", async () => {
+    assert.throws(() => parseRule({ match: { merchant_exact: "Bad\u0007Merchant" }, action: { category: "TRAVEL" } }, BUILTIN), /control characters/);
+    assert.throws(() => parseRule({ match: { merchant_exact: "x".repeat(201) }, action: { category: "TRAVEL" } }, BUILTIN), /1 to 200/);
+    await assert.rejects(() => setMerchantCategory("  ", "TRAVEL"), /1 to 200/);
+    await assert.rejects(() => setMerchantCategory("Bad\u200bName", "TRAVEL"), /control characters/);
+    await assert.rejects(() => setMerchantCategory("Orbit Cloud Backup", "NON_EXISTENT_CAT"), /Unknown category/);
+
+    // Insert an Apex Brokerage transfer transaction to verify transfer-kind category does NOT set is_transfer: false
+    const [acct] = await T`select id, connection_id from fin_accounts where external_id = 'chk' limit 1`;
+    await W`
+      insert into fin_transactions (connection_id, external_id, account_id, date, amount_cents, currency, description, merchant, category_provider, is_transfer)
+      values (${acct.connection_id}, 'apex-xfer-test', ${acct.id}, '2026-11-10', -50000, 'USD', 'APEX BROKERAGE', 'Apex Brokerage', 'TRANSFER_OUT', 1),
+             (${acct.connection_id}, 'orbit-xfer-test', ${acct.connection_id ? acct.id : acct.id}, '2026-11-11', -1500, 'USD', 'ORBIT CLOUD BACKUP', 'Orbit Cloud Backup', 'TRANSFER_OUT', 1)`;
+
+    const apexRes = await setMerchantCategory("Apex Brokerage", "TRANSFER_OUT");
+    assert.ok(apexRes.ruleId);
+    const [apexRule] = await T`select action, priority from fin_rules where id = ${apexRes.ruleId}`;
+    assert.deepEqual(JSON.parse(String(apexRule.action)), { category: "TRANSFER_OUT" });
+    assert.equal(apexRule.priority, 10);
+    const [apexTx] = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id = 'apex-xfer-test')`;
+    assert.equal(apexTx.category, "TRANSFER_OUT");
+    assert.equal(apexTx.is_transfer, 1);
+
+    // Spend category sets is_transfer: false and wins at priority 10 over broader priority-100 rules
+    const orbitRes = await setMerchantCategory("orbit cloud backup", "ENTERTAINMENT");
+    assert.ok(orbitRes.ruleId);
+    assert.equal(orbitRes.transactions, 1);
+    const [orbitTx] = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id = 'orbit-xfer-test')`;
+    assert.equal(orbitTx.category, "ENTERTAINMENT");
+    assert.equal(orbitTx.is_transfer, 0);
+
+    // Updating the same merchant updates the existing rule in place
+    const orbitUpd = await setMerchantCategory("Orbit Cloud Backup", "GENERAL_SERVICES");
+    assert.equal(orbitUpd.ruleId, orbitRes.ruleId);
+    assert.equal(orbitUpd.transactions, 1);
+
+    const overrides = await listMerchantCategoryOverrides();
+    assert.ok(overrides.some((o) => o.merchant === "Orbit Cloud Backup" && o.category === "GENERAL_SERVICES" && o.is_transfer === false && o.matches === 1));
+    assert.ok(overrides.some((o) => o.merchant === "Apex Brokerage" && o.category === "TRANSFER_OUT" && o.is_transfer === null && o.matches === 1));
+
+    // Clearing reverts cleanly
+    const cleared = await setMerchantCategory("Orbit Cloud Backup", null);
+    assert.equal(cleared.ruleId, null);
+    assert.equal(cleared.transactions, 1);
+    const [orbitRev] = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id = 'orbit-xfer-test')`;
+    assert.equal(orbitRev.category, "TRANSFER_OUT");
+    assert.equal(orbitRev.is_transfer, 1);
+
+    await setMerchantCategory("Apex Brokerage", null);
+    await W`delete from fin_transactions where external_id in ('apex-xfer-test', 'orbit-xfer-test')`;
+  });
+
+  test("setMerchantCategory aborts atomically when custom category is deleted between pre-check and batch", async () => {
+    const custom = await createCategory({ label: "AI Tools" });
+    const beforeRules = Number((await T`select count(*) as n from fin_rules`)[0].n);
+    const env = getEnv();
+    const origDb = env.DB;
+    const hookedDb = new Proxy(origDb, {
+      get(target, prop) {
+        if (prop === "batch") {
+          return async (stmts: Parameters<typeof origDb.batch>[0]) => {
+            await origDb.prepare("delete from fin_categories where key = ?").bind(custom.key).run();
+            return origDb.batch(stmts);
+          };
+        }
+        const v = (target as unknown as Record<string | symbol, unknown>)[prop];
+        return typeof v === "function" ? (v as (...args: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    bindEnv({ ...env, DB: hookedDb });
+    try {
+      await assert.rejects(
+        () => setMerchantCategory("Vector AI", custom.key),
+        /CHECK constraint failed/i,
+      );
+    } finally {
+      bindEnv(env);
+    }
+    assert.equal(Number((await T`select count(*) as n from fin_rules`)[0].n), beforeRules);
   });
 });
