@@ -562,7 +562,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .g-meta li:first-child { border-top: 0; }
   .opts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .opts.is-hosted { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .opts.is-hosted .opt { padding: 12px 11px 14px; }
+  .dg .opts .opt { padding: 12px 11px 14px; }
   .opts > .opt:nth-child(odd):last-child { grid-column: 1 / -1; }
   .path li small { flex-shrink: 0; margin-left: auto; }
   .nf-main { padding-block: 48px 16px; }
