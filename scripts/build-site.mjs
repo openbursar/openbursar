@@ -92,7 +92,39 @@ function extractTokensCss(root) {
   const css = readFileSync(globalsPath, "utf8");
   const marker = "/* ---------- base ---------- */";
   const idx = css.indexOf(marker);
-  return idx === -1 ? css : css.slice(0, idx).trimEnd();
+  const tokens = idx === -1 ? css : css.slice(0, idx).trimEnd();
+  return tokens
+    .replace(':root, [data-theme="light"]', ':root, [data-theme="light"], [data-ob="light"]')
+    .replace('[data-theme="dark"]', '[data-theme="dark"], [data-ob="dark"]');
+}
+
+const ICON_SYMBOLS = {
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  bank: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.7 10v8M14.3 10v8M19 10v8"/><path d="M3 20h18"/>',
+  bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  "chev-down": '<path d="M6 9l6 6 6-6"/>',
+  "chev-left": '<path d="M15 6l-6 6 6 6"/>',
+  "chev-right": '<path d="M9 6l6 6-6 6"/>',
+  database: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.700 3.100 3 7 3s7-1.300 7-3V6"/><path d="M5 12c0 1.700 3.100 3 7 3s7-1.300 7-3"/>',
+  filter: '<path d="M4 5h16l-6 8v5l-4 2v-7z"/>',
+  home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+  pie: '<path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
+  plug: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  trending: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+
+function renderIconSprite() {
+  const defs = Object.entries(ICON_SYMBOLS)
+    .map(([id, body]) => `<symbol id="i-${id}" viewBox="0 0 24 24">${body}</symbol>`)
+    .join("");
+  return `<svg hidden aria-hidden="true"><defs>${defs}</defs></svg>`;
 }
 
 function parseFirstMinutes(timeStr) {
@@ -111,8 +143,10 @@ function renderNav({ active, securityHref }) {
     <div class="site-dbl" aria-hidden="true"></div>
     <nav class="site-links" aria-label="Primary">
       <a href="/"${active === "home" ? ' class="is-on" aria-current="page"' : ""}>Overview</a>
-      <a href="/guides"${active === "guides" ? ' class="is-on" aria-current="page"' : ""}>Guides</a>
+      <a href="/#ways">Ways to run it</a>
+      <a href="/#sources">Data sources</a>
       <a href="${escapeHtml(securityHref)}"${active === "security" ? ' class="is-on" aria-current="page"' : ""}>Security</a>
+      <a href="/guides"${active === "guides" ? ' class="is-on" aria-current="page"' : ""}>Guides</a>
       <a class="sp" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>
   </div>
@@ -163,7 +197,17 @@ function renderSidebar({ activeSlug, guidesBySlug }) {
   return `<aside class="dg-side" aria-label="Guides navigation">\n${parts.join("\n")}\n</aside>`;
 }
 
-function wrapPage({ title, description, bodyHtml, activeNav, securityHref, extraScripts = "" }) {
+function wrapPage({
+  title,
+  description,
+  bodyHtml,
+  activeNav,
+  securityHref,
+  wrapperClass = "dg",
+  extraHead = "",
+  extraBodyStart = "",
+  extraScripts = "",
+}) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -173,10 +217,10 @@ function wrapPage({ title, description, bodyHtml, activeNav, securityHref, extra
   ${description ? `<meta name="description" content="${escapeHtml(description)}">` : ""}
   <link rel="preload" href="/fonts/fraunces-roman-5.3.0.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/source-sans-3-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/site.css">${extraHead ? `\n  ${extraHead}` : ""}
 </head>
-<body>
-  <div class="dg">
+<body>${extraBodyStart ? `\n  ${extraBodyStart}` : ""}
+  <div class="${wrapperClass}">
     ${renderNav({ active: activeNav, securityHref })}
     ${bodyHtml}
     ${renderFooter({ securityHref })}
@@ -266,23 +310,43 @@ function renderPickerPage({ guidesBySlug, securityHref }) {
   });
 }
 
-function renderLandingStub({ securityHref }) {
-  const mainHtml = `<main class="s-wrap lp-stub">
-  <div class="g-kicker">OpenBursar</div>
-  <h1>Let the AI you already use read your finances.</h1>
-  <p class="lede">OpenBursar is an open-source personal finance dashboard and read-only MCP server you run on your own Cloudflare account or in Docker.</p>
-  <div class="lp-cta">
-    <a class="s-btn s-btn-primary" href="/guides">Choose your path</a>
-    <a class="s-btn s-btn-line" href="/guides/cloudflare">Deploy on Cloudflare</a>
-  </div>
-</main>`;
+function wrapMockup(screen, html, theme) {
+  const obAttr = theme ? ` data-ob="${escapeHtml(theme)}"` : "";
+  return `<div class="ob sx sx-statement"${obAttr} data-screen="${escapeHtml(screen)}">${html}</div>`;
+}
+
+function renderLandingPage({ root, securityHref }) {
+  const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
+  const screens = {
+    overview: rd("site/mockups/overview.html"),
+    transactions: rd("site/mockups/transactions.html"),
+    investments: rd("site/mockups/investments.html"),
+    spending: rd("site/mockups/spending.html"),
+  };
+
+  const askHtml = rd("site/ask.html");
+  const screensHtml = rd("site/screens.html").replace(/<!--\s*screen:(\w+)\s*-->/g, (_, k) =>
+    screens[k] ? wrapMockup(k, screens[k]) : ""
+  );
+
+  const landingHtml = rd("site/landing.html")
+    .replace("<!-- overview -->", wrapMockup("overview", screens.overview, "light"))
+    .replace("<!-- overview-phone -->", wrapMockup("overview", screens.overview, "dark"))
+    .replace("<!-- ask -->", askHtml)
+    .replace("<!-- screens -->", screensHtml)
+    .replaceAll("{{securityHref}}", escapeHtml(securityHref));
 
   return wrapPage({
     title: "Personal finance for your AI assistant",
-    description: "Open-source personal finance dashboard and read-only MCP server.",
-    bodyHtml: mainHtml,
+    description: "Open-source personal finance dashboard and read-only MCP server you run on your own Cloudflare account or in Docker.",
+    bodyHtml: `<main>${landingHtml}</main>`,
     activeNav: "home",
     securityHref,
+    wrapperClass: "lp",
+    extraHead: '<link rel="stylesheet" href="/assets/mockups.css">',
+    extraBodyStart: renderIconSprite(),
+    extraScripts:
+      '<script src="/assets/charts.js" defer></script>\n  <script>document.addEventListener("DOMContentLoaded", function () { if (window.obCharts) window.obCharts(document); });</script>',
   });
 }
 
@@ -318,6 +382,8 @@ export function buildSite({
   const siteCss = readFileSync(path.join(root, "site/site.css"), "utf8");
   writeFileSync(path.join(outDir, "assets/site.css"), `${tokensCss}\n\n${siteCss}`, "utf8");
   copyFileSync(path.join(root, "site/guides.js"), path.join(outDir, "assets/guides.js"));
+  copyFileSync(path.join(root, "site/mockups/mockups.css"), path.join(outDir, "assets/mockups.css"));
+  copyFileSync(path.join(root, "site/mockups/charts.js"), path.join(outDir, "assets/charts.js"));
 
   // 4. Load docs with front matter
   const setupStepTitles = loadSetupStepTitles(root);
@@ -331,12 +397,12 @@ export function buildSite({
     const { meta, body } = parseFrontMatter(raw);
     if (!meta || !meta.slug) continue;
     docs.push({ file, meta, body });
-    guideSlugs.set(file, meta.slug);
+    guideSlugs.set(file, { slug: meta.slug, title: meta.title });
     guidesBySlug.set(meta.slug, { file, meta, body });
   }
 
   const securityHref = guideSlugs.has("security.md")
-    ? `/guides/${guideSlugs.get("security.md")}`
+    ? `/guides/${guideSlugs.get("security.md").slug}`
     : `${REPO_URL}/blob/main/docs/security.md`;
 
   // 5. Render each guide page
@@ -368,8 +434,8 @@ export function buildSite({
   // 6. Render /guides/index.html (picker)
   writeFileSync(path.join(outDir, "guides/index.html"), renderPickerPage({ guidesBySlug, securityHref }), "utf8");
 
-  // 7. Render /index.html (minimal landing stub)
-  writeFileSync(path.join(outDir, "index.html"), renderLandingStub({ securityHref }), "utf8");
+  // 7. Render /index.html (static landing page)
+  writeFileSync(path.join(outDir, "index.html"), renderLandingPage({ root, securityHref }), "utf8");
 
   // 8. Check internal links & anchors
   const linkProblems = checkSiteLinks(outDir);
