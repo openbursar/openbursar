@@ -553,7 +553,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 
 /* 404 page */
 .dg.is-nf { display: flex; flex-direction: column; }
-.nf-main { flex: 1; padding: 72px 0 24px; }
+.nf-main { flex: 1; padding-block: 72px 24px; }
 .nf { max-width: 56ch; }
 .nf h1 { font: 500 44px/1.05 var(--serif); letter-spacing: -.02em; margin-top: 12px; text-wrap: balance; }
 .nf-sub { font-size: 18px; line-height: 1.5; color: var(--text-2); margin-top: 14px; }
@@ -581,7 +581,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .opts.is-hosted > .opt:nth-child(n) { grid-column: auto; }
   .opts > .opt:nth-child(odd):last-child { grid-column: 1 / -1; }
   .path li small { flex-shrink: 0; margin-left: auto; }
-  .nf-main { padding: 48px 0 16px; }
+  .nf-main { padding-block: 48px 16px; }
   .nf h1 { font-size: 34px; }
   .site-foot { margin-top: 48px; }
 }
