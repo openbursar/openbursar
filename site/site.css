@@ -146,6 +146,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .lp-final { margin-top: 72px; padding: 44px 0 48px; text-align: center; border-top: 2px solid var(--rs); box-shadow: inset 0 4px 0 var(--bg), inset 0 5px 0 var(--rs); border-bottom: 1px solid var(--rs); }
 .lp-final h2 { font: 500 38px/1.12 var(--serif); letter-spacing: -.02em; max-width: 24ch; margin: 0 auto; text-wrap: balance; }
 .lp-final p { margin: 14px auto 0; max-width: 52ch; font: italic 400 18px/1.45 var(--serif); color: var(--text-2); }
+.lp-final p.lp-final-note { margin-top: 20px; font: 400 14px/1.5 var(--font-sans); color: var(--text-2); }
 .lp-final .lp-cta { justify-content: center; }
 
 /* ---- hero shot & deploy strip (static layout) ---- */
@@ -533,6 +534,12 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .path li span { font-size: 15px; color: var(--text-2); }
 .path li small { margin-left: auto; color: var(--text-2); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; white-space: nowrap; }
 .path-note { margin-top: 14px; font: italic 400 16px/1.45 var(--serif); color: var(--text-2); }
+
+/* Guide closing feedback block */
+.g-feedback { max-width: 760px; margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--hair-2); }
+.g-feedback .s-lab { display: block; }
+.g-feedback p { margin-top: 8px; font-size: 15.5px; color: var(--text-2); max-width: 60ch; }
+.g-feedback-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-top: 14px; color: var(--text-2); }
 
 @container dg (max-width: 720px) {
   .s-wrap { padding: 0 16px; }

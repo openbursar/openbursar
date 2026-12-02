@@ -226,6 +226,38 @@ describe("buildSite end-to-end", () => {
       const sidebarMatch = pickerHtml.match(/<aside class="dg-side"[\s\S]*?<\/aside>/);
       assert.ok(sidebarMatch, "expected .dg-side sidebar");
       assert.doesNotMatch(sidebarMatch[0], /\/guides\/security/);
+
+      // Footer link order and attributes
+      const footerNavMatch = indexHtml.match(/<nav aria-label="Footer">([\s\S]*?)<\/nav>/);
+      assert.ok(footerNavMatch, "expected footer nav");
+      assert.match(
+        footerNavMatch[1],
+        /<a href="\/guides">Guides<\/a>\s*<a href="\/guides\/security">Security model<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar\/discussions" target="_blank" rel="noopener noreferrer">Feedback<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar" target="_blank" rel="noopener noreferrer">GitHub<\/a>\s*<a href="https:\/\/github\.com\/openbursar\/openbursar\/blob\/main\/LICENSE" target="_blank" rel="noopener noreferrer">MIT license<\/a>/
+      );
+
+      // Landing closing line
+      assert.match(
+        indexHtml,
+        /Questions or ideas\?\s*<a class="s-ilink" href="https:\/\/github\.com\/openbursar\/openbursar\/discussions" target="_blank" rel="noopener noreferrer">Join the discussion on GitHub\.<\/a>/
+      );
+
+      // Picker closing block: only Ask a question, no bug link
+      assert.match(pickerHtml, /Stuck, or found a mistake\?/);
+      assert.match(pickerHtml, /href="https:\/\/github\.com\/openbursar\/openbursar\/discussions\/new\?category=q-a" target="_blank" rel="noopener noreferrer">Ask a question<\/a>/);
+      assert.doesNotMatch(pickerHtml, /Report a problem with this guide/);
+
+      // Regular guide closing block: both links
+      const cloudflareHtml = readFileSync(path.join(tmp, "guides/cloudflare/index.html"), "utf8");
+      assert.match(cloudflareHtml, /Stuck, or found a mistake\?/);
+      assert.match(cloudflareHtml, /href="https:\/\/github\.com\/openbursar\/openbursar\/discussions\/new\?category=q-a" target="_blank" rel="noopener noreferrer">Ask a question<\/a>/);
+      assert.match(cloudflareHtml, /href="https:\/\/github\.com\/openbursar\/openbursar\/issues\/new\?template=bug\.yml" target="_blank" rel="noopener noreferrer">Report a problem with this guide<\/a>/);
+      assert.doesNotMatch(cloudflareHtml, /private report form/);
+
+      // Security model closing block: includes private report form link
+      const securityHtml = readFileSync(path.join(tmp, "guides/security/index.html"), "utf8");
+      assert.match(securityHtml, /To report a vulnerability, use the <a class="s-ilink" href="https:\/\/github\.com\/openbursar\/openbursar\/security\/advisories\/new" target="_blank" rel="noopener noreferrer">private report form<\/a>, not a public post\./);
+      assert.match(securityHtml, /Ask a question<\/a>/);
+      assert.match(securityHtml, /Report a problem with this guide<\/a>/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

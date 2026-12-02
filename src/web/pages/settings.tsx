@@ -20,6 +20,7 @@ import { MoreMenu, PageHead } from "../../ui/ui";
 import { formProviders, ProviderConnectForm, providerName } from "../../ui/provider-forms";
 import { PluginSettings } from "../../ui/plugin-settings";
 import { AiAccessSection, SecuritySection } from "../../ui/auth-sections";
+import { FEEDBACK_URLS, SITE_GUIDES_URL } from "../../ui/links.mjs";
 
 
 const STATUS: Record<string, [string, string]> = {
@@ -33,6 +34,23 @@ function disconnectBody(provider: string): string {
     case "snaptrade": return "Stops syncing and deletes the stored keys. Past transactions and balance history are kept. To cut access completely, also delete or rotate the API key in the SnapTrade dashboard.";
     default: return "Stops syncing. Past transactions and balance history are kept.";
   }
+}
+
+export function FeedbackSection() {
+  return (
+    <section className="card card-flush" id="feedback">
+      <div className="card-head card-head-row"><h2 className="card-title">Help &amp; feedback</h2></div>
+      <p className="help fb-intro">These links open GitHub in a new tab. OpenBursar sends nothing with them: no account data, no site address, no version. Posting needs a free GitHub account.</p>
+      <dl className="dl fb-dl">
+        <dt>Guides</dt><dd><a className="card-link" href={SITE_GUIDES_URL} target="_blank" rel="noopener noreferrer">Open the guides</a></dd>
+        <dt>A question about setup or use</dt><dd><a className="card-link" href={FEEDBACK_URLS.qa} target="_blank" rel="noopener noreferrer">Ask a question</a></dd>
+        <dt>An idea or request</dt><dd><a className="card-link" href={FEEDBACK_URLS.ideas} target="_blank" rel="noopener noreferrer">Suggest an idea</a></dd>
+        <dt>Something is broken</dt><dd><a className="card-link" href={FEEDBACK_URLS.bug} target="_blank" rel="noopener noreferrer">Report a bug</a></dd>
+        <dt>A security problem</dt><dd><a className="card-link" href={FEEDBACK_URLS.security} target="_blank" rel="noopener noreferrer">Report privately</a></dd>
+      </dl>
+      <p className="help fb-note">Questions, ideas and bug reports are public. Leave out balances, account numbers, tokens and your site&rsquo;s address. Security reports are private.</p>
+    </section>
+  );
 }
 
 export async function SettingsPage(c: C) {
@@ -226,6 +244,8 @@ export async function SettingsPage(c: C) {
             <dt>Setup</dt><dd><a className="card-link" href="/setup">Open setup checklist</a></dd>
           </dl>
         </section>
+
+        <FeedbackSection />
       </div>
     </div>
   );
