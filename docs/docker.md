@@ -1,7 +1,7 @@
 ---
 slug: "docker"
 title: "Running OpenBursar in Docker"
-time: "2 minutes on localhost; 15 with Tailscale; 30 or more for a public address"
+time: "About 15 minutes on localhost (30+ minutes for a public address)"
 cost: "Free, plus your hardware; a public address needs a domain"
 needs: "Docker with Compose"
 outcome: "OpenBursar on your own machine, with one database file"
@@ -15,15 +15,15 @@ effort than the one before, and each unlocks more:
 
 | Path | Effort | What works |
 |---|---|---|
-| 1. **Try it** on `http://localhost:3000` | 2 minutes | The dashboard on that machine. Terminal and editor agents on that machine. |
-| 2. **Private** with Tailscale Serve | 15 minutes | HTTPS on your own devices (your tailnet). Dashboard and terminal agents from those devices. |
+| 1. **Try it** on `http://localhost:3000` | About 15 minutes | The dashboard on that machine. Terminal and editor agents on that machine. |
+| 2. **Private** with Tailscale Serve | About 20 minutes | HTTPS on your own devices (your tailnet). Dashboard and terminal agents from those devices. |
 | 3. **Public** with a Cloudflare Tunnel (or Tailscale Funnel, or your own reverse proxy) | 30+ minutes, and a domain | Everything above, plus **web and mobile AI assistants** such as Claude or ChatGPT. Only this path works with them. It is more work than the Cloudflare "Deploy" button, so if a web assistant is all you want, use that instead. |
 
-"Web assistants" here means assistants that add connectors from their company's cloud: claude.ai and the Claude desktop and mobile apps, ChatGPT, Mistral. "Terminal and editor agents" run on your computer and connect from it: Claude Code, Gemini CLI, VS Code with Copilot, Goose, Zed. Both kinds are covered in [connect-your-assistant.md](connect-your-assistant.md).
+"Web assistants" here means assistants that add connectors from their company's cloud: claude.ai and the Claude desktop and mobile apps, ChatGPT, Mistral. "Terminal and editor agents" run on your computer and connect from it: Claude Code, Gemini CLI, VS Code with Copilot, Goose, Zed. Both kinds are covered in [Connect your AI assistant](connect-your-assistant.md).
 
 | Address you open | Dashboard login | Web assistants | Terminal and editor agents |
 |---|---|---|---|
-| `http://localhost:3000` | yes, same machine | no; on that machine use stdio instead ([local-mcp.md](local-mcp.md)) | yes, same machine |
+| `http://localhost:3000` | yes, same machine | no; on that machine use stdio instead (see [Local MCP (stdio and localhost)](local-mcp.md)) | yes, same machine |
 | A LAN address such as `http://192.168.1.5:3000` or `http://nas.local:3000` | **no**: browsers refuse passkeys on plain HTTP and on IP addresses | no | no |
 | Tailscale Serve (`https://name.tailnet.ts.net`) | yes, tailnet devices | no | yes, tailnet devices |
 | Tailscale Funnel | yes | yes (untested) | yes |
@@ -87,7 +87,7 @@ No tunnel needed: an agent on the same machine can talk to the container directl
 - **stdio** (any client that launches local MCP servers, such as Claude Desktop, Claude Code, Goose or Zed): the client runs `docker exec -i openbursar node dist/server.mjs mcp`.
 - **localhost HTTP** (clients that accept a custom header, such as Claude Code or Gemini CLI): `http://localhost:3000/api/mcp` with `Authorization: Bearer $MCP_TOKEN`.
 
-Copy-paste configs are in [local-mcp.md](local-mcp.md).
+Copy-paste configs are in [Local MCP (stdio and localhost)](local-mcp.md).
 
 ## Public HTTPS with a Cloudflare Tunnel (for web assistants)
 
@@ -107,7 +107,7 @@ You need a domain whose DNS is on Cloudflare.
 
    (Or put both lines in `.env`.) Open `https://bursar.example.com`, claim the instance and add a passkey.
 5. Add `https://bursar.example.com/api/mcp` to your AI assistant as a custom connector. See
-   [connect-your-assistant.md](connect-your-assistant.md).
+   [Connect your AI assistant](connect-your-assistant.md).
 
 `BASE_URL` decides the address passkeys and sign-in use, so a wrong value shows up as login failures. If you use your
 own reverse proxy (Caddy, nginx, Traefik) instead, forward to `127.0.0.1:3000`, set `BASE_URL` to the public address,
