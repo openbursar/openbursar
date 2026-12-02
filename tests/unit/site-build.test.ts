@@ -122,6 +122,39 @@ describe("renderGuideArticle & markdown helpers", () => {
     assert.match(html, /<a href="\/guides\/plaid\/">custom label<\/a>/);
     assert.doesNotMatch(html, />plaid\.md</);
   });
+
+  it("omits single-line and multi-line HTML comments while preserving comments inside fenced code blocks", () => {
+    const body = [
+      "<!-- single-line leading comment -->",
+      "",
+      "First paragraph.",
+      "<!-- comment immediately after paragraph -->",
+      "",
+      "<!--",
+      "  multi-line comment",
+      "  TODO(don): remove before launch",
+      "-->",
+      "",
+      "Second paragraph.",
+      "",
+      "```html",
+      "<!-- kept inside code fence -->",
+      "```",
+    ].join("\n");
+
+    const html = renderGuideArticle({
+      meta: { slug: "comments", title: "Comments" },
+      body,
+    });
+
+    assert.doesNotMatch(html, /single-line leading comment/);
+    assert.doesNotMatch(html, /comment immediately after paragraph/);
+    assert.doesNotMatch(html, /multi-line comment/);
+    assert.doesNotMatch(html, /TODO\(don\)/);
+    assert.match(html, /<p class="g-lede">First paragraph\.<\/p>/);
+    assert.match(html, /<p>Second paragraph\.<\/p>/);
+    assert.match(html, /<pre class="g-code"><code>&lt;!-- kept inside code fence --&gt;<\/code><\/pre>/);
+  });
 });
 
 describe("checkSiteLinks", () => {
