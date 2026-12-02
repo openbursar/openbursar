@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Category } from "../../lib/categories";
-import { buildCategoryMenuItems, isReviewableUnreviewed } from "../../src/islands/transaction-ledger";
+import {
+  buildCategoryMenuItems,
+  canSaveSheet,
+  initialSheetCategory,
+  isReviewableUnreviewed,
+} from "../../src/islands/transaction-ledger";
+import { formatBadgeCount, NavLinks } from "../../src/ui/ui";
 import { buildFilterPills, txQueryHref } from "../../src/web/pages/transactions";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -112,5 +118,53 @@ describe("Statement F helpers", () => {
     );
     const filtered = buildCategoryMenuItems(cats, "shop");
     assert.deepEqual(filtered.map((i) => i.key), ["SHOPPING"]);
+
+    const withoutClear = buildCategoryMenuItems(cats, "", { includeClear: false });
+    assert.equal(withoutClear.some((i) => i.key === null), false);
+    assert.deepEqual(
+      withoutClear.map((i) => i.key),
+      ["FOOD_AND_DRINK", "SHOPPING", "INCOME", "TRANSFER_OUT"],
+    );
+
+    const withClearDefault = buildCategoryMenuItems(cats, "");
+    assert.equal(withClearDefault.some((i) => i.key === null), true);
+  });
+
+  test("formatBadgeCount caps counts above 99 and rejects non-positive or non-finite values", () => {
+    assert.equal(formatBadgeCount(0), "");
+    assert.equal(formatBadgeCount(-5), "");
+    assert.equal(formatBadgeCount(Number.NaN), "");
+    assert.equal(formatBadgeCount(1), "1");
+    assert.equal(formatBadgeCount(7), "7");
+    assert.equal(formatBadgeCount(99), "99");
+    assert.equal(formatBadgeCount(100), "99+");
+    assert.equal(formatBadgeCount(684), "99+");
+  });
+
+  test("NavLinks renders exact count up to 99 and caps at 99+ with title above 99", () => {
+    for (const variant of ["row", "tab"] as const) {
+      const html7 = String(NavLinks({ variant, path: "/transactions", counts: { "/transactions": 7 } }));
+      assert.match(html7, /<sup>7<span class="sr-only"> to review<\/span><\/sup>/);
+
+      const html684 = String(NavLinks({ variant, path: "/transactions", counts: { "/transactions": 684 } }));
+      assert.match(html684, /<sup title="684 to review">99\+<span class="sr-only"> to review<\/span><\/sup>/);
+    }
+  });
+
+  test("initialSheetCategory leaves uncategorized rows unselected and preserves real categories", () => {
+    assert.equal(initialSheetCategory(null), undefined);
+    assert.equal(initialSheetCategory(""), undefined);
+    assert.equal(initialSheetCategory("UNCATEGORIZED"), undefined);
+    assert.equal(initialSheetCategory("INCOME"), "INCOME");
+  });
+
+  test("canSaveSheet requires a category selection for uncategorized rows and allows clearing categorized rows", () => {
+    assert.equal(canSaveSheet(undefined, false), false);
+    assert.equal(canSaveSheet(null, false), false);
+    assert.equal(canSaveSheet("INCOME", false), true);
+
+    assert.equal(canSaveSheet(undefined, true), false);
+    assert.equal(canSaveSheet(null, true), true);
+    assert.equal(canSaveSheet("INCOME", true), true);
   });
 });

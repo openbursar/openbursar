@@ -57,11 +57,21 @@ export type CategoryMenuEntry = {
   shortcut: string | null;
 };
 
+/** Initial category selection when opening the phone edit sheet; uncategorized rows start with nothing selected. */
+export function initialSheetCategory(category: string | null): string | undefined {
+  return category && category !== "UNCATEGORIZED" ? category : undefined;
+}
+
+/** Whether the phone sheet Save actions are enabled for the current selection. */
+export function canSaveSheet(sheetCatKey: string | null | undefined, hadCategory: boolean): boolean {
+  return hadCategory ? sheetCatKey !== undefined : typeof sheetCatKey === "string";
+}
+
 /** Build ordered category menu entries with 1-9 shortcuts on the first 9 non-UNCATEGORIZED categories in display order. */
 export function buildCategoryMenuItems(
   categories: readonly Category[],
   filter = "",
-  opts?: { moneyIn?: boolean },
+  opts?: { moneyIn?: boolean; includeClear?: boolean },
 ): CategoryMenuEntry[] {
   const q = filter.trim().toLowerCase();
   const order = opts?.moneyIn ? MONEY_IN_KIND_ORDER : KIND_ORDER;
@@ -78,7 +88,7 @@ export function buildCategoryMenuItems(
     return { key: c.key, label: c.label, kind: c.kind, slot: c.slot, shortcut };
   });
   const out = numbered.filter((c) => !q || c.label.toLowerCase().includes(q));
-  if (!q || "clear category uncategorized".includes(q)) {
+  if (opts?.includeClear !== false && (!q || "clear category uncategorized".includes(q))) {
     out.push({ key: null, label: "Clear category (Uncategorized)", kind: "clear", slot: 0, shortcut: null });
   }
   return out;
@@ -100,7 +110,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
   const [alwaysMerchant, setAlwaysMerchant] = useState(false);
   const [bulkCatOpen, setBulkCatOpen] = useState(false);
   const [sheetRowId, setSheetRowId] = useState<string | null>(null);
-  const [sheetCatKey, setSheetCatKey] = useState<string | null>(null);
+  const [sheetCatKey, setSheetCatKey] = useState<string | null | undefined>(undefined);
   const [sheetAlways, setSheetAlways] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -565,7 +575,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
           className="txl-row-btn"
           onClick={() => {
             setSheetRowId(row.id);
-            setSheetCatKey(row.category && row.category !== "UNCATEGORIZED" ? row.category : null);
+            setSheetCatKey(initialSheetCategory(row.category));
             setSheetAlways(false);
           }}
         >
@@ -698,7 +708,12 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
       ) : null}
 
       {sheetRow ? (() => {
-        const sheetItems = buildCategoryMenuItems(props.categories, "", { moneyIn: sheetRow.amount > 0 });
+        const rowHasCategory = initialSheetCategory(sheetRow.category) !== undefined;
+        const sheetItems = buildCategoryMenuItems(props.categories, "", {
+          moneyIn: sheetRow.amount > 0,
+          includeClear: rowHasCategory,
+        });
+        const saveDisabled = busy || !canSaveSheet(sheetCatKey, rowHasCategory);
         let lastKind: string | null = null;
         return (
         <div
@@ -716,7 +731,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
               {sheetItems.map((item) => {
                 const showGroup = item.kind !== "clear" && item.kind !== lastKind;
                 if (item.kind !== "clear") lastKind = item.kind;
-                const active = sheetCatKey === item.key;
+                const active = sheetCatKey !== undefined && sheetCatKey === item.key;
                 return (
                   <div key={item.key ?? "__clear"}>
                     {showGroup ? <div className="pop-l">{KIND_LABELS[item.kind as CategoryKind]}</div> : null}
@@ -732,7 +747,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
                 );
               })}
             </div>
-            {sheetCatKey !== null
+            {typeof sheetCatKey === "string"
               ? renderMerchantRuleOption(
                   sheetRow.merchant,
                   catLookup.label(sheetCatKey),
@@ -744,8 +759,9 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy}
+                disabled={saveDisabled}
                 onClick={async () => {
+                  if (saveDisabled || sheetCatKey === undefined) return;
                   const target = sheetRow;
                   const cat = sheetCatKey;
                   const always = sheetAlways;
@@ -774,8 +790,9 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={busy}
+                disabled={saveDisabled}
                 onClick={async () => {
+                  if (saveDisabled || sheetCatKey === undefined) return;
                   const target = sheetRow;
                   const cat = sheetCatKey;
                   const always = sheetAlways;

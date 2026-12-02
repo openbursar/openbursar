@@ -25,10 +25,22 @@ export function navActive(href: string, path: string): boolean {
   return path === href || path.startsWith(`${href}/`);
 }
 
+/** Format a compact superscript badge count, capping above 99 as "99+". */
+export function formatBadgeCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return "";
+  if (count > 99) return "99+";
+  return String(Math.floor(count));
+}
+
 /** Optional review count (D3: not passed yet). Screen readers hear "7 to review". */
 function NavCount({ count }: { count?: number }) {
-  if (!count) return null;
-  return <sup>{count}<span className="sr-only"> to review</span></sup>;
+  if (!count || count <= 0) return null;
+  return (
+    <sup title={count > 99 ? `${count.toLocaleString("en-US")} to review` : undefined}>
+      {formatBadgeCount(count)}
+      <span className="sr-only"> to review</span>
+    </sup>
+  );
 }
 
 export function NavLinks({ variant, path, counts }: { variant: "row" | "tab"; path: string; counts?: Record<string, number> }) {
