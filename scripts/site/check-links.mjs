@@ -65,6 +65,18 @@ export function checkSiteLinks(distDir) {
 
   const problems = [];
   const hrefRe = /\bhref=["']([^"']+)["']/g;
+  const imgSrcRe = /<img\b[^>]*?\bsrc=["']([^"']+)["']/gi;
+  const sourceSrcsetRe = /<source\b[^>]*?\bsrcset=["']([^"']+)["']/gi;
+
+  const checkImageTarget = (file, relFile, rawUrl) => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed || /^(?:https?:|mailto:|tel:|javascript:|data:)/i.test(trimmed)) return;
+    const pathPart = trimmed.split(/[?#]/, 1)[0];
+    const targetFile = resolveTargetFile(absDist, file, pathPart);
+    if (!targetFile || targetFile.endsWith("/index.html")) {
+      problems.push(`${relFile}: broken image "${trimmed}" (target not found)`);
+    }
+  };
 
   for (const file of htmlFiles) {
     const relFile = toPosix(path.relative(absDist, file));
@@ -98,6 +110,17 @@ export function checkSiteLinks(distDir) {
           const relTarget = toPosix(path.relative(absDist, targetFile));
           problems.push(`${relFile}: broken anchor "${rawHref}" (no id="${anchor}" in ${relTarget})`);
         }
+      }
+    }
+
+    while ((m = imgSrcRe.exec(html)) !== null) {
+      checkImageTarget(file, relFile, m[1]);
+    }
+    while ((m = sourceSrcsetRe.exec(html)) !== null) {
+      if (/^\s*data:/i.test(m[1])) continue;
+      for (const candidate of m[1].split(",")) {
+        const url = candidate.trim().split(/\s+/, 1)[0];
+        if (url) checkImageTarget(file, relFile, url);
       }
     }
   }
