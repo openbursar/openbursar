@@ -163,7 +163,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .hx-bar .s-lab { font-size: 11px; color: var(--text-3); }
 .hx-view { height: 480px; overflow: hidden; position: relative; pointer-events: none; }
 .hx-phone { position: absolute; right: 0; bottom: 0; width: 304px; border: 2px solid var(--rs); background: var(--bg); box-shadow: 6px 6px 0 var(--hair-2); }
-.hx-phone-view { height: 420px; overflow: hidden; pointer-events: none; }
+.hx-phone-view { height: 448px; overflow: hidden; pointer-events: none; }
 .hx-view picture, .hx-phone-view picture, .st-win picture { display: block; width: 100%; height: 100%; }
 .hx-view img, .hx-phone-view img, .st-win img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .hx-deploy { grid-column: 1 / -1; margin-top: 44px; }
@@ -385,7 +385,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .hx-frames { padding-bottom: 14px; display: flex; justify-content: center; }
   .hx-browser { display: none; }
   .hx-phone { position: relative; width: 304px; right: auto; bottom: auto; box-shadow: 5px 5px 0 var(--hair-2); }
-  .hx-phone-view { height: 420px; }
+  .hx-phone-view { height: 448px; }
   .hx-deploy { margin-top: 28px; }
   .hx-steps { grid-template-columns: minmax(0, 1fr); padding-left: 32px; }
   .hx-steps::before { left: 5px; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 1px solid var(--hair-2); }
