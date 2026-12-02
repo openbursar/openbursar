@@ -10,7 +10,7 @@ import { DashboardQueries } from "../../ui/dashboard-queries";
 import { ColumnChart } from "../../ui/column-chart";
 import { LineChart } from "../../ui/line-chart";
 import { PlaidLinkButton, RefreshButton, SyncPoller } from "../../islands/client";
-import { Amount, Banner, CardLink, CategoryChip, heroSizeClass, Money, PageHead } from "../../ui/ui";
+import { Amount, Banner, CardLink, CategoryChip, heroSizeClass, Money, monthSlot, PageHead } from "../../ui/ui";
 
 const daysInMonth = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate();
 
@@ -22,15 +22,6 @@ const GROUPS: [string, string[]][] = [
   ["Investments", ["investment"]],
   ["Other", ["other"]],
 ];
-
-function monthSlot(today: string, offsetMonths: number) {
-  const y = Number(today.slice(0, 4));
-  const m = Number(today.slice(5, 7)) - 1;
-  const d = new Date(Date.UTC(y, m + offsetMonths, 1));
-  const ym = d.toISOString().slice(0, 7);
-  const label = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(d);
-  return { ym, start: `${ym}-01`, label };
-}
 
 export async function OverviewPage(c: C) {
   const sp = c.req.query();
@@ -70,7 +61,8 @@ export async function OverviewPage(c: C) {
   const cut = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
   const pts = full.series.filter((p) => String(p.date) >= cut).map((p) => ({ date: String(p.date), value: Number(p.net_worth) }));
   const nw = ov.net_worth;
-  const nwPct = nw.change_30d != null && nw.net_worth ? (nw.change_30d / (nw.net_worth - nw.change_30d)) * 100 : null;
+  const prevNw = nw.change_30d != null && nw.net_worth != null ? nw.net_worth - nw.change_30d : null;
+  const nwPct = prevNw != null && prevNw !== 0 && nw.change_30d != null ? (nw.change_30d / Math.abs(prevNw)) * 100 : null;
   const heroFormatted = moneyWhole(nw.net_worth, { currency: cur });
   const heroCls = heroSizeClass(heroFormatted);
 
@@ -302,7 +294,6 @@ export async function OverviewPage(c: C) {
             <div>
               <div className="sec-h" style={{ marginBottom: 0 }}>
                 <h2>Spending this month</h2>
-                <CardLink href="/spending">View spending</CardLink>
               </div>
               <div className="figure">{moneyWhole(ov.spending.month_to_date, { currency: cur })}</div>
               <p className="said">
@@ -332,6 +323,7 @@ export async function OverviewPage(c: C) {
                   }
                 />
               ) : null}
+              <div className="sp-more"><CardLink href="/spending">View spending</CardLink></div>
             </div>
           </div>
         </div>
@@ -343,7 +335,7 @@ export async function OverviewPage(c: C) {
           <div className="sec-b">
             <div className="sec-h">
               <h2>Upcoming bills</h2>
-              <span className="meta"><Amount value={upcomingTotal} currency={cur} /> in the next 14 days</span>
+              <span className="meta"><Amount value={Math.abs(upcomingTotal)} currency={cur} /> in the next 14 days</span>
             </div>
             <ul className="led">
               {ov.upcoming_bills_14d.slice(0, 5).map((b) => (
@@ -356,7 +348,7 @@ export async function OverviewPage(c: C) {
                     </div>
                   </div>
                   <span className="amt">
-                    <Amount value={Number(b.average_amount)} currency={cur} />
+                    <Amount value={Math.abs(Number(b.average_amount))} currency={cur} />
                     <small>est.</small>
                   </span>
                 </li>

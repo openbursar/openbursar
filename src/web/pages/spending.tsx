@@ -4,16 +4,7 @@ import { prefs } from "@/lib/settings";
 import { categoryColor } from "@/lib/categories";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
 import { ColumnChart } from "../../ui/column-chart";
-import { Amount, CategoryChip, EmptyState, formatSpendingDelta, heroSizeClass, PageHead } from "../../ui/ui";
-
-function monthSlot(today: string, offsetMonths: number) {
-  const y = Number(today.slice(0, 4));
-  const m = Number(today.slice(5, 7)) - 1;
-  const d = new Date(Date.UTC(y, m + offsetMonths, 1));
-  const ym = d.toISOString().slice(0, 7);
-  const label = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(d);
-  return { ym, start: `${ym}-01`, label };
-}
+import { Amount, CategoryChip, EmptyState, formatSpendingDelta, heroSizeClass, monthSlot, PageHead } from "../../ui/ui";
 
 export async function SpendingPage(c: C) {
   const sp = c.req.query();

@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { ColumnChart } from "../../src/ui/column-chart";
 import { LineChart } from "../../src/ui/line-chart";
-import { formatGainLoss, formatSpendingDelta, heroSizeClass } from "../../src/ui/ui";
+import { formatGainLoss, formatSpendingDelta, heroSizeClass, monthSlot, summarizePortfolioTotals } from "../../src/ui/ui";
 
 describe("heroSizeClass", () => {
   test("returns empty string for <= 6 integer digits and compact forms", () => {
@@ -149,5 +149,32 @@ describe("ColumnChart modes", () => {
     assert.ok(!html.includes("<th>Income</th>"));
     assert.ok(html.includes("<th>Period</th><th>Spending</th>"));
     assert.ok(html.indexOf("sr-only") > html.indexOf('role="img"'));
+  });
+});
+
+describe("summarizePortfolioTotals", () => {
+  test("excludes positions with null cost_basis and unrealized_gain from totals", () => {
+    const res = summarizePortfolioTotals([
+      { cost_basis: 1000, unrealized_gain: 250.5 },
+      { cost_basis: null, unrealized_gain: null },
+      { cost_basis: 2000, unrealized_gain: -50.5 },
+    ]);
+    assert.deepEqual(res, { totalCostBasis: 3000, unrealizedGain: 200, noBasisCount: 1 });
+  });
+
+  test("returns null totals when no positions have cost basis or gain", () => {
+    const res = summarizePortfolioTotals([
+      { cost_basis: null, unrealized_gain: null },
+      { cost_basis: null, unrealized_gain: null },
+    ]);
+    assert.deepEqual(res, { totalCostBasis: null, unrealizedGain: null, noBasisCount: 2 });
+    assert.equal(formatGainLoss(res.unrealizedGain).text, "—");
+  });
+});
+
+describe("monthSlot", () => {
+  test("computes UTC month key, start date, and short label across year boundaries", () => {
+    assert.deepEqual(monthSlot("2026-01-15", -1), { ym: "2025-12", start: "2025-12-01", label: "Dec" });
+    assert.deepEqual(monthSlot("2026-01-15", 0), { ym: "2026-01", start: "2026-01-01", label: "Jan" });
   });
 });

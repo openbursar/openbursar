@@ -155,6 +155,44 @@ export function heroSizeClass(formatted: string): "" | "is-7" | "is-8" {
   return "";
 }
 
+/** Return `{ ym, start, label }` for `offsetMonths` relative to `today` (YYYY-MM-DD). */
+export function monthSlot(today: string, offsetMonths: number) {
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7)) - 1;
+  const d = new Date(Date.UTC(y, m + offsetMonths, 1));
+  const ym = d.toISOString().slice(0, 7);
+  const label = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(d);
+  return { ym, start: `${ym}-01`, label };
+}
+
+/** Sum portfolio cost basis and unrealized gain, excluding positions missing them. */
+export function summarizePortfolioTotals(
+  rows: ReadonlyArray<Record<string, unknown>>,
+): { totalCostBasis: number | null; unrealizedGain: number | null; noBasisCount: number } {
+  let costBasis = 0;
+  let hasBasis = false;
+  let gain = 0;
+  let hasGain = false;
+  let noBasisCount = 0;
+  for (const r of rows) {
+    if (r.cost_basis == null) {
+      noBasisCount += 1;
+    } else {
+      costBasis += Number(r.cost_basis);
+      hasBasis = true;
+    }
+    if (r.unrealized_gain != null) {
+      gain += Number(r.unrealized_gain);
+      hasGain = true;
+    }
+  }
+  return {
+    totalCostBasis: hasBasis ? costBasis : null,
+    unrealizedGain: hasGain ? gain : null,
+    noBasisCount,
+  };
+}
+
 /** Format a spending period delta; values rounding to zero at whole-dollar display yield "No change". */
 export function formatSpendingDelta(delta: number, currency = "USD"): { text: string; tone: Tone } {
   if (Math.round(delta) === 0) return { text: "No change", tone: "neutral" };

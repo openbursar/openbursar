@@ -3,7 +3,7 @@ import * as q from "@/lib/queries";
 import { prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
 import { LineChart } from "../../ui/line-chart";
-import { Amount, EmptyState, formatGainLoss, heroSizeClass, PageHead } from "../../ui/ui";
+import { Amount, EmptyState, formatGainLoss, heroSizeClass, PageHead, summarizePortfolioTotals } from "../../ui/ui";
 
 const SLOT: Record<string, number> = { equity: 1, etf: 2, "mutual fund": 3, "fixed income": 4, cash: 5, cryptocurrency: 6 };
 const CLASS: Record<string, string> = {
@@ -61,11 +61,11 @@ export async function InvestmentsPage(_c: C) {
   const yearAgo = series.find((p) => p.date >= new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10));
   const change = yearAgo ? Number(pos.total_value) - yearAgo.value : null;
   const total = Number(pos.total_value);
-  const noBasis = pos.rows.filter((r) => r.cost_basis == null).length;
+  const { totalCostBasis, unrealizedGain: portfolioGain, noBasisCount: noBasis } = summarizePortfolioTotals(pos.rows);
 
   const heroFormatted = moneyWhole(total, { currency: cur });
   const heroCls = heroSizeClass(heroFormatted);
-  const totalGainFmt = formatGainLoss(Number(pos.unrealized_gain), { currency: cur, whole: true });
+  const totalGainFmt = formatGainLoss(portfolioGain, { currency: cur, whole: true });
 
   // Group holdings by account preserving value order.
   type HoldingRow = (typeof pos.rows)[number];
@@ -105,8 +105,10 @@ export async function InvestmentsPage(_c: C) {
           ) : null}
         </div>
         <div className="sec-b">
-          <div className={`figure hero-fig${heroCls ? ` ${heroCls}` : ""}`} title={String(total)}>
-            {heroFormatted}
+          <div className="hero-row">
+            <div className={`figure hero-fig${heroCls ? ` ${heroCls}` : ""}`} title={String(total)}>
+              {heroFormatted}
+            </div>
           </div>
           <div className="hero-chart">
             {series.length >= 2 ? (
@@ -118,7 +120,7 @@ export async function InvestmentsPage(_c: C) {
           <dl className="figs n2 iv-figs">
             <div>
               <dt className="lab">Cost basis</dt>
-              <dd>{moneyWhole(Number(pos.total_cost_basis), { currency: cur })}</dd>
+              <dd>{totalCostBasis != null ? moneyWhole(totalCostBasis, { currency: cur }) : "—"}</dd>
             </div>
             <div>
               <dt className="lab">Unrealized gain</dt>
@@ -238,7 +240,7 @@ export async function InvestmentsPage(_c: C) {
                 <tr className="iv-tot">
                   <td colSpan={3}>Total · {holdingCount} {holdingCount === 1 ? "holding" : "holdings"}</td>
                   <td className="r iv-gt"><Amount value={total} currency={cur} /></td>
-                  <td className="r iv-gt">{renderGainCell(Number(pos.unrealized_gain), cur)}</td>
+                  <td className="r iv-gt">{renderGainCell(portfolioGain, cur)}</td>
                   <td className="r am">100%</td>
                 </tr>
               </tfoot>

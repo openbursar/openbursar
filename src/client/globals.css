@@ -187,7 +187,10 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .sec-h { display:flex; justify-content:space-between; align-items:baseline; gap:16px; margin-bottom:14px; flex-wrap:wrap; }
 .sec-h h2 { font:500 22px/1.2 var(--font-display); letter-spacing:-.005em; font-variation-settings:"opsz" 36; }
 .sec-h .meta { font:400 14px var(--font-sans); color:var(--text-2); font-variant-numeric:tabular-nums lining-nums; }
+.sec-h > a:only-child, .sec-h > .btn:only-child { margin-left:auto; }
 .hero-row { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+.hero-chart { margin-top:20px; }
+.sp-more { margin-top:14px; }
 .duo { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:40px; align-items:start; }
 .duo > :nth-child(2) { border-left:1px solid var(--hair-2); padding-left:40px; }
 .duo .figure { font-size:38px; margin:6px 0 4px; }
@@ -201,10 +204,10 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .card-link { display:inline-flex; align-items:center; gap:4px; font-size:12px; line-height:16px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
 .card-link .icon { width:14px; height:14px; }
 .card > .card-link, .sec-b > .card-link { margin-top:14px; }
+.figure { font-family:var(--font-display); font-size:32px; line-height:1.15; font-weight:400; font-variation-settings:"opsz" 48; font-variant-numeric:tabular-nums lining-nums; letter-spacing:-.02em; margin-top:4px; }
 .hero, .hero-fig { font-family:var(--font-display); font-size:clamp(44px, 9vw, 84px); line-height:1; font-weight:400; font-variation-settings:"opsz" 144; font-variant-numeric:tabular-nums lining-nums; letter-spacing:-.012em; margin-top:4px; }
 .hero.is-7, .hero-fig.is-7 { font-size:clamp(40px, 7.5vw, 72px); }
 .hero.is-long, .hero.is-8, .hero-fig.is-long, .hero-fig.is-8 { font-size:clamp(36px, 6.5vw, 60px); }
-.figure { font-family:var(--font-display); font-size:32px; line-height:1.15; font-weight:400; font-variation-settings:"opsz" 48; font-variant-numeric:tabular-nums lining-nums; letter-spacing:-.02em; margin-top:4px; }
 .said, .hero-delta { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; margin-top:8px; font:italic 400 17px/1.4 var(--font-display); font-variation-settings:"opsz" 36; font-variant-numeric:lining-nums; color:var(--text-2); }
 .said .pos, .said .neg, .hero-delta .pos, .hero-delta .neg, .tile-delta .pos, .tile-delta .neg { display:inline-flex; align-items:center; gap:3px; font-weight:500; }
 .split { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); margin-top:20px; padding-top:16px; border-top:1px solid var(--hair); }
@@ -238,7 +241,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .end-dot { position:absolute; width:5px; height:5px; margin:-2.5px 0 0 -2.5px; border-radius:0; background:var(--chart-1); pointer-events:none; }
 .hover-dot { position:absolute; width:7px; height:7px; margin:-3.5px 0 0 -3.5px; border-radius:0; background:var(--chart-1); pointer-events:none; }
 .direct { position:absolute; transform:translate(8px, -50%); font:500 14px/1 var(--font-display); font-variant-numeric:lining-nums; color:var(--text); white-space:nowrap; pointer-events:none; }
-.direct.is-above { transform:translate(0, calc(-100% - 8px)); }
+.direct.is-above { transform:translate(0, calc(-100% - 12px)); }
 .chart-x { grid-column:2; position:relative; height:16px; font-size:10.5px; line-height:16px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); }
 .chart-x span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
 .chart-x span:first-child { transform:none; }
@@ -316,6 +319,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
   .duo > :nth-child(2) { border-left:0; padding-left:0; border-top:1px solid var(--hair-2); padding-top:24px; }
 }
 @media (max-width:720px) {
+  .hero-chart { margin-top:16px; }
   .chart { padding-right:60px; }
   .chart-y, .chart-plot { height:150px; }
   .figs, .figs.n4, .tiles, .split { grid-template-columns:repeat(2, minmax(0,1fr)); row-gap:18px; }
