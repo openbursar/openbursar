@@ -1,4 +1,5 @@
-// Pure recurring-stream cleaning, staleness, transfer exclusion, pair dedupe, and cross-account merging (runtime-neutral).
+// Pure recurring-stream cleaning, staleness, transfer exclusion, pair dedupe, cross-account merging, and usage detection (runtime-neutral).
+import type { RuleAction, RuleMatch } from "./rules";
 import { daysBetweenIso, EXPLICIT_PASSTHROUGH_RE, hasOverlappingToken, looksLikeTransfer } from "./transfers";
 
 export const PER_MONTH: Record<string, number> = {
@@ -113,12 +114,26 @@ export type RawRecurringStream = {
 
 export type StreamTx = {
   account_id: string;
+  account?: string | null;
   date: string;
   amount: number;
   merchant: string | null;
   description: string | null;
+  category?: string | null;
+  category_user?: string | null;
+  category_rule?: string | null;
+  category_provider?: string | null;
+  category_detailed?: string | null;
+  payment_channel?: string | null;
+  pending?: number | boolean | null;
   is_transfer: number | boolean;
   is_transfer_rule?: number | boolean | null;
+  in_totals?: number | boolean | null;
+};
+
+export type StreamRule = {
+  match: RuleMatch;
+  action: RuleAction;
 };
 
 export type ProcessedRecurringStream = {
@@ -137,6 +152,8 @@ export type ProcessedRecurringStream = {
   status: string | null;
   account: string | null;
   monthly_equivalent: number;
+  kind: "fixed" | "usage";
+  charge_count: number | null;
 };
 
 /**
@@ -176,21 +193,95 @@ function txExplicitNotTransfer(t: StreamTx): boolean {
   return t.is_transfer_rule === 0 || t.is_transfer_rule === false;
 }
 
-function classifyStreamTransferByTxs(
+function ruleHasCondition(m: RuleMatch): boolean {
+  return !!(
+    m.merchant_exact?.trim() ||
+    m.merchant_contains != null ||
+    m.description_contains != null ||
+    m.amount_min != null ||
+    m.amount_max != null ||
+    m.account_id != null ||
+    m.provider_category != null
+  );
+}
+
+function ruleMatchesTarget(
+  m: RuleMatch,
+  target: {
+    merchant: string | null;
+    description: string | null;
+    cleanedMerchant: string;
+    amount: number | null;
+    account_id: string | null;
+    provider_category: string | null;
+  },
+): boolean {
+  if (!ruleHasCondition(m)) return false;
+  const rawMerchant = (target.merchant?.trim() ? target.merchant : target.description ?? "").trim().toLowerCase();
+  const cleanM = target.cleanedMerchant.trim().toLowerCase();
+  if (m.merchant_exact !== undefined) {
+    const exact = m.merchant_exact.trim().toLowerCase();
+    if (!exact) return false;
+    if (rawMerchant !== exact && cleanM !== exact) return false;
+  }
+  if (m.merchant_contains != null) {
+    const sub = m.merchant_contains.toLowerCase();
+    if (!rawMerchant.includes(sub) && !cleanM.includes(sub)) return false;
+  }
+  if (m.description_contains != null) {
+    if (!(target.description ?? "").toLowerCase().includes(m.description_contains.toLowerCase())) return false;
+  }
+  if (m.amount_min != null) {
+    if (target.amount == null || Math.round(target.amount * 100) < Math.round(m.amount_min * 100)) return false;
+  }
+  if (m.amount_max != null) {
+    if (target.amount == null || Math.round(target.amount * 100) > Math.round(m.amount_max * 100)) return false;
+  }
+  if (m.account_id != null) {
+    if (!target.account_id || target.account_id.toLowerCase() !== m.account_id.toLowerCase()) return false;
+  }
+  if (m.provider_category != null) {
+    if ((target.provider_category ?? "").toUpperCase() !== m.provider_category.toUpperCase()) return false;
+  }
+  return true;
+}
+
+function resolveRuleOverrides(
+  rules: readonly StreamRule[] | undefined,
+  target: Parameters<typeof ruleMatchesTarget>[1],
+): { category: string | null; isTransfer: boolean | null } {
+  if (!rules?.length) return { category: null, isTransfer: null };
+  let category: string | null = null;
+  let isTransfer: boolean | null = null;
+  for (const rule of rules) {
+    if (!ruleMatchesTarget(rule.match, target)) continue;
+    if (category === null && typeof rule.action.category === "string" && rule.action.category !== "") {
+      category = rule.action.category;
+    }
+    if (isTransfer === null && typeof rule.action.is_transfer === "boolean") {
+      isTransfer = rule.action.is_transfer;
+    }
+    if (category !== null && isTransfer !== null) break;
+  }
+  return { category, isTransfer };
+}
+
+function classifyStreamByTxs(
   stream: RawRecurringStream,
   cleanedMerchant: string,
   txsByAccount: Map<string, StreamTx[]>,
-): "transfer" | "not_transfer" | "unknown" {
-  if (!stream.account_id) return "unknown";
+): { transfer: "transfer" | "not_transfer" | "unknown"; userCategory: string | null; ruleCategory: string | null } {
+  const empty = { transfer: "unknown" as const, userCategory: null, ruleCategory: null };
+  if (!stream.account_id) return empty;
   const acctTxs = txsByAccount.get(stream.account_id);
-  if (!acctTxs?.length) return "unknown";
+  if (!acctTxs?.length) return empty;
 
   const streamAmt = stream.last_amount ?? stream.average_amount;
   const dirOk = (t: StreamTx) =>
     stream.direction === "outflow" ? t.amount < 0 : stream.direction === "inflow" ? t.amount > 0 : true;
 
   const candidates = acctTxs.filter((t) => dirOk(t) && txMatchesStreamAmount(t.amount, streamAmt));
-  if (!candidates.length) return "unknown";
+  if (!candidates.length) return empty;
 
   const streamKey = normalizeMerchantKey(cleanedMerchant);
   const streamText = `${cleanedMerchant} ${stream.description ?? ""}`;
@@ -204,21 +295,30 @@ function classifyStreamTransferByTxs(
     return hasOverlappingToken(streamText, `${txClean} ${t.description ?? ""}`);
   });
 
-  if (!merchantMatched.length) return "unknown";
+  if (!merchantMatched.length) return empty;
 
   merchantMatched.sort((a, b) => b.date.localeCompare(a.date));
   const latestDate = merchantMatched[0].date;
   const latestTxs = merchantMatched.filter((t) => t.date === latestDate);
-  if (latestTxs.some(txEffectiveTransfer)) return "transfer";
-  if (latestTxs.some(txExplicitNotTransfer)) return "not_transfer";
+  const userCategory =
+    latestTxs.find((t) => t.category_user)?.category_user ??
+    merchantMatched.find((t) => t.category_user)?.category_user ??
+    null;
+  const ruleCategory =
+    latestTxs.find((t) => t.category_rule)?.category_rule ??
+    merchantMatched.find((t) => t.category_rule)?.category_rule ??
+    null;
+
+  if (latestTxs.some(txEffectiveTransfer)) return { transfer: "transfer", userCategory, ruleCategory };
+  if (latestTxs.some(txExplicitNotTransfer)) return { transfer: "not_transfer", userCategory, ruleCategory };
 
   const xferCount = merchantMatched.filter(txEffectiveTransfer).length;
-  if (xferCount * 2 >= merchantMatched.length) return "transfer";
+  if (xferCount * 2 >= merchantMatched.length) return { transfer: "transfer", userCategory, ruleCategory };
 
   const ruleNotXferCount = merchantMatched.filter(txExplicitNotTransfer).length;
-  if (ruleNotXferCount * 2 >= merchantMatched.length) return "not_transfer";
+  if (ruleNotXferCount * 2 >= merchantMatched.length) return { transfer: "not_transfer", userCategory, ruleCategory };
 
-  return "unknown";
+  return { transfer: "unknown", userCategory, ruleCategory };
 }
 
 type EnrichedStream = RawRecurringStream & {
@@ -331,14 +431,238 @@ function mergeSplitAccountStreams(streams: EnrichedStream[]): EnrichedStream[] {
   return out;
 }
 
+function rollingBucket30(txDate: string, today: string): 0 | 1 | 2 | null {
+  const diff = daysBetweenIso(txDate, today);
+  if (diff < 0 || diff > 90) return null;
+  return diff < 30 ? 0 : diff < 60 ? 1 : 2;
+}
+
+function effectiveTxCategory(t: StreamTx, cleanedMerchant: string, rules?: readonly StreamRule[]): string {
+  if (t.category_user) return t.category_user;
+  if (t.category_rule) return t.category_rule;
+  const ruleCat = resolveRuleOverrides(rules, {
+    merchant: t.merchant,
+    description: t.description,
+    cleanedMerchant,
+    amount: t.amount,
+    account_id: t.account_id,
+    provider_category: t.category_provider ?? t.category ?? null,
+  }).category;
+  return ruleCat ?? t.category ?? t.category_provider ?? "UNCATEGORIZED";
+}
+
+function buildUsageStream(
+  key: string,
+  usageTxs: readonly StreamTx[],
+  today: string,
+  rules?: readonly StreamRule[],
+): ProcessedRecurringStream {
+  const sorted = [...usageTxs].sort((a, b) => a.date.localeCompare(b.date));
+  const earliest = sorted[0];
+  const latest = sorted[sorted.length - 1];
+  const activeBuckets = new Set(sorted.map((t) => rollingBucket30(t.date, today)!));
+  const latestBucket = Math.min(...activeBuckets);
+  const chargeCount = sorted.filter((t) => rollingBucket30(t.date, today) === latestBucket).length;
+  const totalAbs = sorted.reduce((sum, t) => sum + Math.abs(t.amount), 0);
+  const monthlyEq = -r2(totalAbs / Math.max(1, activeBuckets.size));
+  const merchant = cleanMerchantName(latest.merchant, latest.description);
+
+  return {
+    id: `usage:${key}`,
+    direction: "outflow",
+    merchant,
+    description: latest.description ?? null,
+    category: effectiveTxCategory(latest, merchant, rules),
+    frequency: "USAGE_BASED",
+    average_amount: monthlyEq,
+    last_amount: r2(latest.amount),
+    first_date: earliest.date,
+    last_date: latest.date,
+    predicted_next_date: null,
+    is_active: true,
+    status: "USAGE",
+    account: latest.account ?? null,
+    monthly_equivalent: monthlyEq,
+    kind: "usage",
+    charge_count: chargeCount,
+  };
+}
+
+function maxCountBy<T>(items: readonly T[], keyFn: (item: T) => string | number): number {
+  const counts = new Map<string | number, number>();
+  let max = 0;
+  for (const item of items) {
+    const k = keyFn(item);
+    const n = (counts.get(k) ?? 0) + 1;
+    counts.set(k, n);
+    if (n > max) max = n;
+  }
+  return max;
+}
+
+function detectUsageStreams(
+  mergedFixed: readonly EnrichedStream[],
+  recentTransactions: readonly StreamTx[],
+  opts: {
+    today: string;
+    investmentInstitutions?: readonly string[];
+    rules?: readonly StreamRule[];
+  },
+): ProcessedRecurringStream[] {
+  if (!recentTransactions.length) return [];
+
+  const byKey = new Map<string, StreamTx[]>();
+  for (const t of recentTransactions) {
+    if (rollingBucket30(t.date, opts.today) === null) continue;
+    if (!(t.amount < 0)) continue;
+    if (t.in_totals === false || t.in_totals === 0) continue;
+    if (bool(t.pending)) continue;
+    if (txEffectiveTransfer(t)) continue;
+
+    const cleaned = cleanMerchantName(t.merchant, t.description);
+    if (!txExplicitNotTransfer(t)) {
+      const ruleXfer = resolveRuleOverrides(opts.rules, {
+        merchant: t.merchant,
+        description: t.description,
+        cleanedMerchant: cleaned,
+        amount: t.amount,
+        account_id: t.account_id,
+        provider_category: t.category_provider ?? t.category ?? null,
+      }).isTransfer;
+      if (ruleXfer === true) continue;
+      if (
+        ruleXfer !== false &&
+        looksLikeTransfer({
+          category: t.category_provider ?? t.category ?? null,
+          categoryDetailed: t.category_detailed ?? null,
+          merchant: t.merchant,
+          description: t.description,
+          investmentInstitutions: opts.investmentInstitutions,
+        })
+      ) {
+        continue;
+      }
+    }
+
+    const key = normalizeMerchantKey(cleaned);
+    if (!key) continue;
+    let list = byKey.get(key);
+    if (!list) {
+      list = [];
+      byKey.set(key, list);
+    }
+    list.push(t);
+  }
+
+  const activeFixedByKey = new Map<string, EnrichedStream[]>();
+  for (const s of mergedFixed) {
+    if (s.direction !== "outflow" || !s.computedActive) continue;
+    const key = normalizeMerchantKey(s.cleanedMerchant);
+    if (!key) continue;
+    let list = activeFixedByKey.get(key);
+    if (!list) {
+      list = [];
+      activeFixedByKey.set(key, list);
+    }
+    list.push(s);
+  }
+
+  const out: ProcessedRecurringStream[] = [];
+  for (const [key, rawTxs] of byKey) {
+    const txs = [...rawTxs].sort((a, b) => a.date.localeCompare(b.date));
+    const fixedList = activeFixedByKey.get(key);
+
+    if (fixedList?.length) {
+      // Single monthly bill with modest amount variance (e.g. utility bills) is already represented by the fixed stream.
+      const allMonthly = fixedList.every((fs) => fs.frequency === "MONTHLY");
+      const maxCal = maxCountBy(txs, (t) => t.date.slice(0, 7));
+      if (allMonthly && maxCal <= 1 && txs.length <= 3) continue;
+
+      const excludedIdx = new Set<number>();
+      for (const fs of fixedList) {
+        const targetAmt = Math.abs(fs.average_amount ?? fs.last_amount ?? 0);
+        if (targetAmt <= 0) continue;
+        const tol = Math.max(targetAmt * 0.15, 2);
+        const freq = String(fs.frequency ?? "MONTHLY");
+        const periodDays = PERIOD_DAYS[freq] ?? DEFAULT_PERIOD_DAYS;
+        const minCycleGap = Math.max(5, Math.round(periodDays * 0.7));
+        const singlePerCycle = freq === "MONTHLY" || freq === "ANNUALLY";
+
+        const candidates = txs
+          .map((t, i) => ({ i, err: Math.abs(Math.abs(t.amount) - targetAmt), date: t.date }))
+          .filter((c) => !excludedIdx.has(c.i) && c.err <= tol)
+          .sort((a, b) => (a.err !== b.err ? a.err - b.err : a.date.localeCompare(b.date)));
+
+        const pickedDates: string[] = [];
+        const pickedMonths = new Set<string>();
+        const pickedBuckets = new Set<number>();
+        for (const c of candidates) {
+          const bucket = rollingBucket30(c.date, opts.today)!;
+          const calMonth = c.date.slice(0, 7);
+          if (singlePerCycle && (pickedBuckets.has(bucket) || pickedMonths.has(calMonth))) continue;
+          if (pickedDates.some((pd) => Math.abs(daysBetweenIso(pd, c.date)) < minCycleGap)) continue;
+          excludedIdx.add(c.i);
+          pickedDates.push(c.date);
+          pickedMonths.add(calMonth);
+          pickedBuckets.add(bucket);
+        }
+      }
+
+      const extraTxs = txs.filter((_, i) => !excludedIdx.has(i));
+      if (extraTxs.length < 2) continue;
+      const activeBuckets = new Set(extraTxs.map((t) => rollingBucket30(t.date, opts.today)!));
+      const totalAbs = extraTxs.reduce((sum, t) => sum + Math.abs(t.amount), 0);
+      const monthlyAbs = totalAbs / Math.max(1, activeBuckets.size);
+      const fixedMonthlyAbs = fixedList.reduce(
+        (sum, fs) => sum + Math.abs(Number(fs.average_amount ?? 0) * (PER_MONTH[String(fs.frequency)] ?? 0)),
+        0,
+      );
+      if (!(monthlyAbs >= 15 || (fixedMonthlyAbs > 0 && monthlyAbs >= 0.5 * fixedMonthlyAbs))) continue;
+
+      out.push(buildUsageStream(key, extraTxs, opts.today, opts.rules));
+      continue;
+    }
+
+    // (b) Vendor without an active fixed stream: variable-amount usage across >= 2 distinct 30d periods.
+    if (txs.length < 2) continue;
+    const inStoreCount = txs.filter((t) => (t.payment_channel ?? "").toLowerCase() === "in store").length;
+    if (inStoreCount * 2 > txs.length) continue;
+
+    const activeBuckets = new Set(txs.map((t) => rollingBucket30(t.date, opts.today)!));
+    if (activeBuckets.size < 2) continue;
+
+    const amts = txs.map((t) => Math.abs(t.amount)).filter((a) => a > 0);
+    if (amts.length < 2) continue;
+    const minAmt = Math.min(...amts);
+    const maxAmt = Math.max(...amts);
+    if (minAmt <= 0 || !(maxAmt / minAmt >= 1.5 || (maxAmt - minAmt) / maxAmt >= 0.25)) continue;
+
+    const totalAbs = amts.reduce((s, a) => s + a, 0);
+    const monthlyAbs = totalAbs / activeBuckets.size;
+    if (monthlyAbs < 15) continue;
+
+    const maxPerBucket = maxCountBy(txs, (t) => rollingBucket30(t.date, opts.today)!);
+    const maxPerCalMonth = maxCountBy(txs, (t) => t.date.slice(0, 7));
+    const avgPerActiveBucket = txs.length / activeBuckets.size;
+    const avgGapDays = daysBetweenIso(txs[0].date, txs[txs.length - 1].date) / (txs.length - 1);
+    if (maxPerBucket >= 4 || maxPerCalMonth >= 4) continue;
+    if (!(avgPerActiveBucket <= 2 || avgGapDays >= 10)) continue;
+
+    out.push(buildUsageStream(key, txs, opts.today, opts.rules));
+  }
+
+  return out;
+}
+
 /**
  * Full accuracy pipeline for recurring streams:
- * 1. Clean blank/ACH merchant names
+ * 1. Clean blank/ACH merchant names and apply owner category/transfer overrides
  * 2. Exclude transfer streams (Finding 2, Finding 6a, and transaction-level is_transfer / user rules)
  * 3. Dedupe card-payment / rent-by-card depository duplicate legs (Finding 1)
  * 4. Compute staleness-aware is_active (Finding 3)
  * 5. Merge same subscription split across different accounts (Finding 4)
- * 6. Apply direction / active_only filters and compute active-only monthly totals
+ * 6. Detect usage-based recurring vendors with and without active fixed streams (Finding 5)
+ * 7. Apply direction / active_only filters and compute active-only monthly totals
  */
 export function processRecurringStreams(
   rawStreams: readonly RawRecurringStream[],
@@ -348,6 +672,7 @@ export function processRecurringStreams(
     activeOnly?: boolean;
     investmentInstitutions?: readonly string[];
     recentTransactions?: readonly StreamTx[];
+    rules?: readonly StreamRule[];
   },
 ): {
   streams: ProcessedRecurringStream[];
@@ -367,22 +692,35 @@ export function processRecurringStreams(
   const nonTransfer: EnrichedStream[] = [];
   for (const r of rawStreams) {
     const cleanedMerchant = cleanMerchantName(r.merchant, r.description);
-    const txDecision = classifyStreamTransferByTxs(r, cleanedMerchant, txsByAccount);
+    const txInfo = classifyStreamByTxs(r, cleanedMerchant, txsByAccount);
+    const ruleOv = resolveRuleOverrides(opts.rules, {
+      merchant: r.merchant,
+      description: r.description,
+      cleanedMerchant,
+      amount: r.last_amount ?? r.average_amount,
+      account_id: r.account_id,
+      provider_category: r.category,
+    });
+    const effectiveCategory = txInfo.userCategory ?? txInfo.ruleCategory ?? ruleOv.category ?? r.category;
+
     const isXfer =
-      txDecision === "transfer" ||
-      (txDecision !== "not_transfer" &&
-        looksLikeTransfer({
-          category: r.category,
-          merchant: r.category === "TRANSFER_OUT" || r.category === "TRANSFER_IN" ? r.merchant : cleanedMerchant,
-          description: r.description,
-          accountType: r.account_type,
-          investmentInstitutions: opts.investmentInstitutions,
-        }));
+      txInfo.transfer === "transfer" ||
+      (txInfo.transfer !== "not_transfer" &&
+        (ruleOv.isTransfer === true ||
+          (ruleOv.isTransfer !== false &&
+            looksLikeTransfer({
+              category: effectiveCategory,
+              merchant: effectiveCategory === "TRANSFER_OUT" || effectiveCategory === "TRANSFER_IN" ? r.merchant : cleanedMerchant,
+              description: r.description,
+              accountType: r.account_type,
+              investmentInstitutions: opts.investmentInstitutions,
+            }))));
 
     if (isXfer) continue;
 
     nonTransfer.push({
       ...r,
+      category: effectiveCategory,
       cleanedMerchant,
       computedActive: isStreamActive(r, opts.today),
     });
@@ -390,6 +728,14 @@ export function processRecurringStreams(
 
   const deduped = dedupeCreditDepositoryPairs(nonTransfer);
   const merged = mergeSplitAccountStreams(deduped);
+  const usageStreams =
+    opts.direction === "inflow"
+      ? []
+      : detectUsageStreams(merged, opts.recentTransactions ?? [], {
+          today: opts.today,
+          investmentInstitutions: opts.investmentInstitutions,
+          rules: opts.rules,
+        });
 
   const byDirection = opts.direction ? merged.filter((s) => s.direction === opts.direction) : merged;
 
@@ -409,11 +755,13 @@ export function processRecurringStreams(
     status: s.status,
     account: s.account,
     monthly_equivalent: r2(Number(s.average_amount ?? 0) * (PER_MONTH[String(s.frequency)] ?? 0)),
+    kind: "fixed",
+    charge_count: null,
   });
 
-  const allPublic = byDirection
-    .map(toPublic)
-    .sort((a, b) => Math.abs(Number(b.average_amount ?? 0)) - Math.abs(Number(a.average_amount ?? 0)));
+  const allPublic = [...byDirection.map(toPublic), ...usageStreams].sort(
+    (a, b) => Math.abs(Number(b.average_amount ?? 0)) - Math.abs(Number(a.average_amount ?? 0)),
+  );
 
   const activeOnly = opts.activeOnly !== false;
   const streams = activeOnly ? allPublic.filter((s) => s.is_active) : allPublic;

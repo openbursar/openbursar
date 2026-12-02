@@ -138,7 +138,7 @@ export async function buildServer(opts: BuildServerOptions = {}) {
 
   server.registerTool("find_recurring", {
     title: "Recurring charges and income",
-    description: "Subscriptions, bills and income streams with frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total. Totals leave out hidden accounts and accounts in other currencies. Excludes transfers and card-payment duplicate legs, marks streams inactive after 1 missed period or 30 days (whichever is longer), merges subscriptions split across accounts, and cleans blank/ACH merchant names.",
+    description: "Subscriptions, bills, usage-based recurring vendors and income streams with kind (\"fixed\" or \"usage\" for variable-amount recurring vendors), charge_count (count of usage charges in the latest active month, null on fixed streams), frequency, average amount (negative = outflow), next predicted date and a monthly-equivalent total. Totals leave out hidden accounts and accounts in other currencies. Excludes transfers and card-payment duplicate legs, marks streams inactive after 1 missed period or 30 days (whichever is longer), merges subscriptions split across accounts, cleans blank/ACH merchant names, and reflects owner category overrides.",
     inputSchema: { direction: z.enum(["outflow", "inflow"]).optional(), active_only: z.boolean().optional() },
     annotations: RO,
   }, async (a) => json(await q.recurring(a)));
