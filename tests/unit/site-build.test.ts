@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { deflateSync } from "node:zlib";
 import { buildSite } from "../../scripts/build-site.mjs";
 import { checkSiteLinks } from "../../scripts/site/check-links.mjs";
 import { parseFrontMatter, renderGuideArticle, rewriteHref, slugify } from "../../scripts/site/markdown.mjs";
@@ -633,6 +634,266 @@ describe("buildSite end-to-end", () => {
       );
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) {
+      c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function makeMinimalPng(width: number, height: number): Buffer {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const rowSize = 1 + width * 4;
+  const raw = Buffer.alloc(rowSize * height);
+  const idat = deflateSync(raw);
+  return Buffer.concat([sig, makePngChunk("IHDR", ihdr), makePngChunk("IDAT", idat), makePngChunk("IEND", Buffer.alloc(0))]);
+}
+
+describe("third-party guide figures (.g-shot)", () => {
+  it("renders .g-shot figures, lossless VP8L WebP, marks, width cap, and once-per-guide note", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-shots-"));
+    const root = path.resolve(import.meta.dirname, "../..");
+    const docsDir = path.join(tmpRoot, "docs");
+    const outDir = path.join(tmpRoot, "dist");
+    try {
+      mkdirSync(path.join(docsDir, "screenshots/guides"), { recursive: true });
+      writeFileSync(path.join(docsDir, "screenshots/guides/cf-01-setup.png"), makeMinimalPng(800, 600));
+      writeFileSync(path.join(docsDir, "screenshots/guides/cf-02-deploy.png"), makeMinimalPng(1200, 840));
+
+      writeFileSync(
+        path.join(docsDir, "cloudflare.md"),
+        [
+          "---",
+          'slug: "cloudflare"',
+          'title: "Deploy on Cloudflare"',
+          'time: "About 5 minutes"',
+          "picker: true",
+          "---",
+          "",
+          "# Deploy on Cloudflare",
+          "",
+          "Lede paragraph.",
+          "",
+          "## Steps",
+          "",
+          "1. Open the setup panel.",
+          "",
+          '   ![Setup form with Project name openbursar.](screenshots/guides/cf-01-setup.png "Check the project name.")',
+          '   <!-- shot source="Cloudflare dashboard" checked="2026-12-02" -->',
+          "",
+          "2. Fill in the passphrase.",
+          "",
+          '   ![Deploy form with OWNER_PASSPHRASE empty.](screenshots/guides/cf-02-deploy.png "Leave everything as it is and type a passphrase in OWNER_PASSPHRASE.")',
+          "",
+          '   <!-- shot source="Cloudflare dashboard" checked="2026-12-02" marks="1@4,72 2@4,90 box@3,70,94,8" -->',
+          "",
+        ].join("\n")
+      );
+
+      writeFileSync(
+        path.join(docsDir, "docker.md"),
+        [
+          "---",
+          'slug: "docker"',
+          'title: "Run with Docker"',
+          'time: "About 2 minutes"',
+          "picker: true",
+          "---",
+          "",
+          "# Run with Docker",
+          "",
+          "Lede without shots.",
+          "",
+          "## Steps",
+          "",
+          "1. Run docker compose up.",
+        ].join("\n")
+      );
+
+      const { linkProblems, warnings } = buildSite({
+        root,
+        docsDir,
+        outDir,
+        now: new Date("2026-12-02T12:00:00Z"),
+      });
+      assert.deepEqual(linkProblems, []);
+      assert.deepEqual(warnings, []);
+
+      const cfHtml = readFileSync(path.join(outDir, "guides/cloudflare/index.html"), "utf8");
+      const dockerHtml = readFileSync(path.join(outDir, "guides/docker/index.html"), "utf8");
+
+      const noteText =
+        "Screens from other services change. If yours looks different, go by the field names in the steps.";
+      assert.equal(cfHtml.split(noteText).length - 1, 1);
+      assert.match(cfHtml, /<\/header>\s*<div class="g-note"><p>Screens from other services change\./);
+      assert.doesNotMatch(dockerHtml, /Screens from other services change/);
+
+      // Width caps: 800px -> --shot-w:400px; 1200px -> --shot-w:560px
+      assert.match(cfHtml, /<figure class="g-shot" style="--shot-w:400px">/);
+      assert.match(cfHtml, /<figure class="g-shot" style="--shot-w:560px">/);
+
+      // Exact .g-shot structure and marks as siblings of .g-shot-view
+      assert.match(cfHtml, /<div class="g-shot-src">Cloudflare dashboard<\/div>/);
+      assert.match(
+        cfHtml,
+        /<div class="g-shot-frame"><a class="g-shot-view" href="\/assets\/guides\/cf-02-deploy\.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image"><picture><source type="image\/webp" srcset="\/assets\/guides\/cf-02-deploy\.webp"><img src="\/assets\/guides\/cf-02-deploy\.png" width="600" height="420" alt="Deploy form with OWNER_PASSPHRASE empty\." loading="lazy" decoding="async"><\/picture><\/a><span class="g-shot-mark" style="left:4%;top:72%" aria-hidden="true">1<\/span><span class="g-shot-mark" style="left:4%;top:90%" aria-hidden="true">2<\/span><span class="g-shot-box" style="left:3%;top:70%;width:94%;height:8%" aria-hidden="true"><\/span><\/div>/
+      );
+      assert.match(
+        cfHtml,
+        /<figcaption class="g-shot-cap"><span class="g-shot-text">Leave everything as it is and type a passphrase in OWNER_PASSPHRASE\.<\/span><span class="g-shot-date">Checked 2 Dec 2026<\/span><\/figcaption>/
+      );
+
+      // Lossless VP8L WebP magic bytes
+      for (const name of ["cf-01-setup", "cf-02-deploy"]) {
+        assert.equal(existsSync(path.join(outDir, `assets/guides/${name}.png`)), true);
+        const webpPath = path.join(outDir, `assets/guides/${name}.webp`);
+        assert.equal(existsSync(webpPath), true);
+        const buf = readFileSync(webpPath);
+        assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF");
+        assert.equal(buf.subarray(8, 16).toString("ascii"), "WEBPVP8L");
+      }
+
+      // Plain image without <!-- shot --> parses cleanly without stray '!'
+      const plainHtml = renderGuideArticle({
+        meta: { slug: "plain", title: "Plain" },
+        body: '![Product screen](screenshots/overview.png "Overview")',
+      });
+      assert.match(plainHtml, /<figure class="g-fig"><img src="screenshots\/overview\.png"/);
+      assert.doesNotMatch(plainHtml, /!<a /);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("fails build on missing alt, source, checked, >4 marks, >1 box, or missing image file", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-shot-err-"));
+    const root = path.resolve(import.meta.dirname, "../..");
+    const docsDir = path.join(tmpRoot, "docs");
+    const outDir = path.join(tmpRoot, "dist");
+    try {
+      mkdirSync(path.join(docsDir, "screenshots/guides"), { recursive: true });
+      writeFileSync(path.join(docsDir, "screenshots/guides/ok.png"), makeMinimalPng(800, 600));
+
+      const cases = [
+        {
+          name: "missing alt",
+          md: '![](screenshots/guides/ok.png "Cap.")\n<!-- shot source="S" checked="2026-12-02" -->',
+          expect: /missing alt text/,
+        },
+        {
+          name: "missing source",
+          md: '![Alt](screenshots/guides/ok.png "Cap.")\n<!-- shot checked="2026-12-02" -->',
+          expect: /missing source/,
+        },
+        {
+          name: "invalid checked",
+          md: '![Alt](screenshots/guides/ok.png "Cap.")\n<!-- shot source="S" checked="2026-02-30" -->',
+          expect: /invalid checked date/,
+        },
+        {
+          name: ">4 marks",
+          md: '![Alt](screenshots/guides/ok.png "Cap.")\n<!-- shot source="S" checked="2026-12-02" marks="1@1,1 2@2,2 3@3,3 4@4,4 1@5,5" -->',
+          expect: /at most 4 number marks/,
+        },
+        {
+          name: ">1 box",
+          md: '![Alt](screenshots/guides/ok.png "Cap.")\n<!-- shot source="S" checked="2026-12-02" marks="box@1,1,2,2 box@3,3,4,4" -->',
+          expect: /at most 1 outline box/,
+        },
+        {
+          name: "missing image",
+          md: '![Alt](screenshots/guides/missing.png "Cap.")\n<!-- shot source="S" checked="2026-12-02" -->',
+          expect: /missing image file/,
+        },
+      ];
+
+      for (const c of cases) {
+        writeFileSync(
+          path.join(docsDir, "cloudflare.md"),
+          `---\nslug: "cloudflare"\ntitle: "CF"\n---\n\n${c.md}\n`
+        );
+        assert.throws(() => buildSite({ root, docsDir, outDir }), c.expect, c.name);
+      }
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("emits staleness warning when checked date is >180 days old and none at <=180 days", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-shot-stale-"));
+    const root = path.resolve(import.meta.dirname, "../..");
+    const docsDir = path.join(tmpRoot, "docs");
+    const outDir = path.join(tmpRoot, "dist");
+    try {
+      mkdirSync(path.join(docsDir, "screenshots/guides"), { recursive: true });
+      writeFileSync(path.join(docsDir, "screenshots/guides/cf-01.png"), makeMinimalPng(800, 600));
+      writeFileSync(
+        path.join(docsDir, "cloudflare.md"),
+        [
+          "---",
+          'slug: "cloudflare"',
+          'title: "CF"',
+          "---",
+          "",
+          '![Alt](screenshots/guides/cf-01.png "Caption.")',
+          '<!-- shot source="Cloudflare dashboard" checked="2026-06-01" -->',
+        ].join("\n")
+      );
+
+      // 2026-06-01 + 180 days = 2026-11-28 (no warning)
+      const fresh = buildSite({
+        root,
+        docsDir,
+        outDir,
+        now: new Date("2026-11-28T00:00:00Z"),
+      });
+      assert.deepEqual(fresh.warnings, []);
+
+      // 2026-06-01 + 181 days = 2026-11-29 (warning, build succeeds)
+      const stale = buildSite({
+        root,
+        docsDir,
+        outDir,
+        now: new Date("2026-11-29T00:00:00Z"),
+      });
+      assert.equal(stale.warnings.length, 1);
+      assert.match(stale.warnings[0], /cloudflare\.md \(screenshots\/guides\/cf-01\.png\): checked date 2026-06-01 is more than 180 days old/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("checkSiteLinks catches a broken <img src> target", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "ob-img-links-"));
+    try {
+      writeFileSync(path.join(tmp, "index.html"), '<img src="/assets/guides/missing.png" alt="x">');
+      const problems = checkSiteLinks(tmp);
+      assert.equal(problems.length, 1);
+      assert.match(problems[0], /broken image "\/assets\/guides\/missing\.png"/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

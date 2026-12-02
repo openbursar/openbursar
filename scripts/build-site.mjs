@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSiteLinks } from "./site/check-links.mjs";
 import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdown.mjs";
+import { encodeLosslessWebp, readPngDimensions } from "./site/webp.mjs";
 import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
 const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
@@ -572,7 +573,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
 
 /**
  * Build the static site into `outDir`.
- * Returns `{ guides: string[], linkProblems: string[] }`.
+ * Returns `{ guides: string[], linkProblems: string[], warnings: string[] }`.
  */
 export function buildSite({
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
@@ -580,6 +581,7 @@ export function buildSite({
   outDir = path.join(root, "dist-site"),
   includeHosted = process.env.OB_HOSTED_INSTALLS === "1",
   hostedDisclosure = process.env.OB_HOSTED_DISCLOSURE || "",
+  now = new Date(),
 } = {}) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(path.join(outDir, "assets"), { recursive: true });
@@ -643,11 +645,82 @@ export function buildSite({
     ? `/guides/${guideSlugs.get("security.md").slug}/`
     : `${REPO_URL}/blob/main/docs/security.md`;
 
-  // 5. Render each guide page
+  // 5. Render each guide page (and copy/convert guide figures)
+  const absDocsDir = path.resolve(docsDir);
+  const guidesAssetsOutDir = path.join(outDir, "assets/guides");
+  const resolvedAssets = new Map();
+  const shotErrors = [];
+  const warnings = [];
+
+  const resolveGuideAsset = ({ src }) => {
+    const raw = (src || "").trim();
+    if (!raw || /^(?:https?:|data:|\/\/)/i.test(raw) || path.isAbsolute(raw)) {
+      return { error: `invalid guide image path "${src}"` };
+    }
+    const cleanRel = raw.replace(/^\.\//, "");
+    const absSrc = path.resolve(absDocsDir, cleanRel);
+    const relFromDocs = path.relative(absDocsDir, absSrc);
+    if (relFromDocs.startsWith("..") || path.isAbsolute(relFromDocs)) {
+      return { error: `image path "${src}" escapes docs directory` };
+    }
+    if (resolvedAssets.has(absSrc)) {
+      return resolvedAssets.get(absSrc);
+    }
+    if (!existsSync(absSrc)) {
+      return { error: `missing image file "${src}"` };
+    }
+
+    let dims;
+    try {
+      dims = readPngDimensions(readFileSync(absSrc));
+    } catch (err) {
+      return { error: `invalid PNG "${src}": ${err.message}` };
+    }
+
+    const relPosix = relFromDocs.split(path.sep).join("/");
+    const assetRel = relPosix.replace(/^screenshots\/guides\//, "");
+    const destPng = path.join(guidesAssetsOutDir, assetRel);
+    mkdirSync(path.dirname(destPng), { recursive: true });
+    copyFileSync(absSrc, destPng);
+
+    const webpRel = assetRel.replace(/\.png$/i, ".webp");
+    const destWebp = path.join(guidesAssetsOutDir, webpRel);
+    const adjacentWebp = absSrc.replace(/\.png$/i, ".webp");
+    let hasWebp = false;
+    if (adjacentWebp !== absSrc && existsSync(adjacentWebp)) {
+      copyFileSync(adjacentWebp, destWebp);
+      hasWebp = true;
+    } else {
+      hasWebp = encodeLosslessWebp(absSrc, destWebp);
+    }
+
+    const result = {
+      pngHref: `/assets/guides/${assetRel}`,
+      webpHref: hasWebp ? `/assets/guides/${webpRel}` : "",
+      href: `/assets/guides/${assetRel}`,
+      cssWidth: Math.round(dims.width / 2),
+      cssHeight: Math.round(dims.height / 2),
+    };
+    resolvedAssets.set(absSrc, result);
+    return result;
+  };
+
   const generatedGuides = [];
-  for (const { meta, body } of docs) {
+  for (const { file, meta, body } of docs) {
     const kicker = meta.picker === false ? "Reference" : GROUP_KICKERS.get(meta.slug) || "Guide";
-    const articleHtml = renderGuideArticle({ meta, body, kicker, guideSlugs, setupStepTitles });
+    const articleHtml = renderGuideArticle({
+      meta,
+      body,
+      kicker,
+      guideSlugs,
+      setupStepTitles,
+      guideFile: file,
+      now,
+      resolveShot: resolveGuideAsset,
+      resolveImage: resolveGuideAsset,
+      onShotWarning: (w) => warnings.push(w),
+      onShotError: (e) => shotErrors.push(e),
+    });
     const layoutHtml = `<main class="s-wrap dg-layout">
   ${renderSidebar({ activeSlug: meta.slug, guidesBySlug })}
   <div class="dg-main">
@@ -677,6 +750,10 @@ export function buildSite({
     generatedGuides.push(meta.slug);
   }
 
+  if (shotErrors.length) {
+    throw new Error(`build:site: ${shotErrors.length} guide figure error(s):\n${shotErrors.join("\n")}`);
+  }
+
   // 6. Render /guides/index.html (picker)
   writeFileSync(
     path.join(outDir, "guides/index.html"),
@@ -694,12 +771,13 @@ export function buildSite({
   // 8. Check internal links & anchors
   const linkProblems = checkSiteLinks(outDir);
 
-  return { guides: generatedGuides, linkProblems };
+  return { guides: generatedGuides, linkProblems, warnings };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const { guides, linkProblems } = buildSite();
+  const { guides, linkProblems, warnings } = buildSite();
+  for (const w of warnings) console.warn(`build:site warning: ${w}`);
   if (linkProblems.length) {
     for (const p of linkProblems) console.error(p);
     console.error(`build:site: ${linkProblems.length} broken link(s)`);
