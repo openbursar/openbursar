@@ -186,11 +186,15 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /Read the security model/);
       assert.match(indexHtml, /id="compare"/);
       assert.match(indexHtml, /<a href="\/#compare">Compare<\/a>/);
-      assert.match(indexHtml, /<b>Monarch<\/b><span>Core plan<\/span>[\s\S]*?Connects to your own assistant \(official MCP server; read or read\/write\)/);
-      assert.match(indexHtml, /<b>YNAB<\/b><span>Subscription<\/span>[\s\S]*?Connects to your own assistant \(official MCP server; read or read\/write\)/);
+      assert.match(indexHtml, /<b>Monarch<\/b><span>Core plan<\/span>[\s\S]*?Official connector to your own assistant, read-only or read and write/);
+      assert.match(indexHtml, /<b>YNAB<\/b><span>Subscription<\/span>[\s\S]*?Official connector to your own assistant, read-only or read and write/);
       assert.match(indexHtml, /Open source: your own rules, saved queries and plugins/);
       assert.match(indexHtml, /checked on 2 December 2026/);
-      assert.match(indexHtml, /Cloudflare's optional Workers Paid plan is \$5\/month/);
+      assert.match(indexHtml, /CSV or demo data/);
+      assert.match(indexHtml, /\$15 a year/);
+      assert.match(indexHtml, /Cloudflare's optional Workers Paid plan is \$5 a month/);
+      assert.match(indexHtml, /MIT license/);
+      assert.doesNotMatch(indexHtml, /MIT licence/);
 
       assert.doesNotMatch(indexHtml, /Not stated on its site/);
       assert.doesNotMatch(indexHtml, /your own categories/);
