@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { readonlyQuery } from "./db";
-import { recentRefresh, syncAll } from "./sync";
+import { ConnectionNotFoundError, recentRefresh, syncAll } from "./sync";
 import * as q from "./queries";
 import { localDate, prefs } from "./settings";
 import { listSavedQueries, runSavedQuery, type QueryParam } from "./saved-queries";
@@ -27,6 +27,7 @@ const SQL_SCHEMA = `SQLite dialect. Views, all named agent_<name>:
 - agent_investment_transactions(id, date, type, subtype, description, ticker, security, quantity, price, amount, fees, currency, account_id, account)
 - agent_recurring(id, direction, merchant, description, category, frequency, average_amount, last_amount, first_date, last_date, predicted_next_date, is_active, status, account_id, account)
 - agent_categories(key, label, kind, builtin)   -- every category key an agent_transactions.category can hold; kind is spend, income or transfer
+- agent_data(namespace, key, value, number, updated_at)   -- owner/plugin key-value data; number is numeric value or null
 - agent_meta(schema_version, app_version, base_currency, timezone)   -- one row: contract version and household settings
 amount: negative = money out. category is a category key: the built-in keys (e.g. FOOD_AND_DRINK, TRANSPORTATION, RENT_AND_UTILITIES) plus any the owner defined, all listed in agent_categories. Filter "not is_transfer" for real spending.`;
 
@@ -156,8 +157,15 @@ export async function buildServer(opts: BuildServerOptions = {}) {
     if (recent) return json({ status: "cooldown", message: "A sync ran in the last 5 minutes; data is already current.", last_refresh: recent.started_at });
     // Plain sync only. Plaid's /transactions/refresh (forcing banks to re-poll) is billed per call,
     // so it is never triggered by agents.
-    const results = await syncAll("refresh", { connectionId: a.connection_id });
-    return json({ status: "ok", results });
+    try {
+      const results = await syncAll("refresh", { connectionId: a.connection_id });
+      return json({ status: "ok", results });
+    } catch (e) {
+      if (e instanceof ConnectionNotFoundError) {
+        return { isError: true, content: [{ type: "text" as const, text: e.message }] };
+      }
+      throw e;
+    }
   });
 
   server.registerTool("query_sql", {
