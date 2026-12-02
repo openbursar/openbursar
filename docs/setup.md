@@ -81,6 +81,123 @@ Most of these check their own credentials: `/api/mcp` needs an OAuth token or `M
 
 Your copy was created from the upstream repository. To update, pull from its `release` branch: on GitHub, click **Sync fork**, or open a pull request from `openbursar/openbursar` `release` into your copy. Merging starts a build, and `npm run deploy` applies any new migrations. Your data is untouched.
 
+### Reverting the v1 transfer backfill
+
+When you update to a version with improved transfer detection, the first sync runs a one-time backfill (`v1`) that reclassifies older transactions and saves every changed transaction ID in `fin_settings` (`transfer_backfill_v1_log:*`). Any transaction whose transfer flag is controlled by one of your own rules (`is_transfer_rule`) is never touched.
+
+If you want to undo the v1 backfill:
+
+1. **Check that no sync or backfill is running, and preview how many transactions v1 flipped.** Avoid running this near the daily Cloudflare cron (`11:17 UTC`) or while triggering a sync. (On Docker, you can pause automatic syncs by setting `OB_SYNC=off` and running `docker compose up -d`.)
+
+   Run these read-only queries first:
+
+   ```sql
+   SELECT key, value FROM fin_settings
+   WHERE key = 'transfer_backfill_lease'
+     AND json_valid(value)
+     AND CAST(json_extract(value, '$.until') AS INTEGER) > unixepoch() * 1000;
+   SELECT count(*) AS active_syncs FROM fin_connections WHERE sync_lease_until > unixepoch() * 1000;
+   SELECT key,
+          json_array_length(value, '$.to_transfer') AS to_xfer,
+          json_array_length(value, '$.to_spending') AS to_spend
+   FROM fin_settings
+   WHERE (key = 'transfer_backfill_v1_log' OR key GLOB 'transfer_backfill_v1_log:*')
+     AND json_valid(value);
+   ```
+
+   - **Cloudflare:** run each query with `npx wrangler d1 execute DB --remote --command "..."`.
+   - **Docker:** run all three at once inside the running container:
+
+     ```sh
+     docker compose exec openbursar node -e '
+     const { DatabaseSync } = require("node:sqlite");
+     const db = new DatabaseSync(process.env.OB_DB_PATH || "/data/openbursar.db");
+     try {
+       console.log("active lease:", db.prepare("SELECT key, value FROM fin_settings WHERE key = '\''transfer_backfill_lease'\'' AND json_valid(value) AND CAST(json_extract(value, '\''$.until'\'') AS INTEGER) > unixepoch() * 1000").all());
+       console.log("active syncs:", db.prepare("SELECT count(*) AS active_syncs FROM fin_connections WHERE sync_lease_until > unixepoch() * 1000").all());
+       console.log("v1 shards:", db.prepare("SELECT key, json_array_length(value, '\''$.to_transfer'\'') AS to_xfer, json_array_length(value, '\''$.to_spending'\'') AS to_spend FROM fin_settings WHERE (key = '\''transfer_backfill_v1_log'\'' OR key GLOB '\''transfer_backfill_v1_log:*'\'') AND json_valid(value)").all());
+     } finally { db.close(); }
+     '
+     ```
+
+   If an active lease is returned (leases expire after 2 minutes) or `active_syncs` is non-zero, wait for the sync to finish before continuing.
+
+2. **Back up your database first:**
+   - **Cloudflare:** `npx wrangler d1 export DB --remote --output=before-revert.sql`
+   - **Docker:** `docker compose exec openbursar node dist/server.mjs backup` (see [Running OpenBursar in Docker](docker.md#backups))
+
+3. **Save the SQL below as `revert-transfer-backfill.sql`.** It sets `transfer_classifier_v` to `1` first (so a new v1 run can't start mid-revert and future syncs won't re-apply v1, without downgrading any newer version), restores every transaction flipped by v1 while preserving your rules (`is_transfer_rule IS NULL`), and removes the v1 audit shards and v1 cursor:
+
+   ```sql
+   INSERT INTO fin_settings (key, value) VALUES ('transfer_classifier_v', '1')
+   ON CONFLICT (key) DO UPDATE SET value = '1', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+   WHERE fin_settings.value IS NULL
+      OR NOT json_valid(fin_settings.value)
+      OR json_type(fin_settings.value, '$') NOT IN ('integer', 'real')
+      OR CAST(json_extract(fin_settings.value, '$') AS INTEGER) < 1;
+
+   UPDATE fin_transactions
+   SET is_transfer = 0
+   WHERE is_transfer_rule IS NULL
+     AND is_transfer = 1
+     AND id IN (
+       SELECT j.value
+       FROM fin_settings s,
+            json_each(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END, '$.to_transfer') j
+       WHERE (s.key = 'transfer_backfill_v1_log' OR s.key GLOB 'transfer_backfill_v1_log:*')
+         AND json_valid(s.value)
+         AND json_extract(s.value, '$.version') = 1
+         AND json_type(s.value, '$.to_transfer') = 'array'
+         AND j.type = 'text'
+     );
+
+   UPDATE fin_transactions
+   SET is_transfer = 1
+   WHERE is_transfer_rule IS NULL
+     AND is_transfer = 0
+     AND id IN (
+       SELECT j.value
+       FROM fin_settings s,
+            json_each(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END, '$.to_spending') j
+       WHERE (s.key = 'transfer_backfill_v1_log' OR s.key GLOB 'transfer_backfill_v1_log:*')
+         AND json_valid(s.value)
+         AND json_extract(s.value, '$.version') = 1
+         AND json_type(s.value, '$.to_spending') = 'array'
+         AND j.type = 'text'
+     );
+
+   DELETE FROM fin_settings
+   WHERE (key = 'transfer_backfill_cursor' AND (value IS NULL OR NOT json_valid(value) OR json_extract(value, '$.version') = 1))
+      OR key = 'transfer_backfill_v1_log'
+      OR key GLOB 'transfer_backfill_v1_log:*';
+   ```
+
+4. **Run the SQL file against your database** (on Cloudflare, re-run Step 1 first if the backup took a while, because `wrangler d1 execute --file` runs statements sequentially without an outer transaction):
+   - **Cloudflare (D1)**:
+
+     ```sh
+     npx wrangler d1 execute DB --remote --file=revert-transfer-backfill.sql
+     ```
+
+     *(Don't add `BEGIN`/`COMMIT` to the file; D1 rejects explicit transaction statements in SQL files.)*
+
+   - **Docker (SQLite, using the container's built-in `node:sqlite`)**:
+
+     ```sh
+     docker compose exec -T openbursar node -e '
+     const fs = require("node:fs");
+     const { DatabaseSync } = require("node:sqlite");
+     const db = new DatabaseSync(process.env.OB_DB_PATH || "/data/openbursar.db");
+     try {
+       db.exec("PRAGMA busy_timeout = 5000;\nBEGIN IMMEDIATE;\n" + fs.readFileSync(0, "utf8") + "\nCOMMIT;");
+     } finally {
+       db.close();
+     }
+     ' < revert-transfer-backfill.sql
+     ```
+
+> **Want the next sync to re-run v1 instead?** After running the revert above (so the old v1 audit shards are cleared first), run `DELETE FROM fin_settings WHERE key = 'transfer_classifier_v' AND (value IS NULL OR NOT json_valid(value) OR json_type(value, '$') NOT IN ('integer', 'real') OR CAST(json_extract(value, '$') AS INTEGER) <= 1);`. Only do this if you're rolling back to an older app version or deliberately re-running the backfill.
+
 ## Environment variables
 
 Set these under **Workers & Pages →** your Worker **→ Settings → Variables and Secrets**. Cloudflare deploys a new version of the Worker when you save; if it doesn't, trigger a deploy from the dashboard.

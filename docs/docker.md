@@ -161,3 +161,4 @@ Building from source instead: `docker compose build` uses the `Dockerfile` in th
 - **Passkey prompt never appears**: you are on a LAN address or plain HTTP. Use `localhost` or an HTTPS hostname.
 - **A web assistant cannot connect**: check `https://<your host>/healthz` loads from outside, and that `BASE_URL` matches
   the address exactly (no trailing path).
+- **Undo the v1 transfer backfill**: take a backup above, wait for any running sync to finish, and follow [Set up OpenBursar on Cloudflare](setup.md#reverting-the-v1-transfer-backfill) (includes the exact SQL and Docker `node:sqlite` command).
