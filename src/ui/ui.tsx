@@ -117,7 +117,7 @@ export function Delta({ text, tone, period, dir }: { text: string; tone: Tone; p
 
 export function Money({ value, currency, base, kind }: { value: number | null; currency?: string | null; base?: string; kind?: "transfer" | "auto" }) {
   const cls = kind === "transfer" ? "tx-amt xfer" : value != null && value > 0 ? "tx-amt in" : "tx-amt";
-  const { sign, whole, cents, code } = moneyParts(value, { currency, base, sign: kind === "transfer" ? "auto" : "always" });
+  const { sign, whole, cents, code } = moneyParts(value, { currency, base, sign: "always" });
   return (
     <span className={`m num ${cls}`} title={value == null ? undefined : String(value)}>
       {sign}{whole}{cents ? <i className="ct">{cents}</i> : null}{code ? ` ${code}` : null}
