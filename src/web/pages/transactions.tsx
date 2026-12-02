@@ -4,7 +4,7 @@ import { prefs } from "@/lib/settings";
 import { categoryLookup, listCategories } from "@/lib/categories";
 import { countUnreviewed } from "@/lib/transactions";
 import { dayHeader, mask, plainDate } from "@/lib/format";
-import { Amount, EmptyState, PageHead } from "../../ui/ui";
+import { Amount, EmptyState, formatBadgeCount, PageHead } from "../../ui/ui";
 import { IconX } from "../../ui/icons";
 import { TransactionLedger, type TxLedgerRow } from "../../islands/transaction-ledger";
 
@@ -196,14 +196,14 @@ export async function TransactionsPage(c: C) {
           className={tab === "review" ? "is-on" : undefined}
           aria-current={tab === "review" ? "page" : undefined}
         >
-          To review{unreviewedCount > 0 ? <sup>{unreviewedCount}</sup> : null}
+          To review{unreviewedCount > 0 ? <sup title={unreviewedCount > 99 ? `${unreviewedCount.toLocaleString("en-US")} to review` : undefined}>{formatBadgeCount(unreviewedCount)}</sup> : null}
         </a>
         <a
           href={qs({ tab: "uncategorized", page: undefined, category: undefined })}
           className={tab === "uncategorized" ? "is-on" : undefined}
           aria-current={tab === "uncategorized" ? "page" : undefined}
         >
-          Uncategorized{uncatTotals.count > 0 ? <sup>{uncatTotals.count}</sup> : null}
+          Uncategorized{uncatTotals.count > 0 ? <sup title={uncatTotals.count > 99 ? `${uncatTotals.count.toLocaleString("en-US")} uncategorized` : undefined}>{formatBadgeCount(uncatTotals.count)}</sup> : null}
         </a>
       </nav>
 
