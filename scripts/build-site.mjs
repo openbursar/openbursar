@@ -10,6 +10,7 @@ import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdow
 import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
 const HOSTED_SLUGS = new Set(["railway"]);
+const TABLED_SLUGS = new Set(["pikapods"]);
 const DEFAULT_RAILWAY_COST = "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
 
 /** Extract monthly dollar amount(s) before "a month" / "/month" / "/mo" and return annual cost string. */
@@ -483,7 +484,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
 
   const waysSubline = includeHosted
-    ? "It is the short path, and the one the guides lead with. You can also have a host run the Docker image for you, or keep everything on your own hardware."
+    ? "It is the short path, and the one the guides lead with. You can also have Railway run the Docker image for you, or keep everything on your own hardware."
     : "It is the short path, and the one the guides lead with. If you would rather keep everything on your own hardware, that works too.";
   const compareYourData = includeHosted
     ? "Your own Cloudflare account, a host you choose, or your machine"
@@ -610,6 +611,7 @@ export function buildSite({
     const raw = readFileSync(path.join(docsDir, file), "utf8");
     const { meta, body } = parseFrontMatter(raw);
     if (!meta || !meta.slug) continue;
+    if (TABLED_SLUGS.has(meta.slug)) continue;
     if (!includeHosted && HOSTED_SLUGS.has(meta.slug)) continue;
     docs.push({ file, meta, body });
     guideSlugs.set(file, { slug: meta.slug, title: meta.title });

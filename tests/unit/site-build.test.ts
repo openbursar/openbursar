@@ -469,11 +469,16 @@ describe("buildSite end-to-end", () => {
         path.join(docsDir, "railway.md"),
         '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
       );
+      writeFileSync(
+        path.join(docsDir, "pikapods.md"),
+        '---\nslug: "pikapods"\ntitle: "Deploy on PikaPods"\ntime: "About 5 minutes"\ncost: "$5 a month"\npicker: true\n---\n\n# Deploy on PikaPods\n\nBody.\n'
+      );
 
       const { guides, linkProblems } = buildSite({ root, docsDir, outDir, includeHosted: false });
       assert.equal(guides.includes("railway"), false);
       assert.equal(guides.includes("pikapods"), false);
       assert.equal(existsSync(path.join(outDir, "guides/railway/index.html")), false);
+      assert.equal(existsSync(path.join(outDir, "guides/pikapods/index.html")), false);
       assert.deepEqual(linkProblems, []);
 
       const indexHtml = readFileSync(path.join(outDir, "index.html"), "utf8");
@@ -522,6 +527,10 @@ describe("buildSite end-to-end", () => {
         path.join(docsDir, "railway.md"),
         '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month (always-on; includes $5 usage credit)"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
       );
+      writeFileSync(
+        path.join(docsDir, "pikapods.md"),
+        '---\nslug: "pikapods"\ntitle: "Deploy on PikaPods"\ntime: "About 5 minutes"\ncost: "$5 a month"\npicker: true\n---\n\n# Deploy on PikaPods\n\nBody.\n'
+      );
 
       const { guides, linkProblems } = buildSite({
         root,
@@ -534,9 +543,10 @@ describe("buildSite end-to-end", () => {
       assert.equal(guides.includes("pikapods"), false);
       assert.deepEqual(linkProblems, []);
       assert.equal(existsSync(path.join(outDirNoDisc, "guides/railway/index.html")), true);
+      assert.equal(existsSync(path.join(outDirNoDisc, "guides/pikapods/index.html")), false);
 
       const indexHtml = readFileSync(path.join(outDirNoDisc, "index.html"), "utf8");
-      assert.match(indexHtml, /You can also have a host run the Docker image for you, or keep everything on your own hardware\./);
+      assert.match(indexHtml, /You can also have Railway run the Docker image for you, or keep everything on your own hardware\./);
       assert.match(indexHtml, /It lives in your own Cloudflare account, with a host you choose, or on your machine\./);
       assert.match(indexHtml, /<div class="ways">/);
       assert.doesNotMatch(indexHtml, /ways is-3/);
@@ -567,7 +577,15 @@ describe("buildSite end-to-end", () => {
       );
 
       const siteCss = readFileSync(path.join(outDirNoDisc, "assets/site.css"), "utf8");
-      assert.match(siteCss, /\.opts\.is-hosted\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+      assert.match(siteCss, /\.opts\.is-hosted\s*\{\s*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/);
+      assert.match(
+        siteCss,
+        /@container dg \(max-width: 720px\)[\s\S]*\.opts\.is-hosted\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/
+      );
+      assert.match(
+        siteCss,
+        /@container dg \(max-width: 720px\)[\s\S]*\.opts\.is-hosted \.opt\s*\{\s*padding:\s*12px 11px 14px;/
+      );
       assert.doesNotMatch(siteCss, /\.ways\.is-3/);
 
       const pickerHtml = readFileSync(path.join(outDirNoDisc, "guides/index.html"), "utf8");
