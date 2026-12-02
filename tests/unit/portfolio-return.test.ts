@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import { InvestmentTransactionSubtype, InvestmentTransactionType } from "plaid/legacy";
 import { plaidProvider } from "../../lib/providers/plaid";
 import { activityIn } from "../../lib/providers/snaptrade";
+import { demoProvider } from "../../lib/providers/demo";
 import {
   ACTIVITY_CLASSIFICATION,
   TWR_LABEL,
@@ -596,5 +597,50 @@ describe("Coverage, in-kind transfers, ambiguous and non-flow classification (Co
       { date: "2026-01-05", value: 110 },
       { date: "2026-02-02", value: 120 },
     ]);
+  });
+
+  test("demoProvider generates investmentTransactions on or before epoch for both ira and brk across month-end dates", async () => {
+    for (const today of ["2026-01-31", "2026-03-31", "2026-12-02"]) {
+      const batch = await demoProvider.sync(
+        { config: {}, today, baseUrl: "" },
+        { externalId: "demo-test", secret: null, cursor: null },
+      );
+      const epoch = (batch.cursor as { epoch: string }).epoch;
+      const invTx = batch.investmentTransactions ?? [];
+      assert.ok(invTx.every((t) => t.date <= today), `no future tx for ${today}`);
+
+      const earliestIra = invTx.filter((t) => t.accountExternalId === "ira").map((t) => t.date).sort()[0];
+      const earliestBrk = invTx.filter((t) => t.accountExternalId === "brk").map((t) => t.date).sort()[0];
+      assert.ok(earliestIra && earliestIra <= epoch, `ira earliest ${earliestIra} <= epoch ${epoch} for ${today}`);
+      assert.ok(earliestBrk && earliestBrk <= epoch, `brk earliest ${earliestBrk} <= epoch ${epoch} for ${today}`);
+    }
+  });
+
+  test("computePortfolioReturnSeries accepts provider 'demo' while rejecting simplefin and unknown providers", () => {
+    const snapshots: PortfolioSnapshotRow[] = [
+      { date: "2026-01-01", account_id: "a1", account: "Demo IRA", value: 1000 },
+      { date: "2026-01-02", account_id: "a1", account: "Demo IRA", value: 1100 },
+    ];
+    const demoRes = computePortfolioReturnSeries({
+      start_date: "2026-01-01",
+      interval: "day",
+      accounts: [{ account_id: "a1", account: "Demo IRA", currency: "USD", provider: "demo", earliest_tx_date: "2026-01-01" }],
+      snapshots,
+      activity: [],
+    });
+    assert.equal(demoRes.mode, "twr");
+    assert.deepEqual(demoRes.excluded, []);
+
+    for (const provider of ["simplefin", "custom-plugin"]) {
+      const res = computePortfolioReturnSeries({
+        start_date: "2026-01-01",
+        interval: "day",
+        accounts: [{ account_id: "a1", account: "Demo IRA", currency: "USD", provider, earliest_tx_date: "2026-01-01" }],
+        snapshots,
+        activity: [],
+      });
+      assert.equal(res.mode, "value_change");
+      assert.deepEqual(res.excluded, [{ account_id: "a1", account: "Demo IRA", reason: "no activity feed" }]);
+    }
   });
 });

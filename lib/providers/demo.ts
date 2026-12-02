@@ -174,9 +174,9 @@ export const demoProvider: Provider<Record<string, never>> = {
       });
       batch.holdingHistory = priceSeries.flatMap(({ date, prices }) => holdingsAt(prices).map((h) => ({ ...h, date })));
       const invTx: InvTxIn[] = [];
-      for (let m = 12; m >= 0; m--) {
-        const d = new Date(ctx.today + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() - m); d.setUTCDate(5);
-        const date = d.toISOString().slice(0, 10);
+      const base = new Date(ctx.today + "T00:00:00Z");
+      for (let m = 15; m >= 0; m--) {
+        const date = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() - m, 5)).toISOString().slice(0, 10);
         if (date > ctx.today) continue;
         invTx.push({ externalId: `c-${date}`, accountExternalId: "ira", date, description: "Contribution", type: "cash", subtype: "contribution", amount: 583.33, currency: "USD" });
         invTx.push({ externalId: `b-${date}`, accountExternalId: "ira", securityExternalId: "vt", date, description: "BUY VT", type: "buy", subtype: "buy", quantity: 5, price: 105, amount: -525, currency: "USD" });
