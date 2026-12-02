@@ -433,21 +433,25 @@ function mergeSplitAccountStreams(streams: EnrichedStream[]): EnrichedStream[] {
 
 function rollingBucket30(txDate: string, today: string): 0 | 1 | 2 | null {
   const diff = daysBetweenIso(txDate, today);
-  if (diff < 0 || diff > 90) return null;
+  if (diff < 0 || diff >= 90) return null;
   return diff < 30 ? 0 : diff < 60 ? 1 : 2;
 }
 
-function effectiveTxCategory(t: StreamTx, cleanedMerchant: string, rules?: readonly StreamRule[]): string {
-  if (t.category_user) return t.category_user;
-  if (t.category_rule) return t.category_rule;
-  const ruleCat = resolveRuleOverrides(rules, {
+function resolveTxRules(t: StreamTx, cleanedMerchant: string, rules?: readonly StreamRule[]) {
+  return resolveRuleOverrides(rules, {
     merchant: t.merchant,
     description: t.description,
     cleanedMerchant,
     amount: t.amount,
     account_id: t.account_id,
     provider_category: t.category_provider ?? t.category ?? null,
-  }).category;
+  });
+}
+
+function effectiveTxCategory(t: StreamTx, cleanedMerchant: string, rules?: readonly StreamRule[], ruleCategory?: string | null): string {
+  if (t.category_user) return t.category_user;
+  if (t.category_rule) return t.category_rule;
+  const ruleCat = ruleCategory !== undefined ? ruleCategory : resolveTxRules(t, cleanedMerchant, rules).category;
   return ruleCat ?? t.category ?? t.category_provider ?? "UNCATEGORIZED";
 }
 
@@ -521,24 +525,23 @@ function detectUsageStreams(
 
     const cleaned = cleanMerchantName(t.merchant, t.description);
     if (!txExplicitNotTransfer(t)) {
-      const ruleXfer = resolveRuleOverrides(opts.rules, {
-        merchant: t.merchant,
-        description: t.description,
-        cleanedMerchant: cleaned,
-        amount: t.amount,
-        account_id: t.account_id,
-        provider_category: t.category_provider ?? t.category ?? null,
-      }).isTransfer;
-      if (ruleXfer === true) continue;
+      const ruleOv = resolveTxRules(t, cleaned, opts.rules);
+      if (ruleOv.isTransfer === true) continue;
+      const effectiveCategory = effectiveTxCategory(t, cleaned, opts.rules, ruleOv.category);
+      const explicitTransferCategory =
+        (t.category_user === "TRANSFER_OUT" || t.category_user === "TRANSFER_IN" ||
+         t.category_rule === "TRANSFER_OUT" || t.category_rule === "TRANSFER_IN" ||
+         ruleOv.category === "TRANSFER_OUT" || ruleOv.category === "TRANSFER_IN");
       if (
-        ruleXfer !== false &&
-        looksLikeTransfer({
-          category: t.category_provider ?? t.category ?? null,
-          categoryDetailed: t.category_detailed ?? null,
-          merchant: t.merchant,
-          description: t.description,
-          investmentInstitutions: opts.investmentInstitutions,
-        })
+        ruleOv.isTransfer !== false &&
+        (explicitTransferCategory ||
+          looksLikeTransfer({
+            category: effectiveCategory,
+            categoryDetailed: t.category_detailed ?? null,
+            merchant: t.merchant,
+            description: t.description,
+            investmentInstitutions: opts.investmentInstitutions,
+          }))
       ) {
         continue;
       }
@@ -576,7 +579,7 @@ function detectUsageStreams(
       // Single monthly bill with modest amount variance (e.g. utility bills) is already represented by the fixed stream.
       const allMonthly = fixedList.every((fs) => fs.frequency === "MONTHLY");
       const maxCal = maxCountBy(txs, (t) => t.date.slice(0, 7));
-      if (allMonthly && maxCal <= 1 && txs.length <= 3) continue;
+      if (allMonthly && maxCal <= 1) continue;
 
       const excludedIdx = new Set<number>();
       for (const fs of fixedList) {

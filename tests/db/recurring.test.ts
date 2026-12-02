@@ -554,6 +554,11 @@ describe("recurring and transfer accuracy (DB)", () => {
     assert.equal(rec.streams[0].kind, "usage");
     assert.equal(rec.streams[0].charge_count, 1);
     near(rec.monthly_outflow, -125);
+
+    // Overriding CloudCompute API to TRANSFER_OUT excludes its usage stream
+    await setMerchantCategory("CloudCompute API", "TRANSFER_OUT");
+    const recAfter = await q.recurring({ direction: "outflow" });
+    assert.equal(recAfter.streams.length, 0);
   });
 
   test("Finding 6b: setMerchantCategory flips transfer & category in agent_transactions and find_recurring, and reverts cleanly", async () => {

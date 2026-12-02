@@ -413,4 +413,63 @@ describe("isStreamActive & processRecurringStreams", () => {
     assert.equal(res.streams.length, 1);
     assert.equal(res.streams[0].category, "GENERAL_SERVICES");
   });
+
+  test("Finding 5 / review: usage stream excludes vendors overridden to TRANSFER_OUT via rule or category_user", () => {
+    const res = processRecurringStreams([], {
+      today,
+      rules: [
+        { match: { merchant_exact: "CloudCompute API" }, action: { category: "TRANSFER_OUT" } },
+      ],
+      recentTransactions: [
+        // Overridden via rule to TRANSFER_OUT
+        { account_id: "cc1", date: "2026-10-15", amount: -45, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-10-25", amount: -120, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-15", amount: -85, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", is_transfer: 0 },
+        // Overridden via category_user to TRANSFER_OUT
+        { account_id: "cc1", date: "2026-10-12", amount: -30, merchant: "DataPipe Studio", description: "DATAPIPE STUDIO", category_user: "TRANSFER_OUT", category_provider: "GENERAL_SERVICES", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-10-22", amount: -95, merchant: "DataPipe Studio", description: "DATAPIPE STUDIO", category_user: "TRANSFER_OUT", category_provider: "GENERAL_SERVICES", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-12", amount: -60, merchant: "DataPipe Studio", description: "DATAPIPE STUDIO", category_user: "TRANSFER_OUT", category_provider: "GENERAL_SERVICES", is_transfer: 0 },
+      ],
+    });
+    assert.equal(res.streams.length, 0);
+  });
+
+  test("Finding 5 / review: 4 seasonal monthly utility bills in 90-day window emit only the fixed stream", () => {
+    const streams = [
+      baseStream({
+        id: "util-monthly",
+        merchant: "Valley Electric",
+        description: "VALLEY ELECTRIC",
+        category: "RENT_AND_UTILITIES",
+        frequency: "MONTHLY",
+        average_amount: -110,
+        last_amount: -180,
+        last_date: "2026-12-01",
+        predicted_next_date: "2027-01-01",
+      }),
+    ];
+    // 4 distinct calendar months (Sep, Oct, Nov, Dec) within 0..89 days of today="2026-12-01", varying > 15%
+    const res = processRecurringStreams(streams, {
+      today: "2026-12-01",
+      recentTransactions: [
+        { account_id: "chk1", date: "2026-09-03", amount: -80, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+        { account_id: "chk1", date: "2026-10-03", amount: -145, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+        { account_id: "chk1", date: "2026-11-03", amount: -95, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+        { account_id: "chk1", date: "2026-12-01", amount: -180, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+      ],
+    });
+    assert.equal(res.streams.length, 1);
+    assert.equal(res.streams[0].kind, "fixed");
+    assert.equal(res.streams[0].merchant, "Valley Electric");
+
+    // Day 90 (2026-09-02 vs 2026-12-01) is outside rollingBucket30 (< 90)
+    const day90 = processRecurringStreams([], {
+      today: "2026-12-01",
+      recentTransactions: [
+        { account_id: "cc1", date: "2026-09-02", amount: -50, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-15", amount: -120, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", is_transfer: 0 },
+      ],
+    });
+    assert.equal(day90.streams.length, 0);
+  });
 });

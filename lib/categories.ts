@@ -40,7 +40,7 @@ export function categoryColor(key: string | null | undefined): string | null {
 // changes) is placed LAST within its kind's group (so a custom spend category sits after "Uncategorized"; the owner can
 // move it with reorderCategories). reorderCategories must keep the kinds grouped in that order.
 import { all, batch, first, sql, type Sql } from "./db";
-import { applyRulesAllSql } from "./rules";
+import { applyRulesAllSql, MERCHANT_OVERRIDE_ONLY } from "./rules";
 
 export type CategoryKind = "spend" | "income" | "transfer";
 export type Category = { key: string; label: string; kind: CategoryKind; slot: number | null; builtin: boolean; position: number };
@@ -210,9 +210,15 @@ export function deleteCategoryStatements(key: string, to: string | null): { stmt
     : sql`update fin_transactions set category_user = null where category_user = ${key}`);
   ruleIndexes.push(stmts.length);
   if (to !== null) {
-    stmts.push(sql`update fin_rules set action = json_set(action, '$.category', ${to}) where json_extract(action, '$.category') = ${key} and ${targetExists}`);
+    stmts.push(sql`update fin_rules set action = case
+      when ${MERCHANT_OVERRIDE_ONLY} and (select kind from fin_categories where key = ${to}) = 'transfer'
+        then json_remove(json_set(action, '$.category', ${to}), '$.is_transfer')
+      when ${MERCHANT_OVERRIDE_ONLY} and (select kind from fin_categories where key = ${to}) in ('spend', 'income')
+        then json_set(action, '$.category', ${to}, '$.is_transfer', json('false'))
+      else json_set(action, '$.category', ${to})
+    end where json_extract(action, '$.category') = ${key} and ${targetExists}`);
   } else {
-    stmts.push(sql`delete from fin_rules where json_extract(action, '$.category') = ${key} and json_extract(action, '$.is_transfer') is null`);
+    stmts.push(sql`delete from fin_rules where json_extract(action, '$.category') = ${key} and (json_extract(action, '$.is_transfer') is null or ${MERCHANT_OVERRIDE_ONLY})`);
     ruleIndexes.push(stmts.length);
     stmts.push(sql`update fin_rules set action = json_remove(action, '$.category') where json_extract(action, '$.category') = ${key}`);
   }

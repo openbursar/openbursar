@@ -174,7 +174,7 @@ actions.post("/rules/:id/delete", async (c) => {
 actions.post("/merchant-category", async (c) => {
   const f = await body<{ merchant?: unknown; category?: unknown }>(c);
   try {
-    const merchant = typeof f.merchant === "string" ? f.merchant : "";
+    if (typeof f.merchant !== "string") return fail(c, "Merchant name must be text.");
     let categoryKey: string | null;
     if (f.category === null || f.category === undefined || f.category === "") {
       categoryKey = null;
@@ -183,7 +183,7 @@ actions.post("/merchant-category", async (c) => {
     } else {
       return fail(c, "Invalid category key.");
     }
-    const result = await setMerchantCategory(merchant, categoryKey);
+    const result = await setMerchantCategory(f.merchant, categoryKey);
     return c.json({ ok: true, ...result });
   } catch (e) {
     return fail(c, (e as Error).message);

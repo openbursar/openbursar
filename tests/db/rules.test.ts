@@ -4,7 +4,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { applyRulesToAll, deleteRuleRow, insertRule, listMerchantCategoryOverrides, listRules, parseRule, setMerchantCategory, setRuleEnabledRow } from "../../lib/rules";
 import { syncAll } from "../../lib/sync";
-import { CATEGORIES, createCategory } from "../../lib/categories";
+import { CATEGORIES, createCategory, deleteCategory } from "../../lib/categories";
 import { bindEnv, getEnv } from "../../lib/db";
 
 const BUILTIN = Object.entries(CATEGORIES).map(([key, v]) => ({ key, label: v.label }));
@@ -94,6 +94,8 @@ describe("rules", () => {
     assert.throws(() => parseRule({ match: { merchant_exact: "x".repeat(201) }, action: { category: "TRAVEL" } }, BUILTIN), /1 to 200/);
     await assert.rejects(() => setMerchantCategory("  ", "TRAVEL"), /1 to 200/);
     await assert.rejects(() => setMerchantCategory("Bad\u200bName", "TRAVEL"), /control characters/);
+    await assert.rejects(() => setMerchantCategory("Bad\u3164Name", "TRAVEL"), /control characters/);
+    await assert.rejects(() => setMerchantCategory("Bad\uD800Name", "TRAVEL"), /control characters/);
     await assert.rejects(() => setMerchantCategory("Orbit Cloud Backup", "NON_EXISTENT_CAT"), /Unknown category/);
 
     // Insert an Apex Brokerage transfer transaction to verify transfer-kind category does NOT set is_transfer: false
@@ -168,5 +170,63 @@ describe("rules", () => {
       bindEnv(env);
     }
     assert.equal(Number((await T`select count(*) as n from fin_rules`)[0].n), beforeRules);
+  });
+
+  test("deleteCategory cleans up exact-merchant override is_transfer without orphaning or locking transfer state", async () => {
+    const [acct] = await T`select id, connection_id from fin_accounts where external_id = 'chk' limit 1`;
+    await W`
+      insert into fin_transactions (connection_id, external_id, account_id, date, amount_cents, currency, description, merchant, category_provider, is_transfer)
+      values (${acct.connection_id}, 'orbit-del-cat-test', ${acct.id}, '2026-11-12', -1500, 'USD', 'ORBIT CLOUD BACKUP', 'Orbit Cloud Backup', 'TRANSFER_OUT', 1)`;
+
+    const customSpendA = await createCategory({ label: "Cloud Tools A" });
+    const r1 = await setMerchantCategory("Orbit Cloud Backup", customSpendA.key);
+    assert.ok(r1.ruleId);
+    const [txOverridden] = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id = 'orbit-del-cat-test')`;
+    assert.equal(txOverridden.category, customSpendA.key);
+    assert.equal(txOverridden.is_transfer, 0);
+
+    // Delete custom category without reassignment -> exact-merchant override rule is deleted (no orphaned {"is_transfer": false} rule)
+    const delNoReassign = await deleteCategory(customSpendA.key);
+    assert.equal(delNoReassign.rules, 1);
+    assert.equal((await T`select count(*) as n from fin_rules where id = ${r1.ruleId}`)[0].n, 0);
+    const [txReverted] = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id = 'orbit-del-cat-test')`;
+    assert.equal(txReverted.category, "TRANSFER_OUT");
+    assert.equal(txReverted.is_transfer, 1);
+
+    // Delete custom category with reassignTo: "TRANSFER_OUT" -> rule reassigned and $.is_transfer removed
+    const customSpendB = await createCategory({ label: "Cloud Tools B" });
+    const r2 = await setMerchantCategory("Orbit Cloud Backup", customSpendB.key);
+    assert.ok(r2.ruleId);
+    const delToTransfer = await deleteCategory(customSpendB.key, { reassignTo: "TRANSFER_OUT" });
+    assert.equal(delToTransfer.rules, 1);
+    const [reassignedRule] = await T`select action from fin_rules where id = ${r2.ruleId}`;
+    assert.deepEqual(JSON.parse(String(reassignedRule.action)), { category: "TRANSFER_OUT" });
+    const [txTransfer] = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id = 'orbit-del-cat-test')`;
+    assert.equal(txTransfer.category, "TRANSFER_OUT");
+    assert.equal(txTransfer.is_transfer, 1);
+
+    await setMerchantCategory("Orbit Cloud Backup", null);
+    await W`delete from fin_transactions where external_id = 'orbit-del-cat-test'`;
+  });
+
+  test("matchSql treats empty/whitespace merchant like null and falls back to description", async () => {
+    const [acct] = await T`select id, connection_id from fin_accounts where external_id = 'chk' limit 1`;
+    await W`
+      insert into fin_transactions (connection_id, external_id, account_id, date, amount_cents, currency, description, merchant, category_provider, is_transfer)
+      values (${acct.connection_id}, 'empty-merchant-exact', ${acct.id}, '2026-11-13', -2500, 'USD', 'HARBOR HOSTING', '', 'TRANSFER_OUT', 1),
+             (${acct.connection_id}, 'ws-merchant-exact', ${acct.id}, '2026-11-14', -2500, 'USD', 'HARBOR HOSTING', '   ', 'TRANSFER_OUT', 1)`;
+
+    const res = await setMerchantCategory("Harbor Hosting", "GENERAL_SERVICES");
+    assert.ok(res.ruleId);
+    assert.equal(res.transactions, 2);
+    const rows = await T`select category, is_transfer from agent_transactions where id in (select id from fin_transactions where external_id in ('empty-merchant-exact', 'ws-merchant-exact'))`;
+    assert.equal(rows.length, 2);
+    for (const r of rows) {
+      assert.equal(r.category, "GENERAL_SERVICES");
+      assert.equal(r.is_transfer, 0);
+    }
+
+    await setMerchantCategory("Harbor Hosting", null);
+    await W`delete from fin_transactions where external_id in ('empty-merchant-exact', 'ws-merchant-exact')`;
   });
 });

@@ -18,7 +18,7 @@ export type Rule = { id: string; name: string; enabled: boolean; priority: numbe
 export type MerchantCategoryOverride = { id: string; merchant: string; category: string; is_transfer: boolean | null; matches: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CONTROL_CHAR_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/u;
+const CONTROL_CHAR_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u;
 
 function validateMerchantExact(raw: unknown): string {
   if (typeof raw !== "string") throw new Error("Merchant name must be text.");
@@ -101,9 +101,9 @@ const matchSql = (r: string, t: string) => raw(`(
    or json_extract(${r}.value,'$.m.amount_min') is not null or json_extract(${r}.value,'$.m.amount_max') is not null
    or json_extract(${r}.value,'$.m.account_id') is not null or json_extract(${r}.value,'$.m.provider_category') is not null)
   and (json_extract(${r}.value,'$.m.merchant_exact') is null
-       or lower(trim(coalesce(${t}.merchant, ${t}.description, ''))) = lower(trim(json_extract(${r}.value,'$.m.merchant_exact'))))
+       or lower(trim(coalesce(nullif(trim(${t}.merchant), ''), ${t}.description, ''))) = lower(trim(json_extract(${r}.value,'$.m.merchant_exact'))))
   and (json_extract(${r}.value,'$.m.merchant_contains') is null
-       or instr(lower(coalesce(${t}.merchant, ${t}.description, '')), lower(json_extract(${r}.value,'$.m.merchant_contains'))) > 0)
+       or instr(lower(coalesce(nullif(trim(${t}.merchant), ''), ${t}.description, '')), lower(json_extract(${r}.value,'$.m.merchant_contains'))) > 0)
   and (json_extract(${r}.value,'$.m.description_contains') is null
        or instr(lower(coalesce(${t}.description, '')), lower(json_extract(${r}.value,'$.m.description_contains'))) > 0)
   and (json_extract(${r}.value,'$.m.amount_min') is null or ${t}.amount_cents >= json_extract(${r}.value,'$.m.amount_min'))
@@ -199,7 +199,7 @@ export async function applyRulesToAll(): Promise<number> {
 
 // ---------- owner-only merchant-level category overrides ----------
 
-const MERCHANT_OVERRIDE_ONLY = sql`json_extract(match, '$.merchant_exact') is not null and (select count(*) from json_each(match)) = 1`;
+export const MERCHANT_OVERRIDE_ONLY = sql`json_type(match, '$.merchant_exact') = 'text' and (select count(*) from json_each(match)) = 1`;
 const merchantOverrideWhere = (merchant: string) =>
   sql`${MERCHANT_OVERRIDE_ONLY} and lower(trim(json_extract(match, '$.merchant_exact'))) = lower(${merchant})`;
 
