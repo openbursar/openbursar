@@ -516,7 +516,8 @@ table.tbl { width:100%; border-collapse:collapse; font-size:13px; }
   .fb-dl { grid-template-columns:1fr; }
   .fb-dl dt { padding-bottom:4px; min-height:0; }
   .fb-dl dd { justify-content:flex-start; border-top:0; padding-top:0; }
-  .fb-dl .card-link { min-height:40px; }
+  .fb-dl .card-link { min-height:40px; padding:10px 0; background:none; text-decoration:underline 1px var(--hair-2); text-underline-offset:4px; }
+  .fb-dl .card-link:hover { text-decoration-color:var(--accent); }
 }
 .conn-row { display:flex; align-items:center; gap:12px; padding:10px 16px; }
 .conn-row + .conn-row { border-top:1px solid var(--border); }
