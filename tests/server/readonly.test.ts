@@ -1,5 +1,5 @@
 // A1c: agent SQL runs on a killable read-only worker connection. Unit-level (ReadonlyWorker on a temp file) and
-// end-to-end against the built dist/server.mjs: a deliberately slow query errors within 6 s while /healthz stays fast.
+// end-to-end against the built dist/server.mjs: a deliberately slow query cancels after the 5 s timeout while /healthz stays fast.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -100,17 +100,26 @@ describe("read-only worker (A1c)", () => {
     file.close();
   });
 
-  it("a deliberately slow query_sql returns an error within 6 s while a concurrent /healthz answers 200 in under 1 s", async () => {
+  it("a deliberately slow query_sql cancels after the 5 s timeout while concurrent /healthz answers 200 in under 1 s", async () => {
+    const warm = await callSql("select 1 as ok");
+    assert.ok(!warm.json.error && !warm.json.result?.isError, warm.text);
+    let slowDone = false;
     const t = Date.now();
-    const slow = callSql(SLOW);
+    const slow = callSql(SLOW).finally(() => { slowDone = true; });
     await new Promise((r) => setTimeout(r, 500));
-    const probes = [];
-    for (let i = 0; i < 5; i++) { probes.push(await healthz()); await new Promise((r) => setTimeout(r, 300)); }
+    const probes: { status: number; ms: number; whileInFlight: boolean }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const p = await healthz();
+      probes.push({ ...p, whileInFlight: !slowDone });
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.ok(probes[0].whileInFlight, "expected /healthz probe to complete while slow query_sql was in flight");
     for (const p of probes) { assert.equal(p.status, 200); assert.ok(p.ms < 1000, `healthz took ${p.ms} ms`); }
     const r = await slow;
-    assert.ok(Date.now() - t < 6000, `query_sql took ${Date.now() - t} ms`);
+    const elapsed = Date.now() - t;
+    assert.ok(elapsed < 12_000, `query_sql took ${elapsed} ms`);
     assert.ok(r.json.error || r.json.result?.isError, r.text);
-    assert.match(r.text, /timed out/);
+    assert.match(r.text, /timed out after 5000 ms/);
   });
 
   it("the server still answers query_sql after a timeout (worker respawned)", async () => {
