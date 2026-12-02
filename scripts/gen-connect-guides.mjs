@@ -70,7 +70,7 @@ function parseClientBlock(heading, lines) {
     if (!line) continue;
 
     // First standalone link line is the vendor guide link
-    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(line);
+    const linkMatch = /^\[([^\]]+)\]\((https:\/\/[^)]+)\)$/.exec(line);
     if (linkMatch && !vendorUrl) {
       vendorLabel = linkMatch[1];
       vendorUrl = linkMatch[2];
@@ -100,7 +100,7 @@ function parseClientBlock(heading, lines) {
     const trailing = lines
       .slice(lastStepIdx + 1)
       .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.test(l));
+      .filter((l) => l.length > 0 && !/^\[([^\]]+)\]\((https:\/\/[^)]+)\)$/.test(l));
     if (trailing.length) note = parseInline(trailing.join(" "));
   } else if (noteParts.length) {
     for (const p of noteParts) steps.push(parseInline(p));

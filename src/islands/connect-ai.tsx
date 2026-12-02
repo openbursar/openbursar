@@ -6,19 +6,29 @@ import { IconChevron, IconLink } from "../ui/icons";
 import { island } from "./island";
 import { postJson } from "./net";
 
-export const CopyAddressButton = island("CopyAddressButton", function CopyAddressButton({ value }: { value: string }) {
+function useCopy() {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const copy = async () => {
-    await navigator.clipboard.writeText(value);
-    setCopied(true);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 2000);
+  const copy = async (text: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard access may be denied in insecure or restricted contexts
+    }
   };
+  return { copied, copy };
+}
+
+export const CopyAddressButton = island("CopyAddressButton", function CopyAddressButton({ value }: { value: string }) {
+  const { copied, copy } = useCopy();
   return (
     <>
-      <button type="button" className="btn btn-primary" onClick={copy}>
+      <button type="button" className="btn btn-primary" onClick={() => void copy(value)}>
         <IconLink />{copied ? "Copied" : "Copy address"}
       </button>
       <span className="sr-only" aria-live="polite">{copied ? "Address copied to clipboard." : ""}</span>
@@ -27,19 +37,11 @@ export const CopyAddressButton = island("CopyAddressButton", function CopyAddres
 });
 
 function CommandBox({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const copy = async () => {
-    await navigator.clipboard.writeText(command);
-    setCopied(true);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 2000);
-  };
+  const { copied, copy } = useCopy();
   return (
     <div className="cy-cmd">
       <code>{command}</code>
-      <button type="button" className="btn btn-quiet" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+      <button type="button" className="btn btn-quiet" onClick={() => void copy(command)}>{copied ? "Copied" : "Copy"}</button>
       <span className="sr-only" aria-live="polite">{copied ? "Command copied to clipboard." : ""}</span>
     </div>
   );
@@ -134,37 +136,55 @@ export const ConnectWatcher = island("ConnectWatcher", function ConnectWatcher({
   const [revoking, setRevoking] = useState(false);
   const [revoked, setRevoked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seen = useRef(new Set(initialGrantIds));
 
   useEffect(() => {
     if (connected) return;
     let active = true;
-    const known = new Set(initialGrantIds);
+    for (const id of initialGrantIds) seen.current.add(id);
+
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const onFocus = () => { void check(); };
+    const onVis = () => { if (document.visibilityState === "visible") void check(); };
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
 
     const check = async () => {
       if (!active || document.visibilityState === "hidden") return;
       try {
-        const res = await fetch("/actions/grants", { headers: { accept: "application/json" } });
-        if (res.status === 401) { active = false; return; }
+        const res = await fetch("/api/connect/grants", {
+          headers: { accept: "application/json" },
+          credentials: "same-origin",
+          redirect: "manual",
+        });
+        if (res.status === 401 || res.type === "opaqueredirect") {
+          stop();
+          return;
+        }
         if (!res.ok) return;
         const data = (await res.json()) as { grants?: GrantRow[] };
-        const fresh = data.grants?.find((g) => !known.has(g.id));
-        if (fresh && active) setConnected(fresh);
+        const fresh = data.grants?.find((g) => !seen.current.has(g.id));
+        if (fresh && active) {
+          setRevoked(false);
+          setConnected(fresh);
+        }
       } catch {
         // ignore transient network errors during polling
       }
     };
 
-    const onFocus = () => { void check(); };
-    const onVis = () => { if (document.visibilityState === "visible") void check(); };
-    const timer = setInterval(() => { void check(); }, 4000);
+    timer = setInterval(() => { void check(); }, 4000);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVis);
-    };
+    return stop;
   }, [connected, initialGrantIds]);
 
   const handleRevoke = async () => {
@@ -172,22 +192,16 @@ export const ConnectWatcher = island("ConnectWatcher", function ConnectWatcher({
     setRevoking(true);
     setError(null);
     try {
-      await postJson(`/actions/grants/${connected.id}/revoke`);
+      await postJson(`/actions/grants/${encodeURIComponent(connected.id)}/revoke`);
+      seen.current.add(connected.id);
+      setConnected(null);
+      setRevoking(false);
       setRevoked(true);
     } catch (e) {
       setError((e as Error).message);
       setRevoking(false);
     }
   };
-
-  if (revoked) {
-    return (
-      <div className="cy-wait" aria-live="polite">
-        <span className="st st-review">Waiting for your assistant</span>
-        <span className="muted">Access revoked. Approve again if needed.</span>
-      </div>
-    );
-  }
 
   if (connected) {
     return (
@@ -203,6 +217,15 @@ export const ConnectWatcher = island("ConnectWatcher", function ConnectWatcher({
         <button type="button" className="btn btn-quiet" disabled={revoking} onClick={handleRevoke}>
           {revoking ? "Revoking…" : "Revoke"}
         </button>
+      </div>
+    );
+  }
+
+  if (revoked) {
+    return (
+      <div className="cy-wait" aria-live="polite">
+        <span className="st st-review">Waiting for your assistant</span>
+        <span className="muted">Access revoked. Approve again if needed.</span>
       </div>
     );
   }

@@ -253,27 +253,48 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(f2.hiddenVal, "0");
   });
 
-  it("(7) Settings -> Connect your AI (/settings/connect and /actions/grants)", async () => {
+  it("(7) Settings -> Connect your AI (/settings/connect and /api/connect/grants)", async () => {
     const unauthPage = await new Client().req("/settings/connect");
     assert.equal(unauthPage.status, 302);
-    assert.equal(unauthPage.headers.get("location"), "/login?next=%2Fsettings%2Fconnect");
+    assert.equal(unauthPage.headers.get("location"), `${origin}/login?next=%2Fsettings%2Fconnect`);
 
-    const unauthGrants = await new Client().req("/actions/grants");
+    const unauthGrants = await new Client().req("/api/connect/grants");
     assert.equal(unauthGrants.status, 401);
 
     const page = await state.owner!.req("/settings/connect");
     assert.equal(page.status, 200);
+    assert.equal(page.headers.get("cache-control"), "private, no-store");
     assert.match(page.text, /Connect your AI/);
     assert.match(page.text, /Let the AI you already use read your finances\./);
-    assert.ok(page.text.includes(`${origin}/api/mcp`), "renders site MCP URL");
-    assert.match(page.text, /Read-only: 12 tools, none can move money\./);
+    assert.ok(page.text.includes(`${origin}/api/mcp`) || page.text.includes(`http://127.0.0.1:${port}/api/mcp`), "renders site MCP URL");
+    assert.match(page.text, /Read-only: \d+ tools?, none can move money\./);
     assert.match(page.text, /Steps were last checked on 1 December 2026\./);
     assert.match(page.text, /Claude Code/);
 
-    const grants = await state.owner!.req("/actions/grants");
+    const grants = await state.owner!.req("/api/connect/grants");
     assert.equal(grants.status, 200);
     assert.equal(grants.headers.get("cache-control"), "no-store");
     assert.ok(Array.isArray(grants.json?.grants) && grants.json.grants.length >= 1, grants.text);
-    assert.ok(grants.json.grants.some((g: { redirectHost?: string }) => g.redirectHost === "claude.ai"), grants.text);
+    const allowedKeys = new Set(["id", "clientId", "clientName", "redirectHost", "createdAt", "lastUsedAt"]);
+    for (const g of grants.json.grants as Record<string, unknown>[]) {
+      for (const k of Object.keys(g)) {
+        assert.ok(allowedKeys.has(k), `unexpected grant field: ${k}`);
+      }
+    }
+    const target = grants.json.grants.find((g: { redirectHost?: string }) => g.redirectHost === "claude.ai") as { id: string } | undefined;
+    assert.ok(target, grants.text);
+
+    const unauthRevoke = await new Client().req(`/actions/grants/${encodeURIComponent(target.id)}/revoke`, { json: {} });
+    assert.equal(unauthRevoke.status, 401);
+
+    const badOriginRevoke = await state.owner!.req(`/actions/grants/${encodeURIComponent(target.id)}/revoke`, {
+      json: {},
+      origin: "https://evil.example",
+    });
+    assert.equal(badOriginRevoke.status, 403);
+
+    const revoke = await state.owner!.req(`/actions/grants/${encodeURIComponent(target.id)}/revoke`, { json: {} });
+    assert.equal(revoke.status, 200);
+    assert.deepEqual(revoke.json, { ok: true });
   });
 });

@@ -594,6 +594,8 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .im-sec.is-now { border-top:1px solid var(--rs); }
 .im-sec.is-now .im-n { color:var(--accent); }
 .im-sec.is-now .im-m .lab { color:var(--text); }
+.im-sec .sec-h { justify-content:space-between; }
+.im-sec .sec-h h2 { font:500 22px/1.2 var(--font-display); letter-spacing:-.005em; font-variation-settings:"opsz" 36; }
 
 .se-url { display:flex; align-items:flex-end; gap:24px; padding:4px 0 30px; }
 .se-uf { flex:1; min-width:0; }
@@ -638,7 +640,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
 
 .cy-wait { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; padding:14px 0; border-top:1px solid var(--rs); border-bottom:1px solid var(--hair); }
 .cy-tl { display:block; margin:26px 0 6px; }
-.cy-ask li { padding:10px 0; border-bottom:1px solid var(--hair); font-size:18px; }
+.cy-ask li { display:block; padding:10px 0; border-bottom:1px solid var(--hair); font:italic 400 18px/1.4 var(--font-display); }
 .cy-ask li::before { content:"\201C"; color:var(--gold-text); margin-right:2px; }
 .cy-ask li::after { content:"\201D"; color:var(--gold-text); }
 .cy-done { display:flex; align-items:center; gap:18px; padding:14px 8px 14px 18px; border:1px solid var(--text); box-shadow:3px 3px 0 var(--ps); background:var(--surface); }
