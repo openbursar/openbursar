@@ -43,6 +43,7 @@ function staticFile(dir: string, urlPath: string): { file: string; size: number 
   if (rel.includes("\0")) return undefined;
   const file = normalize(join(dir, rel));
   if (!file.startsWith(dir + sep)) return undefined;
+  if (file === join(dir, "_headers") || file === join(dir, "_redirects")) return undefined;
   try {
     const st = statSync(file);
     return st.isFile() ? { file, size: st.size } : undefined;
@@ -98,9 +99,15 @@ async function main() {
     try {
       const head = req.method === "HEAD";
       if ((req.method === "GET" || head) && req.url) {
-        const f = staticFile(publicDir, new URL(req.url, "http://x").pathname);
+        const pathname = new URL(req.url, "http://x").pathname;
+        const f = staticFile(publicDir, pathname);
         if (f) {
-          res.writeHead(200, { "content-type": MIME[extname(f.file).toLowerCase()] ?? "application/octet-stream", "content-length": f.size, "cache-control": "public, max-age=300" });
+          const immutable = /^\/fonts\/[^/]+-\d+(?:\.\d+)*\.woff2$/.test(pathname);
+          res.writeHead(200, {
+            "content-type": MIME[extname(f.file).toLowerCase()] ?? "application/octet-stream",
+            "content-length": f.size,
+            "cache-control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
+          });
           if (head) res.end(); else createReadStream(f.file).on("error", () => res.destroy()).pipe(res);
           return;
         }
