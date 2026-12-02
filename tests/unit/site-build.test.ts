@@ -452,7 +452,7 @@ describe("buildSite end-to-end", () => {
     }
   });
 
-  it("hides railway and pikapods when includeHosted is false even if their docs exist", () => {
+  it("hides railway when includeHosted is false even if railway.md exists", () => {
     const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-hosted-off-"));
     try {
       const root = path.resolve(import.meta.dirname, "../..");
@@ -469,16 +469,11 @@ describe("buildSite end-to-end", () => {
         path.join(docsDir, "railway.md"),
         '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
       );
-      writeFileSync(
-        path.join(docsDir, "pikapods.md"),
-        '---\nslug: "pikapods"\ntitle: "Start on PikaPods"\ntime: "About 5 minutes"\ncost: "About $2.00 to $2.35 a month"\npicker: true\n---\n\n# Start on PikaPods\n\nBody.\n'
-      );
 
       const { guides, linkProblems } = buildSite({ root, docsDir, outDir, includeHosted: false });
       assert.equal(guides.includes("railway"), false);
       assert.equal(guides.includes("pikapods"), false);
       assert.equal(existsSync(path.join(outDir, "guides/railway/index.html")), false);
-      assert.equal(existsSync(path.join(outDir, "guides/pikapods/index.html")), false);
       assert.deepEqual(linkProblems, []);
 
       const indexHtml = readFileSync(path.join(outDir, "index.html"), "utf8");
@@ -490,7 +485,7 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<td class="n">\$0 to \$15<\/td>/);
       assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15<\/dd>/);
       assert.doesNotMatch(indexHtml, /\$0 to \$15 on Cloudflare or Docker/);
-      assert.doesNotMatch(indexHtml, /On Railway or PikaPods you also pay the host/);
+      assert.doesNotMatch(indexHtml, /On Railway you also pay the host/);
       assert.doesNotMatch(indexHtml, /railway|pikapods/i);
 
       const pickerHtml = readFileSync(path.join(outDir, "guides/index.html"), "utf8");
@@ -509,7 +504,7 @@ describe("buildSite end-to-end", () => {
     }
   });
 
-  it("renders railway and pikapods on landing, picker, sidebar, and guides when includeHosted is true", () => {
+  it("renders railway on landing, picker, sidebar, and guides when includeHosted is true", () => {
     const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-hosted-on-"));
     try {
       const root = path.resolve(import.meta.dirname, "../..");
@@ -527,10 +522,6 @@ describe("buildSite end-to-end", () => {
         path.join(docsDir, "railway.md"),
         '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Hobby plan is $5 a month (always-on; includes $5 usage credit)"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
       );
-      writeFileSync(
-        path.join(docsDir, "pikapods.md"),
-        '---\nslug: "pikapods"\ntitle: "Start on PikaPods"\ntime: "About 5 minutes"\ncost: "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)"\npicker: true\n---\n\n# Start on PikaPods\n\nBody.\n'
-      );
 
       const { guides, linkProblems } = buildSite({
         root,
@@ -540,27 +531,26 @@ describe("buildSite end-to-end", () => {
         hostedDisclosure: "",
       });
       assert.equal(guides.includes("railway"), true);
-      assert.equal(guides.includes("pikapods"), true);
+      assert.equal(guides.includes("pikapods"), false);
       assert.deepEqual(linkProblems, []);
       assert.equal(existsSync(path.join(outDirNoDisc, "guides/railway/index.html")), true);
-      assert.equal(existsSync(path.join(outDirNoDisc, "guides/pikapods/index.html")), true);
 
       const indexHtml = readFileSync(path.join(outDirNoDisc, "index.html"), "utf8");
       assert.match(indexHtml, /You can also have a host run the Docker image for you, or keep everything on your own hardware\./);
       assert.match(indexHtml, /It lives in your own Cloudflare account, with a host you choose, or on your machine\./);
-      assert.match(indexHtml, /<div class="ways is-3">/);
+      assert.match(indexHtml, /<div class="ways">/);
+      assert.doesNotMatch(indexHtml, /ways is-3/);
       assert.doesNotMatch(indexHtml, /ways is-one/);
+      assert.doesNotMatch(indexHtml, /pikapods/i);
       assert.doesNotMatch(indexHtml, /\{\{/);
 
-      const waysSection = indexHtml.match(/<div class="ways is-3">([\s\S]*?)<\/div>\s*<\/div>\s*<\/div><\/section>/);
-      assert.ok(waysSection, "expected .ways.is-3 section");
+      const waysSection = indexHtml.match(/<div class="ways">([\s\S]*?)<\/div>\s*<\/div>\s*<\/div><\/section>/);
+      assert.ok(waysSection, "expected .ways section");
       const wayHeadings = [...waysSection[1].matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
-      assert.deepEqual(wayHeadings, ["Railway", "PikaPods", "Docker"]);
-      assert.equal((waysSection[1].match(/<dt>Your data<\/dt>/g) || []).length, 3);
+      assert.deepEqual(wayHeadings, ["Railway", "Docker"]);
+      assert.equal((waysSection[1].match(/<dt>Your data<\/dt>/g) || []).length, 2);
       assert.match(waysSection[1], /On Railway&#39;s servers, in your account|On Railway's servers, in your account/);
-      assert.match(waysSection[1], /On PikaPods&#39; servers, in your account|On PikaPods' servers, in your account/);
       assert.match(waysSection[1], /Click Redeploy, or turn on Railway&#39;s Image Auto Updates|Click Redeploy, or turn on Railway's Image Auto Updates/);
-      assert.match(waysSection[1], /Automatic updates by PikaPods on stable releases/);
       assert.match(waysSection[1], /On your own disk/);
       assert.doesNotMatch(waysSection[1], /OpenBursar receives a share/);
 
@@ -568,7 +558,7 @@ describe("buildSite end-to-end", () => {
       assert.match(indexHtml, /<dt>Cost a year<\/dt><dd>\$0 to \$15 on Cloudflare or Docker<\/dd>/);
       assert.match(
         indexHtml,
-        /Cloudflare&#39;s optional Workers Paid plan is \$5 a month\. On Railway or PikaPods you also pay the host, about \$60 or \$24 to \$28 a year\.|Cloudflare's optional Workers Paid plan is \$5 a month\. On Railway or PikaPods you also pay the host, about \$60 or \$24 to \$28 a year\./
+        /Cloudflare&#39;s optional Workers Paid plan is \$5 a month\. On Railway you also pay the host, about \$60 a year\.|Cloudflare's optional Workers Paid plan is \$5 a month\. On Railway you also pay the host, about \$60 a year\./
       );
 
       assert.equal(
@@ -577,42 +567,43 @@ describe("buildSite end-to-end", () => {
       );
 
       const siteCss = readFileSync(path.join(outDirNoDisc, "assets/site.css"), "utf8");
-      assert.match(siteCss, /\.opts\.is-hosted\s*\{\s*grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\);/);
-      assert.match(siteCss, /\.opts\.is-hosted\s*>\s*\.opt:nth-child\(-n\+3\)\s*\{\s*grid-column:\s*span 2;/);
-      assert.match(siteCss, /\.opts\.is-hosted\s*>\s*\.opt:nth-child\(n\+4\)\s*\{\s*grid-column:\s*span 3;/);
+      assert.match(siteCss, /\.opts\.is-hosted\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+      assert.doesNotMatch(siteCss, /\.ways\.is-3/);
 
       const pickerHtml = readFileSync(path.join(outDirNoDisc, "guides/index.html"), "utf8");
       assert.match(pickerHtml, /<div class="opts is-hosted">/);
       const hostMatches = [...pickerHtml.matchAll(/data-host="([^"]+)"/g)].map((m) => m[1]);
-      assert.deepEqual(hostMatches, ["cloudflare", "railway", "pikapods", "docker", "dockerpublic"]);
+      assert.deepEqual(hostMatches, ["cloudflare", "railway", "docker", "dockerpublic"]);
+      assert.doesNotMatch(pickerHtml, /pikapods/i);
 
       const pickerDataMatch = pickerHtml.match(/<script id="guide-picker-data" type="application\/json">([\s\S]*?)<\/script>/);
       assert.ok(pickerDataMatch);
       const pickerData = JSON.parse(pickerDataMatch[1].replace(/\\u003c/g, "<"));
       assert.equal(pickerData.railway.time, "About 5 minutes");
-      assert.equal(pickerData.pikapods.time, "About 5 minutes");
+      assert.equal("pikapods" in pickerData, false);
 
       const sidebarMatch = pickerHtml.match(/<aside class="dg-side"[\s\S]*?<\/aside>/);
       assert.ok(sidebarMatch);
       const hostingSlice = sidebarMatch[0].match(/<div class="lbl">Hosting<\/div>([\s\S]*?)<div class="lbl">Data sources<\/div>/);
       assert.ok(hostingSlice);
       const hostingLabels = [...hostingSlice[1].matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]);
-      assert.deepEqual(hostingLabels, ["Cloudflare", "Railway", "PikaPods", "Docker"]);
+      assert.deepEqual(hostingLabels, ["Cloudflare", "Railway", "Docker"]);
 
       const guidesJs = readFileSync(path.join(outDirNoDisc, "assets/guides.js"), "utf8");
-      assert.match(guidesJs, /host === "cloudflare" \|\| host === "railway" \|\| host === "pikapods"/);
+      assert.match(guidesJs, /host === "cloudflare" \|\| host === "railway"/);
+      assert.doesNotMatch(guidesJs, /pikapods/i);
 
       buildSite({
         root,
         docsDir,
         outDir: outDirWithDisc,
         includeHosted: true,
-        hostedDisclosure: "OpenBursar receives a share of what you pay PikaPods.",
+        hostedDisclosure: "OpenBursar receives a share of what you pay Railway.",
       });
       const indexWithDisc = readFileSync(path.join(outDirWithDisc, "index.html"), "utf8");
       assert.match(
         indexWithDisc,
-        /<div class="ways is-3">[\s\S]*?<\/div>\s*<p class="cmp-note">OpenBursar receives a share of what you pay PikaPods\.<\/p>/
+        /<div class="ways">[\s\S]*?<\/div>\s*<p class="cmp-note">OpenBursar receives a share of what you pay Railway\.<\/p>/
       );
 
       // Verify compare footnote derives annual host costs from guide front matter
@@ -621,15 +612,11 @@ describe("buildSite end-to-end", () => {
         path.join(docsDir, "railway.md"),
         '---\nslug: "railway"\ntitle: "Deploy on Railway"\ntime: "About 5 minutes"\ncost: "Pro plan is $10 a month"\npicker: true\n---\n\n# Deploy on Railway\n\nBody.\n'
       );
-      writeFileSync(
-        path.join(docsDir, "pikapods.md"),
-        '---\nslug: "pikapods"\ntitle: "Start on PikaPods"\ntime: "About 5 minutes"\ncost: "About $3.00 to $4.00/mo"\npicker: true\n---\n\n# Start on PikaPods\n\nBody.\n'
-      );
       buildSite({ root, docsDir, outDir: outDirCustomCost, includeHosted: true });
       const indexCustomCost = readFileSync(path.join(outDirCustomCost, "index.html"), "utf8");
       assert.match(
         indexCustomCost,
-        /On Railway or PikaPods you also pay the host, about \$120 or \$36 to \$48 a year\./
+        /On Railway you also pay the host, about \$120 a year\./
       );
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
