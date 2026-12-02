@@ -253,7 +253,47 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
     assert.equal(f2.hiddenVal, "0");
   });
 
-  it("(7) Settings -> Connect your AI (/settings/connect and /api/connect/grants)", async () => {
+  it("(7) /actions/merchant-category: owner-only, sets & clears override, MCP remains read-only", async () => {
+    // Unauthenticated & bad-origin rejected
+    const unauth = await new Client().req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" } });
+    assert.equal(unauth.status, 401);
+    const badOrigin = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" }, origin: "https://evil.example" });
+    assert.equal(badOrigin.status, 403);
+
+    // Non-string merchant & invalid category return 400 with clean messages
+    const badMerchant = await state.owner!.req("/actions/merchant-category", { json: { merchant: 123, category: "PERSONAL_CARE" } });
+    assert.equal(badMerchant.status, 400);
+    assert.equal(badMerchant.json.error, "Merchant name must be text.");
+    const badCat = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "NO_SUCH_CATEGORY" } });
+    assert.equal(badCat.status, 400);
+
+    // Owner sets and clears merchant category override
+    const setRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: "PERSONAL_CARE" } });
+    assert.equal(setRes.status, 200, setRes.text);
+    assert.equal(setRes.json.ok, true);
+    assert.ok(typeof setRes.json.ruleId === "string");
+
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const rule = db.prepare("select match, action from fin_rules where id = ?").get(setRes.json.ruleId) as { match: string; action: string } | undefined;
+      assert.ok(rule);
+      assert.deepEqual(JSON.parse(rule.match), { merchant_exact: "Metro Gym" });
+      assert.deepEqual(JSON.parse(rule.action), { category: "PERSONAL_CARE", is_transfer: false });
+    } finally { db.close(); }
+
+    const clearRes = await state.owner!.req("/actions/merchant-category", { json: { merchant: "Metro Gym", category: null } });
+    assert.equal(clearRes.status, 200, clearRes.text);
+    assert.equal(clearRes.json.ok, true);
+    assert.equal(clearRes.json.ruleId, null);
+
+    // MCP tool list still contains zero write tools
+    const list = await rpc(state.access, "tools/list");
+    assert.equal(list.status, 200, list.text);
+    const names = (list.json.result.tools as { name: string }[]).map((t) => t.name);
+    for (const n of names) assert.doesNotMatch(n, /^(set|update|delete|create|review|mark)_|_(set|update|delete|create)$/, n);
+  });
+
+  it("(8) Settings -> Connect your AI (/settings/connect and /api/connect/grants)", async () => {
     const unauthPage = await new Client().req("/settings/connect");
     assert.equal(unauthPage.status, 302);
     assert.equal(unauthPage.headers.get("location"), `${origin}/login?next=%2Fsettings%2Fconnect`);

@@ -311,5 +311,184 @@ describe("isStreamActive & processRecurringStreams", () => {
       ["ANNUAL MEMBERSHIP FEE", "Northside Housing Payment", "Orbit Cloud Backup"],
     );
     assert.equal(res.monthly_outflow, -2607);
+    assert.ok(res.streams.every((s) => s.kind === "fixed" && s.charge_count === null));
+  });
+
+  test("Finding 5: mis-categorised AI vendor with fixed + usage avoids double-counting and emits both streams", () => {
+    const streams = [
+      baseStream({
+        id: "vec-fixed",
+        merchant: "Vector AI",
+        description: "VECTOR AI",
+        category: "FOOD_AND_DRINK",
+        frequency: "MONTHLY",
+        average_amount: -22,
+        last_amount: -22,
+        last_date: "2026-11-05",
+        predicted_next_date: "2026-12-05",
+      }),
+    ];
+    const res = processRecurringStreams(streams, {
+      today,
+      recentTransactions: [
+        { account_id: "cc1", account: "New Card", date: "2026-11-05", amount: -22, merchant: "Vector AI", description: "VECTOR AI", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        { account_id: "cc1", account: "New Card", date: "2026-11-08", amount: -200, merchant: "Vector AI", description: "VECTOR AI", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        { account_id: "cc1", account: "New Card", date: "2026-11-12", amount: -20, merchant: "Vector AI", description: "VECTOR AI", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        { account_id: "cc1", account: "New Card", date: "2026-11-18", amount: -20, merchant: "Vector AI", description: "VECTOR AI", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        { account_id: "cc1", account: "New Card", date: "2026-11-25", amount: -18, merchant: "Vector AI", description: "VECTOR AI", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+      ],
+    });
+    assert.equal(res.streams.length, 2);
+    const fixed = res.streams.find((s) => s.kind === "fixed")!;
+    const usage = res.streams.find((s) => s.kind === "usage")!;
+    assert.equal(fixed.merchant, "Vector AI");
+    assert.equal(fixed.average_amount, -22);
+    assert.equal(fixed.charge_count, null);
+    assert.equal(usage.id, "usage:vector ai");
+    assert.equal(usage.merchant, "Vector AI");
+    assert.equal(usage.category, "FOOD_AND_DRINK");
+    assert.equal(usage.frequency, "USAGE_BASED");
+    assert.equal(usage.average_amount, -258);
+    assert.equal(usage.monthly_equivalent, -258);
+    assert.equal(usage.last_amount, -18);
+    assert.equal(usage.charge_count, 4);
+    assert.equal(usage.predicted_next_date, null);
+    assert.equal(usage.status, "USAGE");
+    assert.equal(res.monthly_outflow, -280);
+
+    // direction="inflow" never emits outflow usage streams.
+    const inflowOnly = processRecurringStreams(streams, {
+      today,
+      direction: "inflow",
+      recentTransactions: [
+        { account_id: "cc1", date: "2026-11-05", amount: -22, merchant: "Vector AI", description: "VECTOR AI", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-08", amount: -200, merchant: "Vector AI", description: "VECTOR AI", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-12", amount: -20, merchant: "Vector AI", description: "VECTOR AI", is_transfer: 0 },
+      ],
+    });
+    assert.equal(inflowOnly.streams.length, 0);
+  });
+
+  test("Finding 5: usage-based vendor without fixed stream surfaces while frequent retail does not", () => {
+    const res = processRecurringStreams([], {
+      today,
+      recentTransactions: [
+        // CloudCompute API: 2 charges in month 1, 1 in month 2, variable amounts, even if tagged FOOD_AND_DRINK
+        { account_id: "cc1", account: "New Card", date: "2026-10-15", amount: -45, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        { account_id: "cc1", account: "New Card", date: "2026-10-25", amount: -120, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        { account_id: "cc1", account: "New Card", date: "2026-11-15", amount: -85, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", payment_channel: "online", is_transfer: 0 },
+        // Corner Espresso: 8 charges in a month -> daily/weekly retail, excluded
+        ...Array.from({ length: 8 }, (_, i) => ({
+          account_id: "cc1",
+          account: "New Card",
+          date: `2026-11-${String(2 + i * 3).padStart(2, "0")}`,
+          amount: -(5 + (i % 7)),
+          merchant: "Corner Espresso",
+          description: "CORNER ESPRESSO",
+          category_provider: "FOOD_AND_DRINK",
+          is_transfer: 0,
+        })),
+        ...Array.from({ length: 8 }, (_, i) => ({
+          account_id: "cc1",
+          account: "New Card",
+          date: `2026-10-${String(2 + i * 3).padStart(2, "0")}`,
+          amount: -(5 + (i % 6)),
+          merchant: "Corner Espresso",
+          description: "CORNER ESPRESSO",
+          category_provider: "FOOD_AND_DRINK",
+          is_transfer: 0,
+        })),
+      ],
+    });
+    assert.equal(res.streams.length, 1);
+    const api = res.streams[0];
+    assert.equal(api.id, "usage:cloudcompute api");
+    assert.equal(api.kind, "usage");
+    assert.equal(api.merchant, "CloudCompute API");
+    assert.equal(api.category, "FOOD_AND_DRINK");
+    assert.equal(api.monthly_equivalent, -125);
+    assert.equal(api.charge_count, 1);
+    assert.equal(api.last_amount, -85);
+    assert.equal(res.monthly_outflow, -125);
+  });
+
+  test("Finding 6b: processRecurringStreams reflects exact-merchant rule and category_user overrides", () => {
+    const streams = [
+      baseStream({
+        id: "orbit",
+        merchant: "Orbit Cloud Backup",
+        description: "ORBIT CLOUD BACKUP",
+        category: "TRANSFER_OUT",
+        average_amount: -15,
+        last_amount: -15,
+      }),
+    ];
+    const res = processRecurringStreams(streams, {
+      today,
+      rules: [
+        { match: { merchant_exact: "Orbit Cloud Backup" }, action: { category: "GENERAL_SERVICES", is_transfer: false } },
+      ],
+    });
+    assert.equal(res.streams.length, 1);
+    assert.equal(res.streams[0].category, "GENERAL_SERVICES");
+  });
+
+  test("Finding 5 / review: usage stream excludes vendors overridden to TRANSFER_OUT via rule or category_user", () => {
+    const res = processRecurringStreams([], {
+      today,
+      rules: [
+        { match: { merchant_exact: "CloudCompute API" }, action: { category: "TRANSFER_OUT" } },
+      ],
+      recentTransactions: [
+        // Overridden via rule to TRANSFER_OUT
+        { account_id: "cc1", date: "2026-10-15", amount: -45, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-10-25", amount: -120, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-15", amount: -85, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", category_provider: "FOOD_AND_DRINK", is_transfer: 0 },
+        // Overridden via category_user to TRANSFER_OUT
+        { account_id: "cc1", date: "2026-10-12", amount: -30, merchant: "DataPipe Studio", description: "DATAPIPE STUDIO", category_user: "TRANSFER_OUT", category_provider: "GENERAL_SERVICES", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-10-22", amount: -95, merchant: "DataPipe Studio", description: "DATAPIPE STUDIO", category_user: "TRANSFER_OUT", category_provider: "GENERAL_SERVICES", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-12", amount: -60, merchant: "DataPipe Studio", description: "DATAPIPE STUDIO", category_user: "TRANSFER_OUT", category_provider: "GENERAL_SERVICES", is_transfer: 0 },
+      ],
+    });
+    assert.equal(res.streams.length, 0);
+  });
+
+  test("Finding 5 / review: 4 seasonal monthly utility bills in 90-day window emit only the fixed stream", () => {
+    const streams = [
+      baseStream({
+        id: "util-monthly",
+        merchant: "Valley Electric",
+        description: "VALLEY ELECTRIC",
+        category: "RENT_AND_UTILITIES",
+        frequency: "MONTHLY",
+        average_amount: -110,
+        last_amount: -180,
+        last_date: "2026-12-01",
+        predicted_next_date: "2027-01-01",
+      }),
+    ];
+    // 4 distinct calendar months (Sep, Oct, Nov, Dec) within 0..89 days of today="2026-12-01", varying > 15%
+    const res = processRecurringStreams(streams, {
+      today: "2026-12-01",
+      recentTransactions: [
+        { account_id: "chk1", date: "2026-09-03", amount: -80, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+        { account_id: "chk1", date: "2026-10-03", amount: -145, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+        { account_id: "chk1", date: "2026-11-03", amount: -95, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+        { account_id: "chk1", date: "2026-12-01", amount: -180, merchant: "Valley Electric", description: "VALLEY ELECTRIC", category_provider: "RENT_AND_UTILITIES", is_transfer: 0 },
+      ],
+    });
+    assert.equal(res.streams.length, 1);
+    assert.equal(res.streams[0].kind, "fixed");
+    assert.equal(res.streams[0].merchant, "Valley Electric");
+
+    // Day 90 (2026-09-02 vs 2026-12-01) is outside rollingBucket30 (< 90)
+    const day90 = processRecurringStreams([], {
+      today: "2026-12-01",
+      recentTransactions: [
+        { account_id: "cc1", date: "2026-09-02", amount: -50, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", is_transfer: 0 },
+        { account_id: "cc1", date: "2026-11-15", amount: -120, merchant: "CloudCompute API", description: "CLOUDCOMPUTE API", is_transfer: 0 },
+      ],
+    });
+    assert.equal(day90.streams.length, 0);
   });
 });

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { Transaction } from "plaid/legacy";
 import { createConnection, syncConnection } from "../../lib/sync";
 import { txIn } from "../../lib/providers/plaid";
-import { applyRulesToAll, insertRule, parseRule } from "../../lib/rules";
+import { applyRulesToAll, insertRule, parseRule, setMerchantCategory } from "../../lib/rules";
 import { listCategories } from "../../lib/categories";
 import * as q from "../../lib/queries";
 import { buildServer } from "../../lib/mcp";
@@ -459,5 +459,168 @@ describe("recurring and transfer accuracy (DB)", () => {
       rec.streams.map((s) => s.merchant).sort(),
       ["AUTOPAY NORTHWEST MORTGAGE", "AUTOPAY WELLS FARGO AUTO", "CITY WATER PAYMENT"],
     );
+  });
+
+  test("Finding 5: mis-categorised AI vendor fixed + usage avoids double-counting and updates overview/MCP", async () => {
+    const connId = await createConnection("fakebank", { externalId: "bank-f5a", institution: "Harbor Bank" });
+    fakeBank.onSync = () => ({
+      accounts: [{ externalId: "cc", name: "Summit Card", type: "credit", currency: "USD", current: 500 }],
+      transactions: {
+        upsert: [
+          { externalId: "v-fixed", accountExternalId: "cc", date: daysAgo(20), amount: -22, currency: "USD", description: "VECTOR AI", merchant: "Vector AI", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          { externalId: "v-u1", accountExternalId: "cc", date: daysAgo(15), amount: -200, currency: "USD", description: "VECTOR AI", merchant: "Vector AI", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          { externalId: "v-u2", accountExternalId: "cc", date: daysAgo(10), amount: -20, currency: "USD", description: "VECTOR AI", merchant: "Vector AI", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          { externalId: "v-u3", accountExternalId: "cc", date: daysAgo(5), amount: -20, currency: "USD", description: "VECTOR AI", merchant: "Vector AI", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          { externalId: "v-u4", accountExternalId: "cc", date: daysAgo(2), amount: -18, currency: "USD", description: "VECTOR AI", merchant: "Vector AI", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+        ],
+      },
+      recurring: [
+        { externalId: "r-vec", accountExternalId: "cc", direction: "outflow", merchant: "Vector AI", description: "VECTOR AI", category: "FOOD_AND_DRINK", frequency: "MONTHLY", averageAmount: -22, lastAmount: -22, lastDate: daysAgo(20), predictedNextDate: daysAgo(-10), isActive: true },
+      ],
+      cursor: { n: 1 },
+    });
+    await syncConnection(connId, "connect");
+
+    const rec = await q.recurring({ direction: "outflow" });
+    assert.equal(rec.streams.length, 2);
+    const fixed = rec.streams.find((s) => s.kind === "fixed")!;
+    const usage = rec.streams.find((s) => s.kind === "usage")!;
+    assert.equal(fixed.average_amount, -22);
+    assert.equal(fixed.charge_count, null);
+    assert.equal(usage.average_amount, -258);
+    assert.equal(usage.monthly_equivalent, -258);
+    assert.equal(usage.charge_count, 4);
+    assert.equal(usage.predicted_next_date, null);
+    near(rec.monthly_outflow, -280, "fixed + usage = -280 with zero double-counting");
+
+    const ov = await q.overview();
+    assert.equal(ov.upcoming_bills_14d.length, 1);
+    assert.equal(ov.upcoming_bills_14d[0].merchant, "Vector AI");
+    assert.equal(ov.upcoming_bills_14d[0].average_amount, -22);
+
+    const mcpRes = await serveMcp(
+      new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "find_recurring", arguments: { direction: "outflow" } } }),
+      }),
+      buildServer,
+    );
+    const mcpData = JSON.parse((await mcpRes.json() as { result: { content: { text: string }[] } }).result.content[0].text);
+    assert.equal(mcpData.streams.length, 2);
+    near(mcpData.monthly_outflow, -280);
+  });
+
+  test("Finding 5: usage-based vendor without fixed stream surfaces while Corner Espresso retail is filtered out", async () => {
+    const connId = await createConnection("fakebank", { externalId: "bank-f5b", institution: "Harbor Bank" });
+    fakeBank.onSync = () => ({
+      accounts: [{ externalId: "cc", name: "Summit Card", type: "credit", currency: "USD", current: 500 }],
+      transactions: {
+        upsert: [
+          { externalId: "cc-1", accountExternalId: "cc", date: daysAgo(45), amount: -45, currency: "USD", description: "CLOUDCOMPUTE API", merchant: "CloudCompute API", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          { externalId: "cc-2", accountExternalId: "cc", date: daysAgo(38), amount: -120, currency: "USD", description: "CLOUDCOMPUTE API", merchant: "CloudCompute API", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          { externalId: "cc-3", accountExternalId: "cc", date: daysAgo(10), amount: -85, currency: "USD", description: "CLOUDCOMPUTE API", merchant: "CloudCompute API", category: "FOOD_AND_DRINK", paymentChannel: "online" },
+          ...Array.from({ length: 8 }, (_, i) => ({
+            externalId: `esp-m1-${i}`,
+            accountExternalId: "cc",
+            date: daysAgo(35 + i * 2),
+            amount: -(5 + (i % 7)),
+            currency: "USD",
+            description: "CORNER ESPRESSO",
+            merchant: "Corner Espresso",
+            category: "FOOD_AND_DRINK",
+            paymentChannel: "online",
+          })),
+          ...Array.from({ length: 8 }, (_, i) => ({
+            externalId: `esp-m0-${i}`,
+            accountExternalId: "cc",
+            date: daysAgo(2 + i * 2),
+            amount: -(5 + (i % 6)),
+            currency: "USD",
+            description: "CORNER ESPRESSO",
+            merchant: "Corner Espresso",
+            category: "FOOD_AND_DRINK",
+            paymentChannel: "online",
+          })),
+        ],
+      },
+      cursor: { n: 1 },
+    });
+    await syncConnection(connId, "connect");
+
+    const rec = await q.recurring({ direction: "outflow" });
+    assert.equal(rec.streams.length, 1);
+    assert.equal(rec.streams[0].id, "usage:cloudcompute api");
+    assert.equal(rec.streams[0].kind, "usage");
+    assert.equal(rec.streams[0].charge_count, 1);
+    near(rec.monthly_outflow, -125);
+
+    // Overriding CloudCompute API to TRANSFER_OUT excludes its usage stream
+    await setMerchantCategory("CloudCompute API", "TRANSFER_OUT");
+    const recAfter = await q.recurring({ direction: "outflow" });
+    assert.equal(recAfter.streams.length, 0);
+  });
+
+  test("Finding 6b: setMerchantCategory flips transfer & category in agent_transactions and find_recurring, and reverts cleanly", async () => {
+    const connId = await createConnection("fakebank", { externalId: "bank-6b", institution: "Harbor Bank" });
+    const d = daysAgo(5);
+    const next = daysAgo(-15);
+
+    fakeBank.onSync = () => ({
+      accounts: [{ externalId: "chk", name: "Harbor Checking", type: "depository", currency: "USD", current: 3000 }],
+      transactions: {
+        upsert: [
+          { externalId: "t-orbit", accountExternalId: "chk", date: d, amount: -15, currency: "USD", description: "ORBIT CLOUD BACKUP", merchant: "Orbit Cloud Backup", category: "TRANSFER_OUT", categoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER", isTransfer: true },
+          { externalId: "t-gym", accountExternalId: "chk", date: d, amount: -65, currency: "USD", description: "METRO GYM", merchant: "Metro Gym", category: "FOOD_AND_DRINK" },
+        ],
+      },
+      recurring: [
+        { externalId: "r-orbit", accountExternalId: "chk", direction: "outflow", merchant: "Orbit Cloud Backup", description: "ORBIT CLOUD BACKUP", category: "TRANSFER_OUT", frequency: "MONTHLY", averageAmount: -15, lastAmount: -15, lastDate: d, predictedNextDate: next, isActive: true },
+        { externalId: "r-gym", accountExternalId: "chk", direction: "outflow", merchant: "Metro Gym", description: "METRO GYM", category: "FOOD_AND_DRINK", frequency: "MONTHLY", averageAmount: -65, lastAmount: -65, lastDate: d, predictedNextDate: next, isActive: true },
+      ],
+      cursor: { n: 1 },
+    });
+    await syncConnection(connId, "connect");
+
+    // Initially Orbit Cloud Backup is excluded as transfer; Metro Gym shows FOOD_AND_DRINK.
+    let rec = await q.recurring({ direction: "outflow" });
+    assert.deepEqual(rec.streams.map((s) => ({ m: s.merchant, c: s.category })), [{ m: "Metro Gym", c: "FOOD_AND_DRINK" }]);
+
+    // Override Orbit Cloud Backup -> ENTERTAINMENT (spend category flips is_transfer = 0)
+    const r1 = await setMerchantCategory("Orbit Cloud Backup", "ENTERTAINMENT");
+    assert.ok(r1.ruleId);
+    assert.equal(r1.transactions, 1);
+    const [orbitTx] = await T`select category, is_transfer from agent_transactions where merchant = 'Orbit Cloud Backup'`;
+    assert.equal(orbitTx.category, "ENTERTAINMENT");
+    assert.equal(orbitTx.is_transfer, 0);
+
+    // Override Metro Gym -> PERSONAL_CARE
+    const r2 = await setMerchantCategory("Metro Gym", "PERSONAL_CARE");
+    assert.ok(r2.ruleId);
+    assert.equal(r2.transactions, 1);
+    const [gymTx] = await T`select category from agent_transactions where merchant = 'Metro Gym'`;
+    assert.equal(gymTx.category, "PERSONAL_CARE");
+
+    rec = await q.recurring({ direction: "outflow" });
+    assert.deepEqual(
+      rec.streams.map((s) => ({ m: s.merchant, c: s.category })).sort((a, b) => a.m.localeCompare(b.m)),
+      [
+        { m: "Metro Gym", c: "PERSONAL_CARE" },
+        { m: "Orbit Cloud Backup", c: "ENTERTAINMENT" },
+      ],
+    );
+    near(rec.monthly_outflow, -80);
+
+    // Clear Orbit Cloud Backup override -> reverts cleanly to TRANSFER_OUT / is_transfer = 1 and disappears from recurring
+    const cleared = await setMerchantCategory("Orbit Cloud Backup", null);
+    assert.equal(cleared.ruleId, null);
+    assert.equal(cleared.transactions, 1);
+    const [orbitReverted] = await T`select category, is_transfer from agent_transactions where merchant = 'Orbit Cloud Backup'`;
+    assert.equal(orbitReverted.category, "TRANSFER_OUT");
+    assert.equal(orbitReverted.is_transfer, 1);
+
+    rec = await q.recurring({ direction: "outflow" });
+    assert.deepEqual(rec.streams.map((s) => ({ m: s.merchant, c: s.category })), [{ m: "Metro Gym", c: "PERSONAL_CARE" }]);
+    near(rec.monthly_outflow, -65);
   });
 });

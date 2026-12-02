@@ -1,7 +1,8 @@
 // Shared read layer over the agent_* views. Used by both the dashboard and the MCP tools,
 // so humans and agents always see the same numbers. SQLite dialect (D1); amounts come out of the views as dollars.
 import { all, first, inList, raw, sql, type Row, type Sql } from "./db";
-import { isStreamActive, processRecurringStreams, type RawRecurringStream, type StreamTx } from "./recurring";
+import { isStreamActive, processRecurringStreams, type RawRecurringStream, type StreamRule, type StreamTx } from "./recurring";
+import type { RuleAction, RuleMatch } from "./rules";
 import { localDate, prefs } from "./settings";
 
 const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
@@ -305,7 +306,7 @@ const daysBeforeIso = (d: string, days: number) =>
   new Date(Date.parse(d + "T00:00:00Z") - days * 86400_000).toISOString().slice(0, 10);
 
 export async function recurring(o: { direction?: "outflow" | "inflow"; active_only?: boolean } = {}) {
-  const [{ today, daysAgo: isoDaysAgo }, rawStreams, invRows] = await Promise.all([
+  const [{ today, daysAgo: isoDaysAgo }, rawStreams, invRows, inTotalsAccounts, ruleRows] = await Promise.all([
     dates(),
     all<RawRecurringStream>(sql`
       select r.id, r.direction, r.merchant, r.description, r.category, r.frequency,
@@ -326,26 +327,46 @@ export async function recurring(o: { direction?: "outflow" | "inflow"; active_on
       from fin_accounts a
       join fin_connections c on c.id = a.connection_id
       where a.type = 'investment' and c.status <> 'disconnected'`),
+    all<{ id: string; name: string | null }>(sql`
+      select id, name from fin_accounts
+      where not hidden and coalesce(currency, ${BASE_CURRENCY}) = ${BASE_CURRENCY}`),
+    all<{ match: string; action: string }>(sql`
+      select match, action from fin_rules where enabled = 1 order by priority, created_at, id`),
   ]);
 
-  if (!rawStreams.length) return { streams: [], monthly_outflow: 0, monthly_inflow: 0 };
+  if (o.direction === "inflow" && !rawStreams.length) return { streams: [], monthly_outflow: 0, monthly_inflow: 0 };
 
   const relevantStreams = o.active_only !== false ? rawStreams.filter((r) => isStreamActive(r, today)) : rawStreams;
-  const accountIds = [...new Set(relevantStreams.map((r) => r.account_id).filter((id): id is string => !!id))];
   const lastDates = relevantStreams.map((r) => r.last_date).filter((d): d is string => !!d).sort();
   const minCutoff = isoDaysAgo(120);
   const maxCutoff = isoDaysAgo(400);
   const earliestNeeded = lastDates.length ? daysBeforeIso(lastDates[0], 7) : minCutoff;
   const cutoff = earliestNeeded < maxCutoff ? maxCutoff : earliestNeeded < minCutoff ? earliestNeeded : minCutoff;
 
-  const recentTransactions = accountIds.length
-    ? await all<StreamTx>(sql`
+  const accountNames = new Map(inTotalsAccounts.map((a) => [a.id, a.name]));
+  const inTotalsIds = inTotalsAccounts.map((a) => a.id);
+  const txRows = inTotalsIds.length
+    ? await all<Omit<StreamTx, "account" | "in_totals">>(sql`
         select account_id, date, amount_cents / 100.0 as amount, merchant, description,
+               coalesce(category_user, category_rule, category_provider, 'UNCATEGORIZED') as category,
+               category_user, category_rule, category_provider, category_detailed, payment_channel, pending,
                coalesce(is_transfer_rule, is_transfer) as is_transfer, is_transfer_rule
         from fin_transactions
-        where account_id in ${inList(accountIds)} and date >= ${cutoff}
+        where account_id in ${inList(inTotalsIds)}
+          and date >= ${cutoff}
+          and (currency is null or currency = ${BASE_CURRENCY})
         order by date desc`)
     : [];
+  const recentTransactions: StreamTx[] = txRows.map((t) => ({
+    ...t,
+    account: accountNames.get(t.account_id) ?? null,
+    in_totals: true,
+  }));
+
+  const rules: StreamRule[] = ruleRows.map((r) => ({
+    match: JSON.parse(r.match) as RuleMatch,
+    action: JSON.parse(r.action) as RuleAction,
+  }));
 
   const investmentInstitutions = [
     ...new Set(invRows.flatMap((r) => [r.account_name, r.institution_name].filter((s): s is string => !!s?.trim()))),
@@ -357,6 +378,7 @@ export async function recurring(o: { direction?: "outflow" | "inflow"; active_on
     activeOnly: o.active_only,
     investmentInstitutions,
     recentTransactions,
+    rules,
   });
 }
 
