@@ -1,5 +1,6 @@
 // Owner-session write path for per-transaction choices (K1): manual category and review state. Never exposed through
-// MCP or the agent views; callers are owner-authenticated web routes only. Sync never writes category_user or reviewed_at.
+// MCP or the agent views; callers are owner-authenticated web routes only. Sync never writes category_user, and sets
+// reviewed_at on insert only during an account's first transaction import (updates never overwrite reviewed_at).
 //
 // Both setters take at most MAX_BATCH items, reject duplicate ids, report ids that do not exist in `unknown` (skipped),
 // and return `previous` (the values just before the write) so the UI can offer undo. Every write of one call is one
