@@ -150,7 +150,14 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
     setOpenPopId((cur) => (cur === row.id ? null : row.id));
   };
 
-  const applyCategoryToRow = async (row: TxLedgerRow, key: string | null, applyMerchant: boolean) => {
+  type ActionResult = { ok: true; undo: () => Promise<void>; message: string } | { ok: false };
+
+  const applyCategoryToRow = async (
+    row: TxLedgerRow,
+    key: string | null,
+    applyMerchant: boolean,
+    opts?: { silent?: boolean },
+  ): Promise<ActionResult> => {
     setBusy(true);
     setOpenPopId(null);
     try {
@@ -159,11 +166,18 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
         const prevById = new Map(rows.filter((r) => r.merchant === row.merchant).map((r) => [r.id, r.category]));
         setRows((cur) => cur.map((r) => (r.merchant === row.merchant ? { ...r, category: key } : r)));
         const label = catLookup.label(key);
-        showToast(`Always categorising ${row.merchant} as ${label}.`, async () => {
+        const message = `Always categorising ${row.merchant} as ${label}.`;
+        const undo = async () => {
           await postJson("/actions/merchant-category", { merchant: row.merchant, category: null });
           setRows((cur) => cur.map((r) => (prevById.has(r.id) ? { ...r, category: prevById.get(r.id) ?? null } : r)));
-          setToast(null);
-        });
+        };
+        if (!opts?.silent) {
+          showToast(message, async () => {
+            await undo();
+            setToast(null);
+          });
+        }
+        return { ok: true, undo, message };
       } else {
         const res = await postJson<{ previous: { id: string; key: string | null }[] }>("/actions/transactions/category", {
           items: [{ id: row.id, key }],
@@ -172,21 +186,34 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
         const nextDisplay = key ?? "UNCATEGORIZED";
         setRows((cur) => cur.map((r) => (r.id === row.id ? { ...r, category: nextDisplay } : r)));
         const label = key ? catLookup.label(key) : "Uncategorized";
-        showToast(`${row.merchant} moved to ${label}.`, async () => {
+        const message = `${row.merchant} moved to ${label}.`;
+        const undo = async () => {
           await postJson("/actions/transactions/category", { items: res.previous });
           setRows((cur) => cur.map((r) => (r.id === row.id ? { ...r, category: oldDisplay } : r)));
-          setToast(null);
-        });
+        };
+        if (!opts?.silent) {
+          showToast(message, async () => {
+            await undo();
+            setToast(null);
+          });
+        }
+        return { ok: true, undo, message };
       }
     } catch (e) {
       showToast((e as Error).message);
+      return { ok: false };
     } finally {
       setBusy(false);
     }
   };
 
-  const toggleReviewedIds = async (ids: string[], reviewed: boolean, message: string) => {
-    if (!ids.length) return;
+  const toggleReviewedIds = async (
+    ids: string[],
+    reviewed: boolean,
+    message: string,
+    opts?: { silent?: boolean },
+  ): Promise<ActionResult> => {
+    if (!ids.length) return { ok: false };
     setBusy(true);
     try {
       const res = await postJson<{ previous: { id: string; reviewed_at: string | null }[] }>("/actions/transactions/reviewed", {
@@ -197,16 +224,23 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
       const idSet = new Set(ids);
       const prevMap = new Map(res.previous.map((p) => [p.id, p.reviewed_at]));
       setRows((cur) => cur.map((r) => (idSet.has(r.id) ? { ...r, reviewedAt: reviewed ? nowIso : null } : r)));
-      showToast(message, async () => {
+      const undo = async () => {
         const toTrue = res.previous.filter((p) => p.reviewed_at !== null).map((p) => p.id);
         const toFalse = res.previous.filter((p) => p.reviewed_at === null).map((p) => p.id);
         if (toTrue.length) await postJson("/actions/transactions/reviewed", { ids: toTrue, reviewed: true });
         if (toFalse.length) await postJson("/actions/transactions/reviewed", { ids: toFalse, reviewed: false });
         setRows((cur) => cur.map((r) => (prevMap.has(r.id) ? { ...r, reviewedAt: prevMap.get(r.id) ?? null } : r)));
-        setToast(null);
-      });
+      };
+      if (!opts?.silent) {
+        showToast(message, async () => {
+          await undo();
+          setToast(null);
+        });
+      }
+      return { ok: true, undo, message };
     } catch (e) {
       showToast((e as Error).message);
+      return { ok: false };
     } finally {
       setBusy(false);
     }
@@ -248,6 +282,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const inEditable = !!target && (
         target.tagName === "INPUT" ||
@@ -280,11 +315,13 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
         e.preventDefault();
         setFocusIdx((cur) => (cur === null ? 0 : Math.max(0, cur - 1)));
       } else if (key === "c") {
+        if (busy) return;
         e.preventDefault();
         const idx = focusIdx ?? 0;
         const row = rows[idx];
         if (row) openPopoverFor(row, idx);
       } else if (key === "r") {
+        if (busy) return;
         const idx = focusIdx ?? 0;
         const row = rows[idx];
         if (row && !row.pending && !row.isTransfer) {
@@ -293,6 +330,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
           void toggleReviewedIds([row.id], next, next ? `Marked ${row.merchant} reviewed.` : `Marked ${row.merchant} unreviewed.`);
         }
       } else if (key === "x") {
+        if (busy) return;
         const idx = focusIdx ?? 0;
         const row = rows[idx];
         if (row) {
@@ -304,7 +342,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [rows, focusIdx, openPopId, sheetRowId, bulkCatOpen, selectedIds]);
+  }, [rows, focusIdx, openPopId, sheetRowId, bulkCatOpen, selectedIds, busy]);
 
   const byDay = new Map<string, { row: TxLedgerRow; idx: number }[]>();
   if (props.byDate) {
@@ -340,9 +378,11 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
             e.preventDefault();
             setPopActiveIdx((i) => Math.max(0, i - 1));
           } else if (e.key === "Enter" && activeEntry) {
+            if (busy) return;
             e.preventDefault();
             void applyCategoryToRow(row, activeEntry.key, alwaysMerchant);
           } else if (!popFilter && /^[1-9]$/.test(e.key)) {
+            if (busy) return;
             const match = menuItems.find((m) => m.shortcut === e.key);
             if (match) {
               e.preventDefault();
@@ -373,7 +413,8 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
                 <button
                   type="button"
                   className={`pi${i === popActiveIdx ? " is-active" : ""}`}
-                  onClick={() => void applyCategoryToRow(row, item.key, alwaysMerchant)}
+                  disabled={busy}
+                  onClick={() => { if (!busy) void applyCategoryToRow(row, item.key, alwaysMerchant); }}
                 >
                   {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
                   {item.key ? <CategoryChip category={item.key} lookup={catLookup} /> : <span>{item.label}</span>}
@@ -416,7 +457,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
         <td className="sel">
           <button
             type="button"
-            className={`check${isSel ? " is-on" : ""}`}
+            className={`tx-check${isSel ? " is-on" : ""}`}
             aria-label={`Select ${row.merchant}`}
             aria-pressed={isSel}
             onClick={() => {
@@ -442,7 +483,9 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
             type="button"
             className={`trig${isOpen ? " is-open" : ""}`}
             aria-expanded={isOpen}
+            disabled={busy}
             onClick={(e) => {
+              if (busy) return;
               const td = (e.currentTarget as HTMLElement).closest("td") as HTMLTableCellElement | null;
               openPopoverFor(row, idx, td);
             }}
@@ -591,7 +634,8 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
                     key={item.key ?? "__clear"}
                     type="button"
                     className="pi"
-                    onClick={() => void applyBulkCategory(item.key)}
+                    disabled={busy}
+                    onClick={() => { if (!busy) void applyBulkCategory(item.key); }}
                   >
                     {item.key ? <CategoryChip category={item.key} lookup={catLookup} /> : <span>{item.label}</span>}
                   </button>
@@ -655,12 +699,12 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
             </div>
             {sheetCatKey !== null ? (
               <label className="sheet-sw">
-                <input
-                  type="checkbox"
+                <button
+                  type="button"
+                  role="switch"
                   className="switch"
-                  aria-checked={sheetAlways}
-                  checked={sheetAlways}
-                  onChange={(e) => setSheetAlways((e.currentTarget as HTMLInputElement).checked)}
+                  aria-checked={sheetAlways ? "true" : "false"}
+                  onClick={() => setSheetAlways((v) => !v)}
                 />
                 <span>Always use {catLookup.label(sheetCatKey)} for this merchant</span>
               </label>
@@ -674,10 +718,23 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
                   const target = sheetRow;
                   const cat = sheetCatKey;
                   const always = sheetAlways;
-                  setSheetRowId(null);
-                  await applyCategoryToRow(target, cat, always);
+                  const catRes = await applyCategoryToRow(target, cat, always, { silent: true });
+                  if (!catRes.ok) return;
                   if (!target.pending && !target.isTransfer && !target.reviewedAt) {
-                    await toggleReviewedIds([target.id], true, `Saved and marked ${target.merchant} reviewed.`);
+                    const revRes = await toggleReviewedIds([target.id], true, "Saved and marked reviewed.", { silent: true });
+                    if (!revRes.ok) return;
+                    setSheetRowId(null);
+                    showToast("Saved and marked reviewed.", async () => {
+                      await revRes.undo();
+                      await catRes.undo();
+                      setToast(null);
+                    });
+                  } else {
+                    setSheetRowId(null);
+                    showToast(catRes.message, async () => {
+                      await catRes.undo();
+                      setToast(null);
+                    });
                   }
                 }}
               >
@@ -691,8 +748,8 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
                   const target = sheetRow;
                   const cat = sheetCatKey;
                   const always = sheetAlways;
-                  setSheetRowId(null);
-                  await applyCategoryToRow(target, cat, always);
+                  const catRes = await applyCategoryToRow(target, cat, always);
+                  if (catRes.ok) setSheetRowId(null);
                 }}
               >
                 Save
@@ -722,7 +779,17 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
           <IconCheck />
           <span>{toast.message}</span>
           {toast.undo ? (
-            <button type="button" className="btn-link" onClick={() => void toast.undo?.()}>
+            <button
+              type="button"
+              className="btn-link"
+              onClick={async () => {
+                try {
+                  await toast.undo?.();
+                } catch (e) {
+                  showToast((e as Error).message);
+                }
+              }}
+            >
               Undo
             </button>
           ) : null}
