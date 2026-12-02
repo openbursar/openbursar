@@ -1,5 +1,6 @@
 // Every island, imported for its side effect (each registers itself in ./island.tsx). Imported by the client entry.
 import "./client";
+import "./connect-ai";
 import "./connect-form";
 import "./add-passkey";
 import "./csv-import";

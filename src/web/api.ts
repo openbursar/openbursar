@@ -3,9 +3,11 @@
 //   self-authenticating (no session): /api/webhooks/:provider (provider signature), /api/cron/connection (bearer token)
 import { Hono } from "hono";
 import { ZodError } from "zod";
+import { listGrants } from "@/lib/auth/grants";
 import { decrypt, safeEqual } from "@/lib/crypto";
 import { exec, first, sql } from "@/lib/db";
 import { jsonError, UUID_RE } from "@/lib/http";
+import { authEnv } from "@/lib/owner";
 import { getProvider, providerCtx, ProviderError } from "@/lib/providers";
 import { createConnection, cronToken, disconnectConnection, syncAll } from "@/lib/sync";
 import { CsvError, MAX_BYTES } from "@/lib/csv/parse";
@@ -15,6 +17,12 @@ import { background, body, type WebEnv } from "./ctx";
 
 // ---------- owner-only ----------
 export const ownerApi = new Hono<WebEnv>();
+
+/** List active OAuth grants for connected AI assistants. */
+ownerApi.get("/connect/grants", async (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ grants: await listGrants(authEnv()) });
+});
 
 /** Start connecting (widget providers return a token, e.g. a Plaid Link token).
  *  body: { connection_id?: uuid (repair an existing connection), options?: {...} } */

@@ -7,6 +7,7 @@ import { relativeTime } from "@/lib/format";
 import { ActionButton, CopyField, PlaidLinkButton, SyncPoller } from "../islands/client";
 import { PlaidKeysForm } from "../islands/setup-forms";
 import { ProviderConnectForm, providerName } from "./provider-forms";
+import { ConnectAiLink, mcpUrl } from "./connect-ai";
 import { IconCheck, IconWarn } from "./icons";
 import { SETUP_STEP_TITLES } from "./setup-steps";
 
@@ -96,8 +97,8 @@ export async function SetupChecklist({ signedIn, site }: { signedIn: boolean; si
       aside: data.mcp ? `last used ${relativeTime(data.mcp.at)}` : undefined,
       detail: <>
         <p>Add this address to your AI assistant as a custom connector. Claude Duet, dots in ChatGPT, Muse, Claude, ChatGPT and other MCP clients all work. You'll be asked to approve it with your passkey.</p>
-        <CopyField value={`${site}/api/mcp`} />
-        <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a>{" · "}<a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/connect-your-assistant.md" rel="noreferrer" target="_blank">Steps for each assistant</a></p>
+        <CopyField value={mcpUrl(site)} />
+        <p className="help">Try asking: &ldquo;Give me an overview of my finances.&rdquo; <a className="card-link" href="/settings#ai">More options</a>{" · "}<ConnectAiLink /></p>
       </>,
     });
   }

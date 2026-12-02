@@ -15,6 +15,7 @@ import { pluginConfigApi } from "./plugin-config";
 import type { C, WebEnv } from "./ctx";
 import { render } from "./layout";
 import { AppShell } from "./shell";
+import { ConnectAiPage } from "./pages/connect";
 import { ConsentPage } from "./pages/consent";
 import { ImportPage } from "./pages/import";
 import { InvestmentsPage } from "./pages/investments";
@@ -79,6 +80,7 @@ export function createWeb() {
   web.get("/spending", appPage("Spending", SpendingPage));
   web.get("/investments", appPage("Investments", InvestmentsPage));
   web.get("/settings", appPage("Settings", SettingsPage));
+  web.get("/settings/connect", appPage("Connect your AI", ConnectAiPage));
   web.get("/settings/import", appPage("Import CSV", ImportPage));
   web.get("/setup", barePage("Setup", SetupPage, { auth: true }));
   web.get("/login", barePage("Sign in", LoginPage, { auth: false }));
