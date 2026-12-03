@@ -1485,6 +1485,6 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-grid > .sp-trend .col-chart .chart-y, .sp-grid > .sp-trend .col-chart .chart-plot { height:auto; min-height:250px; }
 }
 @media (min-width:1360px) and (max-width:1439px) {
-  /* 12 labels no longer fit side by side: every second one (JAN, MAR, ...) */
-  .sp-trend .col-x span:nth-child(even) { visibility:hidden; }
+  /* 12 labels no longer fit side by side: every second one, counted back from the current month (..., AUG, OCT, DEC) */
+  .sp-trend .col-x span:nth-child(odd) { visibility:hidden; }
 }
