@@ -71,13 +71,20 @@ function runUpdater(
   extraEnv: Record<string, string | undefined> = {},
   args: string[] = []
 ) {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  // Run with a controlled environment: CI exports GITHUB_* and workflow vars that
+  // would send the script down its GitHub Actions paths. Tests opt in via extraEnv.
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("GITHUB_") || key.startsWith("RUNNER_") || key === "CI" || key === "REF_TYPE" || key === "HAS_UPDATE_TOKEN" || key === "UPDATE_TOKEN") {
+      delete env[key];
+    }
+  }
+  Object.assign(env, {
     UPSTREAM_URL: fixture.upstreamBare,
     UPSTREAM_REF: "release",
     TARGET_BRANCH: "main",
     STEP_SUMMARY: fixture.summaryFile,
-  };
+  });
   for (const [key, value] of Object.entries(extraEnv)) {
     if (value === undefined) {
       delete env[key];
