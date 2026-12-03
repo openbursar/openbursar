@@ -135,3 +135,9 @@ export function initials(name: string | null | undefined) {
   const w = (name ?? "?").replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean);
   return ((w[0]?.[0] ?? "?") + (w[1]?.[0] ?? w[0]?.[1] ?? "")).toUpperCase();
 }
+
+/** January 1st (YYYY-MM-DD) of the household-local year containing `now`. */
+export function localYearStart(timezone: string, now: Date = new Date()): string {
+  const y = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric" }).format(now);
+  return `${y}-01-01`;
+}

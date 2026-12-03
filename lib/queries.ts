@@ -3,6 +3,7 @@
 import { all, first, inList, raw, sql, type Row, type Sql } from "./db";
 import { isStreamActive, processRecurringStreams, type RawRecurringStream, type StreamRule, type StreamTx } from "./recurring";
 import type { RuleAction, RuleMatch } from "./rules";
+import { localYearStart } from "./format";
 import { localDate, prefs } from "./settings";
 
 const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
@@ -306,6 +307,23 @@ export async function investmentActivity(o: { start_date?: string; end_date?: st
       ${o.account_id ? sql`and account_id = ${o.account_id}` : sql``}
     order by date desc limit ${limit + 1}`);
   return { activity: rows.slice(0, limit), truncated: rows.length > limit };
+}
+
+/**
+ * Dividends paid this household-local calendar year (base currency, visible accounts). Reinvestment legs are not counted
+ * again. `total` is 0 when there is investment activity but no dividend this year, and null only when no visible account
+ * has any investment transaction (unknown). `now` is for tests.
+ */
+export async function dividendIncome(o: { now?: Date } = {}) {
+  const { timezone } = await prefs();
+  const start = localYearStart(timezone, o.now);
+  const isDiv = sql`lower(coalesce(subtype, '')) like '%dividend%' and lower(coalesce(subtype, '')) not like '%reinvest%'`;
+  const row = await first<{ total: number | null; n: number }>(sql`
+    select round(sum(case when date >= ${start} and ${isDiv} and (currency is null or currency = ${BASE_CURRENCY}) then amount_cents end) / 100.0, 2) as total,
+           count(*) as n
+    from fin_investment_transactions
+    where ${accountInTotals("account_id")}`);
+  return { start_date: start, total: row?.n ? Number(row.total ?? 0) : null };
 }
 
 // ---------- recurring ----------

@@ -2,7 +2,7 @@ import type { C } from "../ctx";
 import { benchmarkSeries, type BenchmarkSeries } from "@/lib/benchmark";
 import { portfolioReturnSeries, type PortfolioReturnResult } from "@/lib/portfolio-return";
 import * as q from "@/lib/queries";
-import { prefs } from "@/lib/settings";
+import { localDate, prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
 import { alignBenchmarkComparison } from "../../ui/benchmark";
 import { formatSinceMonth, InvestmentsChart } from "../../ui/benchmark-chart";
@@ -38,13 +38,18 @@ function renderGainCell(gain: number | null, currency: string) {
   );
 }
 
-export async function InvestmentsPage(_c: C) {
-  const { baseCurrency: cur } = await prefs();
-  const [pos, byType, hist, act] = await Promise.all([
+const RANGES = [["1m", 30], ["3m", 91], ["6m", 182], ["1y", 365], ["all", 100000]] as const;
+const DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const formatSinceDay = (d: string) => { const t = new Date(`${d}T00:00:00Z`); return Number.isNaN(t.getTime()) ? null : DAY_FMT.format(t); };
+
+export async function InvestmentsPage(c: C) {
+  const { baseCurrency: cur, timezone } = await prefs();
+  const [pos, byType, hist, act, divs] = await Promise.all([
     q.holdings(),
     q.holdings({ group_by: "security_type" }),
     q.portfolioHistory({ interval: "day" }),
     q.investmentActivity({ limit: 8 }),
+    q.dividendIncome(),
   ]);
 
   if (!pos.rows.length) {
@@ -61,9 +66,16 @@ export async function InvestmentsPage(_c: C) {
   }
 
   const series = hist.series.map((p) => ({ date: String(p.date), value: Number(p.value) }));
-  const yearAgo = series.find((p) => p.date >= new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10));
-  const yearSlice = yearAgo ? series.filter((p) => p.date >= yearAgo.date) : [];
-  const chartSeries = yearSlice.length >= 2 ? yearSlice : series;
+  const range = RANGES.find(([k]) => k === c.req.query("range"))?.[0] ?? "1y";
+  const days = RANGES.find(([k]) => k === range)![1];
+  const today = localDate(timezone);
+  const cutoff = localDate(timezone, -days);
+  const inRange = series.filter((p) => p.date >= cutoff);
+  // A range with fewer than two points cannot draw a line: show the full history and mark ALL, not the range asked for.
+  const shortRange = inRange.length < 2;
+  const chartSeries = shortRange ? series : inRange;
+  const activeRange = shortRange ? "all" : range;
+  const sinceLabel = (d: string) => (range === "1m" || range === "3m" ? formatSinceDay(d) : formatSinceMonth(d));
   let bench: BenchmarkSeries | null = null;
   let portfolioReturn: PortfolioReturnResult | null = null;
   if (chartSeries.length >= 2) {
@@ -91,7 +103,7 @@ export async function InvestmentsPage(_c: C) {
       : pts[0].value > 0
         ? ((pts[pts.length - 1].value / pts[0].value) - 1) * 100
         : 0;
-    const startLabel = formatSinceMonth(aligned ? aligned.portfolio[0].date : pts[0].date);
+    const startLabel = sinceLabel(aligned ? aligned.portfolio[0].date : pts[0].date);
     lede = `Time-weighted return ${percent(twrPct, { sign: true, digits: 1 })}${startLabel ? ` since ${startLabel}` : ""}.`;
   } else if (chartSeries.length >= 2) {
     const endPt = chartSeries[chartSeries.length - 1];
@@ -99,8 +111,8 @@ export async function InvestmentsPage(_c: C) {
     const startPt = (alignedStartDate ? chartSeries.find((p) => p.date === alignedStartDate) : undefined) ?? chartSeries[0];
     const change = endPt.value - startPt.value;
     const spanDays = (Date.parse(`${endPt.date}T00:00:00Z`) - Date.parse(`${startPt.date}T00:00:00Z`)) / 86400_000;
-    const startLabel = spanDays < 330 ? formatSinceMonth(startPt.date) : null;
-    const periodPhrase = startLabel ? `since ${startLabel}` : "over the past year";
+    const startLabel = sinceLabel(startPt.date);
+    const periodPhrase = startLabel && (spanDays < 330 || spanDays > 400) ? `since ${startLabel}` : "over the past year";
     lede =
       Math.round(change) === 0
         ? `No change ${periodPhrase}.`
@@ -108,6 +120,14 @@ export async function InvestmentsPage(_c: C) {
   }
   const total = Number(pos.total_value);
   const { totalCostBasis, unrealizedGain: portfolioGain, noBasisCount: noBasis } = summarizePortfolioTotals(pos.rows);
+
+  // Live value minus the last snapshot taken before today. Deposits, withdrawals and account changes are in it.
+  const baseSnap = [...series].reverse().find((p) => p.date < today) ?? null;
+  const snapChange = baseSnap ? total - baseSnap.value : null;
+  const snapPct = snapChange != null && baseSnap && baseSnap.value > 0 ? (snapChange / baseSnap.value) * 100 : null;
+  const snapGain = snapChange != null ? formatGainLoss(snapChange, { currency: cur, whole: true }) : null;
+  const gainPct = portfolioGain != null && totalCostBasis ? (portfolioGain / totalCostBasis) * 100 : null;
+  const asOf = pos.rows.map((r) => (r.as_of ? String(r.as_of).slice(0, 10) : "")).sort().pop() || null;
 
   const heroFormatted = moneyWhole(total, { currency: cur });
   const heroCls = heroSizeClass(heroFormatted);
@@ -137,9 +157,9 @@ export async function InvestmentsPage(_c: C) {
 
   return (
     <>
-      <PageHead title="Investments" />
+      <PageHead title="Investments" eyebrow={asOf ? `Holdings as of ${plainDate(asOf)}` : undefined} />
 
-      <section className="sec is-strong">
+      <section className="sec is-strong iv-top">
         <div className="sec-m">
           <h2 className="lab">Portfolio value</h2>
           {lede ? <p className="said">{lede}</p> : null}
@@ -150,6 +170,15 @@ export async function InvestmentsPage(_c: C) {
               {heroFormatted}
             </div>
           </div>
+          {series.length >= 14 ? (
+            <nav className="ranges iv-rng" aria-label="Range">
+              {RANGES.map(([k]) => (
+                <a key={k} href={`/investments?range=${k}`} aria-current={k === activeRange ? "true" : undefined}>
+                  {k.toUpperCase()}
+                </a>
+              ))}
+            </nav>
+          ) : null}
           <InvestmentsChart series={chartSeries} currency={cur} bench={bench} portfolioReturn={portfolioReturn} />
           <dl className="figs n2 iv-figs">
             <div>
@@ -159,12 +188,25 @@ export async function InvestmentsPage(_c: C) {
             <div>
               <dt className="lab">Unrealized gain</dt>
               <dd className={gainToneClass(totalGainFmt.tone)}>{totalGainFmt.text}</dd>
+              {gainPct != null ? <dd className="sub desk-only">{percent(gainPct, { sign: true, digits: 1 })} on cost basis</dd> : null}
+            </div>
+            {snapGain && baseSnap ? (
+              <div className="desk-only">
+                <dt className="lab">Change since {plainDate(baseSnap.date, { today })}</dt>
+                <dd className={gainToneClass(snapGain.tone)}>{snapGain.text}</dd>
+                <dd className="sub">{snapPct != null ? `${percent(snapPct, { sign: true, digits: 2 })}, ` : ""}including transfers and account changes</dd>
+              </div>
+            ) : null}
+            <div className="desk-only">
+              <dt className="lab">Dividends this year</dt>
+              <dd>{divs.total != null ? moneyWhole(divs.total, { currency: cur }) : "—"}</dd>
             </div>
           </dl>
         </div>
       </section>
 
-      <section className="sec">
+      <div className={`iv-grid${act.activity.length ? "" : " no-act"}`}>
+      <section className="sec iv-mix">
         <div className="sec-m"><h2 className="lab">Mix</h2></div>
         <div className="sec-b">
           <div className="sec-h">
@@ -213,7 +255,7 @@ export async function InvestmentsPage(_c: C) {
         </div>
       </section>
 
-      <section className="sec">
+      <section className="sec iv-holdings">
         <div className="sec-m"><h2 className="lab">Positions</h2></div>
         <div className="sec-b">
           <div className="sec-h"><h2>Holdings</h2></div>
@@ -329,7 +371,7 @@ export async function InvestmentsPage(_c: C) {
       </section>
 
       {act.activity.length > 0 ? (
-        <section className="sec">
+        <section className="sec iv-act">
           <div className="sec-m"><h2 className="lab">Activity</h2></div>
           <div className="sec-b">
             <div className="sec-h"><h2>Recent activity</h2></div>
@@ -357,6 +399,7 @@ export async function InvestmentsPage(_c: C) {
           </div>
         </section>
       ) : null}
+      </div>
     </>
   );
 }
