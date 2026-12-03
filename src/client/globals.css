@@ -146,9 +146,15 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 
 .sync { display:flex; align-items:center; gap:8px; font-size:12px; line-height:16px; color:var(--text-2); }
 
-.page-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:16px; flex-wrap:wrap; }
-.page-eyebrow { display:block; margin-bottom:10px; }
-.page-head h1 { font:500 28px/1.15 var(--font-display); letter-spacing:-.015em; font-variation-settings:"opsz" 96; }
+/* The shared page head (spec-desk-frame §3): small-caps label over the title, actions at the right, a rule under. */
+.page-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; padding:26px 0 18px; margin-bottom:16px; border-bottom:1px solid var(--rs); flex-wrap:wrap; }
+.page-eyebrow { display:block; margin-bottom:8px; }
+.page-head h1 { font:500 34px/1.05 var(--font-display); letter-spacing:-.015em; font-variation-settings:"opsz" 96; }
+.page-head + .sec, .page-head + .card { border-top:0; }
+@media (max-width:720px) {
+  .page-head { padding:24px 0 14px; border-bottom:0; }
+  .page-head h1 { font-size:38px; }
+}
 .page-head p { font-size:13px; }
 .page-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 
@@ -193,6 +199,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .sec-h h2 { font:500 22px/1.2 var(--font-display); letter-spacing:-.005em; font-variation-settings:"opsz" 36; }
 .sec-h .meta { font:400 14px var(--font-sans); color:var(--text-2); font-variant-numeric:tabular-nums lining-nums; }
 .sec-h > a:only-child, .sec-h > .btn:only-child { margin-left:auto; }
+.dash-q .sec-h > a { margin-left:auto; }
 .hero-row { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
 .hero-chart { margin-top:20px; }
 .sp-more { margin-top:14px; }
@@ -1148,4 +1155,100 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .rail-nav a, .rail-group li a { transition:background-color 120ms ease, color 120ms ease; }
+}
+
+/* ---------- Desk Overview grid (spec-desk-frame §4): 1100px and up. Below that the sections stack as before. ---------- */
+/* DOM order is the desk reading order; below 1100px the stack keeps its older order through a flex column */
+.ov-grid { display:flex; flex-direction:column; }
+.ov-grid > .b-nw { order:1; } .ov-grid > .b-notice { order:2; } .ov-grid > .b-rev { order:3; } .ov-grid > .b-sum { order:4; }
+.ov-grid > .b-acct { order:5; } .ov-grid > .b-month { order:6; } .ov-grid > .b-bills { order:7; } .ov-grid > .b-recent { order:8; }
+.bills-foot { display:none; }
+.desk-show { display:none; }
+@media (min-width:721px) {
+  .page-head ~ .ov-grid > .b-nw { border-top:0; }
+}
+@media (min-width:721px) and (max-width:960px) {
+  /* narrow half-width chart: drop the second-last x label so it cannot touch the last */
+  .b-month .chart-x span:nth-last-child(2) { display:none; }
+}
+@media (min-width:1100px) {
+  .page-head { margin-bottom:0; }
+  .desk-col main.wrap { padding-top:0; }
+  .desk-show { display:inline; }
+  .b-month .chart { padding-right:0; }
+  /* pinned saved-query sections: no margin label or indent, heading like the other sections, table across the main area */
+  .dash-q > .sec { display:block; padding:22px 0 26px; }
+  .dash-q > .sec > .sec-m { display:none; }
+  .dash-q .sec-h h2.desk-show { display:block; font-size:20px; }
+  .ov-grid { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); }
+  .ov-grid > .sec { order:0; }
+  .ov-grid > .sec { display:block; grid-column:1 / -1; padding:22px 0 26px; border-top:1px solid var(--hair); }
+  .ov-grid > .sec > .sec-m { display:none; }
+  .ov-grid > .desk-hide { display:none; }
+  .ov-grid > .b-notice { border-top:0; padding:14px 0; }
+  .ov-grid > .b-sum { padding:20px 0 22px; }
+  .ov-grid.has-notice > .b-nw { border-top:1px solid var(--hair); }
+
+  /* notice: one line */
+  .b-notice .banner { margin:0; flex-wrap:nowrap; }
+  .b-notice .banner-body { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* net worth, sideways */
+  .ov-grid > .b-nw { display:grid; grid-template-columns:300px 1px minmax(0,1fr); grid-template-rows:auto auto auto 1fr auto auto; column-gap:32px; padding:24px 0 26px; }
+  .b-nw::before { content:""; grid-column:2; grid-row:1 / -1; background:var(--hair-2); }
+  .ov-grid > .b-nw > .sec-m, .b-nw > .sec-b, .b-nw .hero-row { display:contents; }
+  .b-nw > .sec-m .lab { grid-column:1; grid-row:1; align-self:center; padding:0; }
+  .b-nw .hero-fig { grid-column:1; grid-row:2; font-size:64px; margin:6px 0 0 -3px; }
+  .b-nw .hero-fig.is-7 { font-size:56px; }
+  .b-nw .hero-fig.is-8 { font-size:48px; }
+  .b-nw > .sec-m .said { grid-column:1; grid-row:3; margin-top:10px; font-size:17px; }
+  .b-nw .figs { grid-column:1; grid-row:5; display:block; padding:0; margin:20px 0 0; border-top:0; }
+  .b-nw .figs > * { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:8px 0 7px; border-left:0; border-top:1px solid var(--hair); }
+  .b-nw .figs > :first-child { border-top:1px solid var(--rs); padding-left:0; }
+  .b-nw .figs dt { min-height:0; }
+  .b-nw .figs dd { font-size:20px; margin-top:0; }
+  .b-nw .help { grid-column:1; grid-row:6; }
+  .b-nw .ranges { grid-column:3; grid-row:1; justify-self:end; }
+  .b-nw .chart, .b-nw .chart-empty { grid-column:3; grid-row:2 / -1; }
+  .b-nw .chart { --chart-h:230px !important; align-self:start; margin-top:8px; }
+  .b-nw .chart-empty { align-self:stretch; height:auto; min-height:120px; }
+
+  /* summary */
+  .b-sum .figs { margin-top:0; padding-top:0; border-top:0; }
+  .b-sum .figs dt { min-height:0; }
+
+  /* three columns: gutter 32px with a rule in it */
+  .ov-grid > .b-col { grid-column:span 2; padding-left:16px; padding-right:16px; border-left:1px solid var(--hair-2); }
+  .ov-grid.cols-2 > .b-col { grid-column:span 3; }
+  .ov-grid.cols-1 > .b-col { grid-column:1 / -1; }
+  .ov-grid > .b-col-first { padding-left:0; border-left:0; }
+  .ov-grid > .b-col-last { padding-right:0; }
+  .b-col .sec-h { gap:12px; margin-bottom:10px; }
+  .b-col .sec-h h2, .b-month .sec-h h2 { font-size:20px; white-space:nowrap; }
+  .b-col .sec-h .meta { font-size:13px; white-space:nowrap; }
+  .b-bills .led > li:nth-child(n+5) { display:none; }
+
+  /* two columns: cash flow | spending, charts 140px */
+  .b-month .duo { gap:0; }
+  .b-month .duo > div { padding:0 16px 0 0; min-width:0; }
+  .b-month .duo > :nth-child(2) { padding:0 0 0 16px; }
+  .b-month .duo .figure { font-size:32px; }
+  .b-month .duo .said { font-size:14px; }
+  .b-month .sec-h { margin-bottom:0; }
+  .b-month .chart, .b-month .col-chart { --chart-h:140px !important; }
+}
+@media (min-width:1100px) and (max-width:1359px) {
+  .ov-grid > .b-nw { grid-template-columns:260px 1px minmax(0,1fr); column-gap:28px; }
+  .b-nw .hero-fig { font-size:56px; }
+  .b-nw .hero-fig.is-7 { font-size:48px; }
+  .b-nw .hero-fig.is-8 { font-size:42px; }
+  .ov-grid > .b-col { padding-left:14px; padding-right:14px; }
+  .ov-grid > .b-col-first { padding-left:0; }
+  .ov-grid > .b-col-last { padding-right:0; }
+  /* three narrow columns: keep every head on one line. The bills total moves under its list; the link says "All". */
+  .ov-grid.cols-3 .bills-meta { display:none; }
+  .ov-grid.cols-3 .bills-foot { display:block; margin-top:10px; font-size:13px; color:var(--text-2); }
+  .ov-grid.cols-3 .nr-hide { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .b-month .duo > div { padding-right:14px; }
+  .b-month .duo > :nth-child(2) { padding:0 0 0 14px; }
 }

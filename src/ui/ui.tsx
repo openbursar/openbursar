@@ -300,7 +300,7 @@ export function Banner({ tone = "warn", title, detail, action }: { tone?: "warn"
   return (
     <div className={`banner banner-${tone}`} role="status">
       <IconWarn />
-      <div className="banner-body"><b>{title}</b>{detail ? <span> {detail}</span> : null}</div>
+      <div className="banner-body" title={detail ? `${title} ${detail}` : title}><b>{title}</b>{detail ? <span> {detail}</span> : null}</div>
       {action}
     </div>
   );
