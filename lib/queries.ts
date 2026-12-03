@@ -146,10 +146,18 @@ export async function searchTransactions(f: TxFilters, opts: { reviewState?: boo
   return { transactions, truncated: rows.length > limit, next_offset: rows.length > limit ? offset + limit : null };
 }
 
-/** Count and net total of the filtered listing (Transactions page header/pager; unfiltered by hidden/currency like searchTransactions). */
+/**
+ * Count, net, money out (`spent`, a positive magnitude) and money in (`income`) of the filtered listing, in ONE aggregate
+ * over the same rows the list shows (Transactions page head/pager). Unfiltered by hidden/currency like searchTransactions,
+ * and transfers are included exactly as the list shows them, so spent and income always add up to net.
+ */
 export async function transactionTotals(f: TxFilters) {
-  const r = await first(sql`select count(*) as n, round(coalesce(sum(amount), 0), 2) as net from ${TX_FLAT} where ${txWhere(f)}`);
-  return { count: Number(r?.n ?? 0), net: Number(r?.net ?? 0) };
+  const r = await first(sql`
+    select count(*) as n, round(coalesce(sum(amount), 0), 2) as net,
+           round(coalesce(sum(case when amount < 0 then -amount else 0 end), 0), 2) as spent,
+           round(coalesce(sum(case when amount > 0 then amount else 0 end), 0), 2) as income
+    from ${TX_FLAT} where ${txWhere(f)}`);
+  return { count: Number(r?.n ?? 0), net: Number(r?.net ?? 0), spent: Number(r?.spent ?? 0), income: Number(r?.income ?? 0) };
 }
 
 export const GROUP_BY = ["category", "category_detailed", "merchant", "month", "week", "account"] as const;

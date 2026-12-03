@@ -541,6 +541,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
           </button>
           {isOpen ? renderPop(row) : null}
         </td>
+        <td className="an dk-w" title={`${row.account} ${mask(row.accountMask)}`.trim()}>{row.account}</td>
         <td className="am r">
           <Money value={row.amount} currency={row.currency} base={props.baseCurrency} kind={row.isTransfer ? "transfer" : undefined} />
         </td>
@@ -611,6 +612,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
               <th scope="col" className="c-date" aria-sort={props.sortDateAria}><a href={props.sortDateHref}>Date{sortIcon("date")}</a></th>
               <th scope="col">Description</th>
               <th scope="col" className="c-cat">Category</th>
+              <th scope="col" className="c-acct dk-w">Account</th>
               <th scope="col" className="c-amt r" aria-sort={props.sortAmtAria}><a href={props.sortAmtHref}>Amount{sortIcon("amount")}</a></th>
               <th scope="col" className="c-act"><span className="sr-only">Review</span></th>
             </tr>
@@ -620,6 +622,7 @@ export const TransactionLedger = island("TransactionLedger", function Transactio
               ? [...byDay.entries()].flatMap(([d, entries]) => [
                   <tr key={`day-${d}`} className="dayh">
                     <td colSpan={6}><span className="lab">{entries[0]?.row.dayHeader}</span></td>
+                    <td className="dk-w" />
                   </tr>,
                   ...entries.map(({ row, idx }) => renderDesktopRow(row, idx)),
                 ])
