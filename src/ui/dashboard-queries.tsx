@@ -23,7 +23,7 @@ export async function DashboardQueries({ currency }: { currency: string }) {
     <div className="grid dash-q" style={{ marginTop: 16 }}>
       {results.map((r) => (
         <Card key={r.q.id} label={r.q.title} flush className="span-12"
-          action={<a className="card-link" href="/settings#queries">Edit</a>}>
+          action={<><h2 className="desk-show">{r.q.title}</h2><a className="card-link" href="/settings#queries">Edit</a></>}>
           {"error" in r && r.error ? <p className="err" style={{ padding: "0 16px 12px" }} role="alert">{r.error}</p>
             : <ResultTable rows={(r as { rows: Record<string, unknown>[] }).rows} currency={currency} caption={r.q.title} />}
           {"truncated" in r && r.truncated ? <p className="help" style={{ padding: "6px 16px 10px" }}>Showing the first 20 rows.</p> : null}

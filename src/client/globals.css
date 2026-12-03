@@ -199,6 +199,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .sec-h h2 { font:500 22px/1.2 var(--font-display); letter-spacing:-.005em; font-variation-settings:"opsz" 36; }
 .sec-h .meta { font:400 14px var(--font-sans); color:var(--text-2); font-variant-numeric:tabular-nums lining-nums; }
 .sec-h > a:only-child, .sec-h > .btn:only-child { margin-left:auto; }
+.dash-q .sec-h > a { margin-left:auto; }
 .hero-row { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
 .hero-chart { margin-top:20px; }
 .sp-more { margin-top:14px; }
@@ -1160,13 +1161,21 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .ov-grid { display:contents; }
 .desk-show { display:none; }
 @media (min-width:721px) {
-  .page-head + .ov-grid { margin-top:-16px; }
-  .page-head + .ov-grid > .b-nw { border-top:0; }
+  .page-head ~ .ov-grid > .b-nw { border-top:0; }
+}
+@media (min-width:721px) and (max-width:960px) {
+  /* narrow half-width chart: drop the second-last x label so it cannot touch the last */
+  .b-month .chart-x span:nth-last-child(2) { display:none; }
 }
 @media (min-width:1100px) {
   .page-head { margin-bottom:0; }
   .desk-col main.wrap { padding-top:0; }
   .desk-show { display:inline; }
+  .b-month .chart { padding-right:0; }
+  /* pinned saved-query sections: no margin label or indent, heading like the other sections, table across the main area */
+  .dash-q > .sec { display:block; padding:22px 0 26px; }
+  .dash-q > .sec > .sec-m { display:none; }
+  .dash-q .sec-h h2.desk-show { display:block; font-size:20px; }
   .ov-grid { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); }
   .ov-grid > .sec { display:block; grid-column:1 / -1; padding:22px 0 26px; border-top:1px solid var(--hair); }
   .ov-grid > .sec > .sec-m { display:none; }
