@@ -213,6 +213,94 @@ const ORDERED_RE = /^(\s*)(\d+)\.\s+(.*)$/;
 const UNORDERED_RE = /^(\s*)[-*]\s+(.*)$/;
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+const IMAGE_LINE_RE =
+  /^!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'))?\s*\)$/;
+const SHOT_COMMENT_RE = /^\s*<!--\s*shot(?:\s+([\s\S]*?))?\s*-->\s*$/;
+const MONTHS_UTC = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const STALE_SHOT_MS = 180 * 86_400_000;
+
+function unescapeTitle(raw) {
+  return raw.replace(/\\(["'\\])/g, "$1");
+}
+
+function parseShotAttributes(rawAttrs) {
+  const attrs = {};
+  const text = (rawAttrs || "").trim();
+  if (!text) return { attrs, error: null };
+  const attrRe = /([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let lastIndex = 0;
+  let m;
+  while ((m = attrRe.exec(text)) !== null) {
+    const gap = text.slice(lastIndex, m.index).trim();
+    if (gap) {
+      return { attrs, error: `malformed shot attribute near "${gap}"` };
+    }
+    attrs[m[1]] = m[2] !== undefined ? m[2] : m[3];
+    lastIndex = attrRe.lastIndex;
+  }
+  const trailing = text.slice(lastIndex).trim();
+  if (trailing) {
+    return { attrs, error: `malformed shot attribute near "${trailing}"` };
+  }
+  return { attrs, error: null };
+}
+
+function parseIsoUtcDate(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((str || "").trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const ms = Date.UTC(year, month - 1, day);
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return null;
+  }
+  return { year, month, day, ms, formatted: `Checked ${day} ${MONTHS_UTC[month - 1]} ${year}` };
+}
+
+function parseShotMarks(rawMarks) {
+  const numbers = [];
+  const boxes = [];
+  const trimmed = (rawMarks || "").trim();
+  if (!trimmed) return { numbers, boxes, error: null };
+
+  for (const token of trimmed.split(/\s+/)) {
+    const numMatch = /^([1-4])@(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(token);
+    if (numMatch) {
+      const left = Number(numMatch[2]);
+      const top = Number(numMatch[3]);
+      if (left < 0 || left > 100 || top < 0 || top > 100) {
+        return { numbers, boxes, error: `mark "${token}" coordinates must be between 0 and 100` };
+      }
+      numbers.push({ num: numMatch[1], left, top });
+      if (numbers.length > 4) {
+        return { numbers, boxes, error: "at most 4 number marks are allowed per figure" };
+      }
+      continue;
+    }
+
+    const boxMatch = /^box@(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(token);
+    if (boxMatch) {
+      const left = Number(boxMatch[1]);
+      const top = Number(boxMatch[2]);
+      const width = Number(boxMatch[3]);
+      const height = Number(boxMatch[4]);
+      if ([left, top, width, height].some((v) => v < 0 || v > 100)) {
+        return { numbers, boxes, error: `outline box "${token}" coordinates must be between 0 and 100` };
+      }
+      boxes.push({ left, top, width, height });
+      if (boxes.length > 1) {
+        return { numbers, boxes, error: "at most 1 outline box is allowed per figure" };
+      }
+      continue;
+    }
+
+    return { numbers, boxes, error: `malformed mark "${token}"` };
+  }
+
+  return { numbers, boxes, error: null };
+}
 
 /** Parse Markdown lines into block AST nodes. */
 function parseBlocks(lines) {
@@ -301,6 +389,48 @@ function parseBlocks(lines) {
       continue;
     }
 
+    // Standalone image (optionally followed by <!-- shot ... --> after 0 or 1 blank line)
+    const imgMatch = IMAGE_LINE_RE.exec(line.trim());
+    if (imgMatch) {
+      const alt = imgMatch[1];
+      const rawSrc = imgMatch[2];
+      const src = rawSrc.startsWith("<") && rawSrc.endsWith(">") ? rawSrc.slice(1, -1) : rawSrc;
+      const rawTitle = imgMatch[3] ?? imgMatch[4] ?? "";
+      const caption = unescapeTitle(rawTitle);
+
+      let shotIdx = -1;
+      if (i + 1 < lines.length && SHOT_COMMENT_RE.test(lines[i + 1])) {
+        shotIdx = i + 1;
+      } else if (
+        i + 2 < lines.length &&
+        lines[i + 1].trim() === "" &&
+        SHOT_COMMENT_RE.test(lines[i + 2])
+      ) {
+        shotIdx = i + 2;
+      }
+
+      if (shotIdx !== -1) {
+        const shotMatch = SHOT_COMMENT_RE.exec(lines[shotIdx]);
+        const { attrs, error: attrError } = parseShotAttributes(shotMatch[1]);
+        blocks.push({
+          type: "shot",
+          alt,
+          src,
+          caption,
+          source: attrs.source ?? "",
+          checked: attrs.checked ?? "",
+          marks: attrs.marks ?? "",
+          attrError,
+        });
+        i = shotIdx + 1;
+        continue;
+      }
+
+      blocks.push({ type: "image", alt, src, caption });
+      i++;
+      continue;
+    }
+
     // Paragraph
     const paraLines = [];
     while (
@@ -312,6 +442,7 @@ function parseBlocks(lines) {
       !/^\s*>\s?/.test(lines[i]) &&
       !ORDERED_RE.test(lines[i]) &&
       !UNORDERED_RE.test(lines[i]) &&
+      !IMAGE_LINE_RE.test(lines[i].trim()) &&
       !(lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
     ) {
       paraLines.push(lines[i].trim());
@@ -412,7 +543,106 @@ function parseList(lines, startIndex) {
   return { node: { type: "list", ordered, items }, nextIndex: i };
 }
 
-function renderBlock(block, guideSlugs, headingCounts, topLevel = false) {
+const THIRD_PARTY_SHOT_NOTE =
+  `<div class="g-note"><p>Screens from other services change. If yours looks different, go by the field names in the steps.</p></div>`;
+
+function renderShotBlock(block, guideSlugs, shotCtx) {
+  shotCtx.shotCount++;
+  const guideLabel = shotCtx.guideFile || shotCtx.slug || "guide";
+  const errors = [];
+
+  if (block.attrError) errors.push(block.attrError);
+  if (!block.alt.trim()) errors.push("missing alt text");
+  if (!block.caption.trim()) errors.push("missing caption title");
+  if (!block.source.trim()) errors.push("missing source");
+
+  const parsedDate = parseIsoUtcDate(block.checked);
+  if (!parsedDate) {
+    errors.push(block.checked.trim() ? `invalid checked date "${block.checked}" (expected YYYY-MM-DD)` : "missing checked date");
+  }
+
+  const parsedMarks = parseShotMarks(block.marks);
+  if (parsedMarks.error) {
+    errors.push(parsedMarks.error);
+  }
+
+  let resolved = null;
+  if (shotCtx.resolveShot) {
+    resolved = shotCtx.resolveShot({ src: block.src, slug: shotCtx.slug, guideFile: shotCtx.guideFile });
+    if (resolved?.error) {
+      errors.push(resolved.error);
+    }
+  }
+
+  if (errors.length) {
+    for (const msg of errors) {
+      shotCtx.recordError(`${guideLabel} (${block.src}): ${msg}`);
+    }
+    return "";
+  }
+
+  if (parsedDate && shotCtx.nowMs - parsedDate.ms > STALE_SHOT_MS) {
+    shotCtx.recordWarning(`${guideLabel} (${block.src}): checked date ${block.checked.trim()} is more than 180 days old`);
+  }
+
+  const pngHref = resolved?.pngHref ?? block.src;
+  const webpHref = resolved?.webpHref ?? "";
+  const styleAttr = resolved?.cssWidth ? ` style="--shot-w:${Math.min(560, resolved.cssWidth)}px"` : "";
+  const dimsAttrs =
+    resolved?.cssWidth && resolved?.cssHeight ? ` width="${resolved.cssWidth}" height="${resolved.cssHeight}"` : "";
+
+  const sourceTag = webpHref ? `<source type="image/webp" srcset="${escapeHtml(webpHref)}">` : "";
+  const imgTag = `<img src="${escapeHtml(pngHref)}"${dimsAttrs} alt="${escapeHtml(block.alt)}" loading="lazy" decoding="async">`;
+  const pictureHtml = `<picture>${sourceTag}${imgTag}</picture>`;
+
+  const marksHtml = parsedMarks.numbers
+    .map((m) => `<span class="g-shot-mark" style="left:${m.left}%;top:${m.top}%" aria-hidden="true">${m.num}</span>`)
+    .join("");
+  const boxesHtml = parsedMarks.boxes
+    .map(
+      (b) =>
+        `<span class="g-shot-box" style="left:${b.left}%;top:${b.top}%;width:${b.width}%;height:${b.height}%" aria-hidden="true"></span>`
+    )
+    .join("");
+
+  return [
+    `<figure class="g-shot"${styleAttr}>`,
+    `<div class="g-shot-src">${escapeHtml(block.source.trim())}</div>`,
+    `<div class="g-shot-frame">`,
+    `<a class="g-shot-view" href="${escapeHtml(pngHref)}" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image">${pictureHtml}</a>`,
+    `${marksHtml}${boxesHtml}`,
+    `</div>`,
+    `<figcaption class="g-shot-cap">`,
+    `<span class="g-shot-text">${renderInline(block.caption.trim(), guideSlugs)}</span>`,
+    `<span class="g-shot-date">${parsedDate.formatted}</span>`,
+    `</figcaption>`,
+    `</figure>`,
+  ].join("");
+}
+
+function renderImageBlock(block, guideSlugs, shotCtx) {
+  const resolved = shotCtx.resolveImage ? shotCtx.resolveImage({ src: block.src }) : null;
+  const pngHref = resolved?.pngHref ?? resolved?.href ?? block.src;
+  const webpHref = resolved?.webpHref ?? "";
+  const styleAttr = resolved?.cssWidth ? ` style="--fig-w:${resolved.cssWidth}px"` : "";
+  const dimsAttrs =
+    resolved?.cssWidth && resolved?.cssHeight ? ` width="${resolved.cssWidth}" height="${resolved.cssHeight}"` : "";
+  const sourceTag = webpHref ? `<source type="image/webp" srcset="${escapeHtml(webpHref)}">` : "";
+  const imgTag = `<img src="${escapeHtml(pngHref)}"${dimsAttrs} alt="${escapeHtml(block.alt)}" loading="lazy" decoding="async">`;
+  const pictureHtml = `<picture>${sourceTag}${imgTag}</picture>`;
+  const capHtml = block.caption.trim()
+    ? `<figcaption class="g-fig-cap">${renderInline(block.caption.trim(), guideSlugs)}</figcaption>`
+    : "";
+  return [
+    `<figure class="g-fig"${styleAttr}>`,
+    `<div class="g-fig-src">OpenBursar</div>`,
+    `<a class="g-fig-view" href="${escapeHtml(pngHref)}" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image">${pictureHtml}</a>`,
+    capHtml,
+    `</figure>`,
+  ].join("");
+}
+
+function renderBlock(block, guideSlugs, headingCounts, shotCtx, topLevel = false) {
   switch (block.type) {
     case "heading": {
       const base = slugify(block.text);
@@ -424,6 +654,10 @@ function renderBlock(block, guideSlugs, headingCounts, topLevel = false) {
     }
     case "paragraph":
       return `<p>${renderInline(block.text, guideSlugs)}</p>`;
+    case "shot":
+      return renderShotBlock(block, guideSlugs, shotCtx);
+    case "image":
+      return renderImageBlock(block, guideSlugs, shotCtx);
     case "code":
       return `<pre class="g-code"><code>${escapeHtml(block.text)}</code></pre>`;
     case "table": {
@@ -442,7 +676,7 @@ function renderBlock(block, guideSlugs, headingCounts, topLevel = false) {
         cls = "g-warn";
       }
       const innerBlocks = parseBlocks(block.lines);
-      const innerHtml = innerBlocks.map((b) => renderBlock(b, guideSlugs, headingCounts, false)).join("\n");
+      const innerHtml = innerBlocks.map((b) => renderBlock(b, guideSlugs, headingCounts, shotCtx, false)).join("\n");
       return `<div class="${cls}">${innerHtml}</div>`;
     }
     case "list": {
@@ -459,7 +693,7 @@ function renderBlock(block, guideSlugs, headingCounts, topLevel = false) {
               if (idx === 0 && b.type === "paragraph") {
                 return `<p>${renderInline(b.text, guideSlugs)}</p>`;
               }
-              return renderBlock(b, guideSlugs, headingCounts, false);
+              return renderBlock(b, guideSlugs, headingCounts, shotCtx, false);
             })
             .join("\n");
           return `<li>${inner}</li>`;
@@ -475,7 +709,19 @@ function renderBlock(block, guideSlugs, headingCounts, topLevel = false) {
 /**
  * Render a guide's Markdown body + front matter into a `<article class="guide">` HTML string.
  */
-export function renderGuideArticle({ meta, body, kicker = "Guide", guideSlugs = new Map(), setupStepTitles = null }) {
+export function renderGuideArticle({
+  meta,
+  body,
+  kicker = "Guide",
+  guideSlugs = new Map(),
+  setupStepTitles = null,
+  guideFile = "",
+  now = new Date(),
+  resolveShot = null,
+  resolveImage = null,
+  onShotWarning = null,
+  onShotError = null,
+}) {
   let processedBody = body;
   if (setupStepTitles) {
     processedBody = processedBody.replace(/\{\{step:([a-z0-9_-]+)\}\}/gi, (match, key) => {
@@ -521,7 +767,30 @@ export function renderGuideArticle({ meta, body, kicker = "Guide", guideSlugs = 
     .filter(Boolean)
     .join("\n");
 
-  const bodyHtml = blocks.map((b) => renderBlock(b, guideSlugs, headingCounts, true)).join("\n");
+  const localErrors = [];
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const shotCtx = {
+    slug: meta.slug || "",
+    guideFile,
+    nowMs,
+    shotCount: 0,
+    resolveShot,
+    resolveImage,
+    recordWarning: (msg) => {
+      if (onShotWarning) onShotWarning(msg);
+    },
+    recordError: (msg) => {
+      if (onShotError) onShotError(msg);
+      else localErrors.push(msg);
+    },
+  };
 
-  return `<article class="guide" data-g="${escapeHtml(meta.slug || "")}">\n${headerHtml}\n${bodyHtml}\n</article>`;
+  const bodyHtml = blocks.map((b) => renderBlock(b, guideSlugs, headingCounts, shotCtx, true)).join("\n");
+  if (localErrors.length) {
+    throw new Error(`Invalid guide screenshot(s):\n${localErrors.join("\n")}`);
+  }
+
+  const shotNoteHtml = shotCtx.shotCount > 0 ? `\n${THIRD_PARTY_SHOT_NOTE}` : "";
+
+  return `<article class="guide" data-g="${escapeHtml(meta.slug || "")}">\n${headerHtml}${shotNoteHtml}\n${bodyHtml}\n</article>`;
 }
