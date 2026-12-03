@@ -357,3 +357,46 @@ describe("Desk Transactions", () => {
     assert.match(html, /&lt;img src=x/);
   });
 });
+
+describe("Desk Investments", () => {
+  const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const main = async (p = "/investments") => { const h = (await owner.req(p)).text; return h.slice(h.indexOf('id="main"')); };
+
+  it("lays out the hero row, then Holdings before Allocation and Activity", async () => {
+    const m = await main();
+    for (const c of ["sec is-strong iv-top", "iv-figs", "iv-grid", "iv-holdings", "iv-mix", "iv-act"]) assert.ok(m.includes(c), c);
+    assert.ok(m.indexOf("iv-holdings") < m.indexOf("iv-mix") && m.indexOf("iv-mix") < m.indexOf("iv-act"));
+    assert.match(m, /class="lab page-eyebrow"[^>]*>Holdings as of /);
+    assert.match(m, /<h1[^>]*>Investments<\/h1>/);
+  });
+
+  it("dividends this year is the sum of this year's dividend rows", async () => {
+    const data = new DatabaseSync(dbFile, { readOnly: true });
+    let want: number;
+    try {
+      const year = `${new Date().getUTCFullYear()}-01-01`;
+      want = (data.prepare("select coalesce(sum(amount_cents),0) as t from fin_investment_transactions where date >= ? and lower(coalesce(subtype,'')) like '%dividend%' and lower(coalesce(subtype,'')) not like '%reinvest%'").get(year) as { t: number }).t / 100;
+    } finally { data.close(); }
+    const m = await main();
+    const got = strip(new RegExp('Dividends this year</dt><dd>([\\s\\S]*?)</dd>').exec(m)?.[1]);
+    assert.equal(Number(got.replace(/[^\d.]/g, "")), Math.round(want));
+  });
+
+  it("labels the snapshot change honestly", async () => {
+    const m = await main();
+    assert.match(strip(/Change since [A-Z][a-z]{2} \d+/.exec(m)?.[0]), /^Change since /);
+    assert.match(m, /includes deposits/);
+    assert.doesNotMatch(m, />Today</);
+  });
+
+  it("range links narrow the chart window and an unknown range falls back to 1y", async () => {
+    const m = await main();
+    assert.match(m, /class="ranges iv-rng"/);
+    for (const r of ["1m", "3m", "6m", "1y", "all"]) assert.match(m, new RegExp(`href="/investments\\?range=${r}"`));
+    assert.match(m, /aria-current="true"[^>]*>1Y|href="\/investments\?range=1y"[^>]*aria-current|aria-current[^>]*href="\/investments\?range=1y"/);
+    const w = await main("/investments?range=3m");
+    assert.match(w, /range=3m"[^>]*aria-current|aria-current[^>]*range=3m"/);
+    const bad = await main("/investments?range=bogus");
+    assert.match(bad, /range=1y"[^>]*aria-current|aria-current[^>]*range=1y"/);
+  });
+});

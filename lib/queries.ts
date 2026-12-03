@@ -308,6 +308,18 @@ export async function investmentActivity(o: { start_date?: string; end_date?: st
   return { activity: rows.slice(0, limit), truncated: rows.length > limit };
 }
 
+/** Dividends paid since `start_date` (base currency, visible accounts). Reinvestment legs are not counted again. */
+export async function dividendIncome(o: { start_date: string }) {
+  const row = await first<{ total: number | null; n: number }>(sql`
+    select round(sum(amount_cents) / 100.0, 2) as total, count(*) as n
+    from fin_investment_transactions
+    where date >= ${o.start_date}
+      and lower(coalesce(subtype, '')) like '%dividend%' and lower(coalesce(subtype, '')) not like '%reinvest%'
+      and ${accountInTotals("account_id")}
+      and (currency is null or currency = ${BASE_CURRENCY})`);
+  return { total: row?.n ? Number(row.total ?? 0) : null };
+}
+
 // ---------- recurring ----------
 
 const daysBeforeIso = (d: string, days: number) =>
