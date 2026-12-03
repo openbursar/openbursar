@@ -25,14 +25,19 @@ export async function SpendingPage(c: C) {
   ]);
 
   if (!cats.totals.transactions) {
+    const hasAccounts = (await q.listAccounts()).accounts.length > 0;
     return (
       <>
         <PageHead title="Spending" />
-        <EmptyState
-          title="Nothing to add up yet"
-          body="Spending is calculated from your connected accounts."
-          action={<a className="btn btn-primary" href="/setup">Connect account</a>}
-        />
+        {hasAccounts ? (
+          <EmptyState title="No spending in this period." />
+        ) : (
+          <EmptyState
+            title="Nothing to add up yet"
+            body="Spending is calculated from your connected accounts."
+            action={<a className="btn btn-primary" href="/setup">Connect account</a>}
+          />
+        )}
       </>
     );
   }
@@ -224,7 +229,9 @@ export async function SpendingPage(c: C) {
                   </div>
                   <span className="amt">
                     <Amount value={Math.abs(Number(r.average_amount))} currency={cur} />
-                    <small><Amount value={Math.abs(Number(r.monthly_equivalent))} currency={cur} /> / mo</small>
+                    {String(r.frequency ?? "").toLowerCase() === "monthly" ? null : (
+                      <small><Amount value={Math.abs(Number(r.monthly_equivalent))} currency={cur} /> / mo</small>
+                    )}
                   </span>
                 </li>
               ))}

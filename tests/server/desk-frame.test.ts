@@ -498,11 +498,31 @@ describe("Desk Spending", () => {
     assert.equal(tot, hero);
   });
 
+  it("Recurring shows the per-month line only for bills that are not monthly", async () => {
+    const m = await main();
+    const rec = m.slice(m.indexOf("sec sp-rec"));
+    const items = rec.split("<li").slice(1).map((li) => li.slice(0, li.indexOf("</li>")));
+    assert.ok(items.length > 0);
+    for (const li of items) {
+      const freq = /class="s">\s*([a-z-]+)/.exec(li)?.[1];
+      assert.equal(/\/ mo/.test(li), freq !== "monthly", `${freq}`);
+    }
+  });
+
   it("with no spending in the period the page shows the empty state, without the grid", async () => {
     const d = new DatabaseSync(dbFile);
     try { d.exec("update fin_transactions set date = '2000-01-01'"); } finally { d.close(); }
     const m = await main();
-    assert.match(m, /Nothing to add up yet/);
+    assert.match(m, /No spending in this period\./);
+    assert.doesNotMatch(m, /Connect account/);
     assert.doesNotMatch(m, /sp-grid/);
+  });
+
+  it("with no accounts at all the empty state offers Connect account", async () => {
+    const d = new DatabaseSync(dbFile);
+    try { d.exec("pragma foreign_keys = off; delete from fin_transactions; delete from fin_accounts"); } finally { d.close(); }
+    const m = await main();
+    assert.match(m, /Nothing to add up yet/);
+    assert.match(m, /Connect account/);
   });
 });

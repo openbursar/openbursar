@@ -1423,17 +1423,16 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 
 /* ---------- Desk Spending (spec-desk-frame §4): below 1100px the page is as before ---------- */
-.sp-top .said { text-wrap:balance; }
 @media (min-width:1100px) {
   /* row 1: the spent figure in a wider first column, the three figures to its right, hairlines between */
-  .sec.sp-top { display:grid; grid-template-columns:320px minmax(0,1fr); grid-template-rows:auto auto 1fr; padding:24px 0 26px; }
+  .sec.sp-top { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:auto auto; padding:24px 0 26px; }
   .sp-top > .sec-m, .sp-top > .sec-b { display:contents; }
   .sp-top > .sec-m .lab { grid-column:1; grid-row:1; padding:0; }
   .sp-top .hero-fig { grid-column:1; grid-row:2; font-size:44px; margin:10px 0 0 -2px; }
   .sp-top .hero-fig.is-7 { font-size:40px; }
   .sp-top .hero-fig.is-8 { font-size:36px; }
-  .sp-top > .sec-m .said { grid-column:1; grid-row:3; margin:10px 0 0; padding-right:24px; font-size:15px; line-height:1.4; }
-  .sp-top .figs { grid-column:2; grid-row:1 / -1; margin:0; padding:0; border-top:0; align-content:start; }
+  .sp-top > .sec-m .said { display:none; }
+  .sp-top .figs { grid-column:2 / -1; grid-row:1 / -1; margin:0; padding:0; border-top:0; align-content:start; }
   .sp-top .figs > * { padding:0 24px; border-left:1px solid var(--hair-2); }
   .sp-top .figs dt { min-height:0; padding-top:0; }
   .sp-top .figs dd { margin-top:10px; }
@@ -1453,6 +1452,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-grid > .sp-rec { grid-column:7 / -1; grid-row:2; align-self:stretch; padding-left:16px; border-left:1px solid var(--hair-2); }
   .sp-grid.no-rec > .sp-merchants { grid-column:1 / -1; padding-right:0; }
   .sp-grid > .sp-trend .col-chart { --chart-h:250px !important; margin-top:18px; }
+  .sp-trend .col-bar { width:40%; max-width:32px; }
   .sp-grid .sp-cats { --sp-cols:minmax(0,1fr) 96px 40px 92px 104px; }
   .sp-grid .sp-head, .sp-grid .sp-row, .sp-grid .sp-total { column-gap:12px; }
   .sp-grid .sp-row { min-height:48px; }
@@ -1461,7 +1461,6 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-grid .led > li { min-height:52px; }
 }
 @media (min-width:1100px) and (max-width:1359px) {
-  .sec.sp-top { grid-template-columns:240px minmax(0,1fr); }
   .sp-top .figs dt { letter-spacing:.06em; }
   .sp-top .hero-fig { font-size:40px; }
   .sp-top .hero-fig.is-7 { font-size:36px; }
@@ -1476,4 +1475,12 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-grid > .sp-merchants { grid-row:3; padding-right:14px; }
   .sp-grid > .sp-rec { grid-row:3; padding-left:14px; }
   .sp-grid.no-trend > .sp-merchants, .sp-grid.no-trend > .sp-rec { grid-row:2; }
+}
+@media (min-width:1360px) {
+  /* the plot grows so the column ends level with By category's total line */
+  .sp-grid > .sp-trend { display:flex; flex-direction:column; }
+  .sp-grid > .sp-trend > .sec-b { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .sp-grid > .sp-trend .col-chart { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .sp-grid > .sp-trend .col-chart .chart { flex:1; grid-template-rows:minmax(0,1fr) auto; }
+  .sp-grid > .sp-trend .col-chart .chart-y, .sp-grid > .sp-trend .col-chart .chart-plot { height:auto; min-height:250px; }
 }
