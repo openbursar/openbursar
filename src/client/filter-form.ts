@@ -1,11 +1,22 @@
 // A GET filter form that works without JS (`form.filterbar`); with JS, selects submit on change and the search box
 // debounces (ui-design §6 Filter bar). The page is re-rendered by the server with the new query string.
 export function initFilterForm(form: HTMLFormElement) {
+  // The long placeholder shows only when it fits whole in the box; otherwise the short one (the HTML default, so no-JS never clips).
   const q = form.querySelector<HTMLInputElement>("input[data-ph-short]");
   if (q) {
-    const mq = matchMedia("(min-width:721px) and (max-width:1359px)");
-    const ph = () => { q.placeholder = (mq.matches || form.classList.contains("is-acct") ? q.dataset.phShort : q.dataset.phFull) ?? q.placeholder; };
-    ph(); mq.addEventListener("change", ph);
+    const ctx = document.createElement("canvas").getContext("2d");
+    const fit = () => {
+      const full = q.dataset.phFull, short = q.dataset.phShort;
+      if (!full || !short || !ctx) return;
+      const cs = getComputedStyle(q);
+      ctx.font = cs.font || `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const avail = q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const need = ctx.measureText(full).width + (parseFloat(cs.letterSpacing) || 0) * full.length;
+      q.placeholder = need + 2 <= avail ? full : short;
+    };
+    fit();
+    document.fonts?.ready.then(fit);
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(fit).observe(q); else addEventListener("resize", fit);
   }
   const menu = form.querySelector<HTMLDetailsElement>("details.tx-menu");
   if (menu) {
