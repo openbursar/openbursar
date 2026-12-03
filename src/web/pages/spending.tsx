@@ -60,6 +60,7 @@ export async function SpendingPage(c: C) {
     <>
       <PageHead
         title="Spending"
+        eyebrow={`Last ${days} days · ${plainDate(start, { today })} to ${plainDate(today, { today })}`}
         subtitle="Excludes transfers between your accounts and card payments."
         actions={
           <nav className="ranges" aria-label="Period">
@@ -72,7 +73,7 @@ export async function SpendingPage(c: C) {
         }
       />
 
-      <section className="sec is-strong">
+      <section className="sec is-strong sp-top">
         <div className="sec-m">
           <h2 className="lab">Spent, last {days} days</h2>
           {change != null ? (
@@ -115,7 +116,8 @@ export async function SpendingPage(c: C) {
         </div>
       </section>
 
-      <section className="sec">
+      <div className={`sp-grid${nonZeroMonths >= 2 ? "" : " no-trend"}${rec.streams.length ? "" : " no-rec"}`}>
+      <section className="sec sp-cat">
         <div className="sec-m"><h2 className="lab">Where it went</h2></div>
         <div className="sec-b">
           <div className="sec-h">
@@ -161,7 +163,7 @@ export async function SpendingPage(c: C) {
       </section>
 
       {nonZeroMonths >= 2 ? (
-        <section className="sec">
+        <section className="sec sp-trend">
           <div className="sec-m"><h2 className="lab">Trend</h2></div>
           <div className="sec-b">
             <div className="sec-h">
@@ -180,10 +182,13 @@ export async function SpendingPage(c: C) {
         </section>
       ) : null}
 
-      <section className="sec">
+      <section className="sec sp-merchants">
         <div className="sec-m"><h2 className="lab">Merchants</h2></div>
         <div className="sec-b">
-          <div className="sec-h"><h2>Top merchants</h2></div>
+          <div className="sec-h">
+            <h2>Top merchants</h2>
+            <span className="meta">last {days} days</span>
+          </div>
           <ul className="led sp-merch">
             {topMerchants.map((g) => {
               const v = Number(g.spent);
@@ -200,7 +205,7 @@ export async function SpendingPage(c: C) {
       </section>
 
       {rec.streams.length > 0 ? (
-        <section className="sec">
+        <section className="sec sp-rec">
           <div className="sec-m"><h2 className="lab">Standing bills</h2></div>
           <div className="sec-b">
             <div className="sec-h">
@@ -227,6 +232,7 @@ export async function SpendingPage(c: C) {
           </div>
         </section>
       ) : null}
+      </div>
     </>
   );
 }
