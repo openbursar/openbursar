@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { ColumnChart } from "../../src/ui/column-chart";
-import { LineChart } from "../../src/ui/line-chart";
+import { buildXAxisTicks, formatAxisTicks, LineChart } from "../../src/ui/line-chart";
 import { formatGainLoss, formatSpendingDelta, heroSizeClass, monthSlot, summarizePortfolioTotals } from "../../src/ui/ui";
 
 describe("heroSizeClass", () => {
@@ -110,6 +110,109 @@ describe("LineChart early-month direct label", () => {
     );
     assert.ok(html.includes('class="direct"'));
     assert.ok(!html.includes('class="direct is-above"'));
+  });
+});
+
+describe("LineChart axis tick precision and distinct x-axis labels", () => {
+  test("formatAxisTicks picks precision from tick step on narrow million-dollar bands", () => {
+    assert.deepEqual(
+      formatAxisTicks([2_580_000, 2_600_000, 2_620_000, 2_640_000], { currency: "USD" }),
+      ["$2.58M", "$2.60M", "$2.62M", "$2.64M"],
+    );
+    assert.deepEqual(
+      formatAxisTicks([2_590_000, 2_595_000, 2_600_000, 2_605_000, 2_610_000], { currency: "USD" }),
+      ["$2.590M", "$2.595M", "$2.600M", "$2.605M", "$2.610M"],
+    );
+    // Ultra-narrow step (< 0.001M) falls back to full currency so every tick differs cleanly
+    assert.deepEqual(
+      formatAxisTicks([2_600_100, 2_600_200, 2_600_300, 2_600_400], { currency: "USD" }),
+      ["$2,600,100", "$2,600,200", "$2,600,300", "$2,600,400"],
+    );
+    // Wide bands stay concise
+    assert.deepEqual(
+      formatAxisTicks([0, 50_000, 100_000, 150_000], { currency: "USD" }),
+      ["$0", "$50K", "$100K", "$150K"],
+    );
+    assert.deepEqual(
+      formatAxisTicks([0, 2_000, 4_000, 6_000], { currency: "USD" }),
+      ["$0", "$2,000", "$4,000", "$6,000"],
+    );
+    // Narrow percent ranges increase decimal precision instead of repeating
+    assert.deepEqual(
+      formatAxisTicks([0, 0.25, 0.5, 0.75], { format: "percent" }),
+      ["0.00%", "+0.25%", "+0.50%", "+0.75%"],
+    );
+  });
+
+  test("buildXAxisTicks uses day labels on same-month spans and never repeats a label", () => {
+    const decDays = Array.from({ length: 15 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
+    const ticks = buildXAxisTicks(decDays, { xDays: false, xTicks: 6 });
+    assert.deepEqual(
+      ticks.map((t) => t.label),
+      ["Dec 1", "Dec 4", "Dec 7", "Dec 9", "Dec 12", "Dec 15"],
+    );
+
+    // Cross-year 13-month span disambiguates colliding December labels instead of repeating "Dec"
+    const yearMonths = [
+      "2025-12-01", "2026-02-01", "2026-04-01", "2026-06-01", "2026-08-01", "2026-12-01",
+    ];
+    const yrTicks = buildXAxisTicks(yearMonths, { xDays: false, xTicks: 6 });
+    assert.deepEqual(
+      yrTicks.map((t) => t.label),
+      ["Dec ’25", "Feb", "Apr", "Jun", "Aug", "Dec ’26"],
+    );
+
+    // Duplicate dates never print the same x-axis label twice
+    const dupDates = ["2026-12-03", "2026-12-03", "2026-12-03"];
+    assert.deepEqual(
+      buildXAxisTicks(dupDates, { xDays: false, xTicks: 6 }).map((t) => t.label),
+      ["Dec 3"],
+    );
+  });
+
+  test("LineChart renders distinct y-axis ticks and day x-axis labels for a narrow short-range net worth series", () => {
+    const html = String(
+      LineChart({
+        label: "Net worth",
+        currency: "USD",
+        xDays: false,
+        series: [
+          { date: "2026-12-01", value: 2_582_000 },
+          { date: "2026-12-05", value: 2_598_000 },
+          { date: "2026-12-08", value: 2_611_000 },
+          { date: "2026-12-12", value: 2_604_000 },
+          { date: "2026-12-15", value: 2_628_000 },
+        ],
+      }),
+    );
+
+    const yBlock = html.match(/<div class="chart-y auto">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    const yLabels = [...yBlock.matchAll(/<span style="top:[^"]+">([^<]+)<\/span>/g)].map((m) => m[1]);
+    assert.ok(yLabels.length >= 3, `expected >= 3 y ticks, got ${yLabels.length}`);
+    assert.equal(new Set(yLabels).size, yLabels.length, `duplicate y labels: ${yLabels.join(", ")}`);
+    assert.ok(yLabels.includes("$2.58M") && yLabels.includes("$2.60M") && yLabels.includes("$2.62M"));
+
+    const xBlock = html.match(/<div class="chart-x thin">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    const xLabels = [...xBlock.matchAll(/<span style="left:[^"]+">([^<]+)<\/span>/g)].map((m) => m[1]);
+    assert.deepEqual(xLabels, ["Dec 1", "Dec 5", "Dec 8", "Dec 12", "Dec 15"]);
+  });
+
+  test("LineChart pads a flat non-zero money series into clean distinct round ticks", () => {
+    const html = String(
+      LineChart({
+        label: "Net worth",
+        currency: "USD",
+        series: [
+          { date: "2026-12-01", value: 2_600_000 },
+          { date: "2026-12-02", value: 2_600_000 },
+          { date: "2026-12-03", value: 2_600_000 },
+        ],
+      }),
+    );
+    const yBlock = html.match(/<div class="chart-y auto">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    const yLabels = [...yBlock.matchAll(/<span style="top:[^"]+">([^<]+)<\/span>/g)].map((m) => m[1]);
+    assert.equal(new Set(yLabels).size, yLabels.length);
+    assert.ok(yLabels.includes("$2.60M"), `expected $2.60M in ${yLabels.join(", ")}`);
   });
 });
 
