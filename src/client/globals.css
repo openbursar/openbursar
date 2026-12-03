@@ -1340,9 +1340,9 @@ ol.steps { margin:0; padding:0; list-style:none; }
   /* tighter: only the current tab shows; the others sit in a menu */
   .filt .tx-tabs > a:not(.is-on) { display:none; }
   .filt .tx-menu { display:block; position:relative; }
-  .filt > .tx-tabs { gap:2px; }
+  .filt > .tx-tabs { gap:0; }
   .tx-menu summary { display:inline-flex; align-items:center; gap:2px; min-height:40px; padding:0 2px; list-style:none; cursor:pointer; color:var(--text-2); }
-  .tx-menu summary .icon { width:12px; height:12px; }
+  .tx-menu summary .tx-chev { flex:none; width:8px; height:4px; margin-left:4px; background-image:linear-gradient(45deg, transparent calc(50% - .7px), currentColor calc(50% - .7px), currentColor calc(50% + .7px), transparent calc(50% + .7px)), linear-gradient(135deg, transparent calc(50% - .7px), currentColor calc(50% - .7px), currentColor calc(50% + .7px), transparent calc(50% + .7px)); background-size:4px 4px, 4px 4px; background-repeat:no-repeat; background-position:left center, right center; }
   .tx-menu summary sup { font:500 13px/1 var(--font-display); color:var(--gold-text); position:relative; top:-5px; margin-left:1px; }
   .tx-menu summary::-webkit-details-marker { display:none; }
   .tx-menu summary:hover { color:var(--text); }
