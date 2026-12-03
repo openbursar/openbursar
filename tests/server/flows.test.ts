@@ -54,6 +54,8 @@ class Client {
 }
 
 const pkce = () => { const v = randomBytes(32).toString("base64url"); return { verifier: v, challenge: createHash("sha256").update(v).digest("base64url") }; };
+const escHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const rpc = (token: string | undefined, method: string, params: unknown = {}, id = 1) =>
   new Client().req("/api/mcp", { json: { jsonrpc: "2.0", id, method, params }, headers: MCP_HEADERS, bearer: token, origin: null });
 
@@ -600,7 +602,8 @@ describe("node server flows (dist/server.mjs over HTTP)", () => {
 
     const reviewPage = await state.owner!.req("/transactions?tab=review");
     assert.equal(reviewPage.status, 200);
-    assert.ok(reviewPage.text.includes(tx.merchant), "review tab should list unreviewed transaction");
+    assert.ok(reviewPage.text.includes(tx.id), "review tab should include unreviewed transaction id");
+    assert.ok(reviewPage.text.includes(escHtml(tx.merchant)), "review tab should list unreviewed transaction");
     assert.match(reviewPage.text, /<sup>\d+<span class="sr-only"> to review<\/span><\/sup>/);
 
     const overviewPage = await state.owner!.req("/");
