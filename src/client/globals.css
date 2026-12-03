@@ -1535,6 +1535,8 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .se-page:has(#security:target) .se-toc a[href="#security"],
 .se-page:has(#deployment:target) .se-toc a[href="#deployment"],
 .se-page:has(#feedback:target) .se-toc a[href="#feedback"] { color:var(--text); }
+.im-page { max-width:960px; }
+.se-page .acct-sub { white-space:normal; }
 @media (min-width:1100px) {
   .se-page, .im-page { max-width:none; }
   .se-page { display:grid; grid-template-columns:200px minmax(0,1fr); align-items:start; }
