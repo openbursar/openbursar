@@ -1434,7 +1434,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
 
 /* ---------- Desk Spending (spec-desk-frame §4): below 1100px the page is as before ---------- */
 .sp-said { font-size:13px; margin-top:8px; }
-.sp-legend { display:inline-flex; gap:14px; font:400 13px/1 var(--font-sans); color:var(--text-2); white-space:nowrap; }
+.sp-legend { display:inline-flex; flex-wrap:nowrap; margin:0; gap:14px; font:400 13px/1 var(--font-sans); color:var(--text-2); white-space:nowrap; }
 .sp-legend span { display:inline-flex; align-items:center; gap:6px; }
 @media (min-width:1100px) {
   /* row 1: the spent figure in a wider first column, the typical sentence under it, the figures to its right */
@@ -1445,6 +1445,8 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-top .hero-fig.is-7 { font-size:40px; }
   .sp-top .hero-fig.is-8 { font-size:36px; }
   .sp-top .sp-said { grid-column:1; grid-row:3; margin:2px 16px 0 0; }
+  /* Last 3 months / Year: the sentence repeats the "against" figure next to it */
+  .sp-top .sp-said-np { display:none; }
   .sp-top .figs { grid-column:2 / -1; grid-row:1 / -1; margin:0; padding:0; border-top:0; align-content:start; }
   .sp-top .figs > * { padding:0 24px; border-left:1px solid var(--hair-2); }
   .sp-top .figs dt { min-height:0; padding-top:0; }
@@ -1465,6 +1467,8 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-grid > .sp-rec { grid-column:7 / -1; grid-row:2; align-self:stretch; padding-left:16px; border-left:1px solid var(--hair-2); }
   .sp-grid.no-rec > .sp-merchants { grid-column:1 / -1; padding-right:0; }
   .sp-side > .sp-pace { padding-bottom:14px; }
+  /* the end label sits inside the plot (month in progress): the plot runs to the column edge, as on Overview */
+  .sp-pace.is-in .chart { padding-right:0; }
   .sp-side > .sp-pace + .sp-trend { border-top:1px solid var(--hair); }
   .sp-side > .sp-trend .col-chart { --chart-h:220px !important; margin-top:18px; }
   .sp-trend .col-bar { width:40%; max-width:32px; }
@@ -1486,11 +1490,17 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sp-grid > .sp-cat { grid-column:1 / -1; grid-row:1; padding-right:0; }
   .sp-grid .sp-cats { --sp-bar-w:170px; --sp-pct-w:48px; --sp-amt-w:112px; --sp-vs-w:124px; }
   .sp-grid .sp-head, .sp-grid .sp-row, .sp-grid .sp-total { column-gap:18px; }
-  .sp-grid > .sp-side { grid-column:1 / -1; grid-row:2; padding-left:0; border-left:0; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); column-gap:32px; }
+  /* one full-width hairline above the pair, the charts' headings on one row (legend at the right) */
+  .sp-grid > .sp-side { grid-column:1 / -1; grid-row:2; padding-left:0; border-left:0; border-top:1px solid var(--hair); display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); column-gap:32px; }
+  .sp-side > .sec { border-top:0; }
   .sp-side > :only-child { grid-column:1 / -1; }
-  .sp-side > .sp-pace + .sp-trend { border-top:0; border-left:1px solid var(--hair-2); padding-left:16px; }
-  .sp-side > .sp-pace { padding-right:16px; padding-bottom:26px; }
-  .sp-side > .sp-trend .col-chart { --chart-h:190px !important; }
+  .sp-side > .sp-pace + .sp-trend { border-left:1px solid var(--hair-2); padding-left:16px; }
+  .sp-pace .sec-h { flex-wrap:nowrap; gap:10px; }
+  .sp-pace .sp-legend { gap:10px; font-size:12px; letter-spacing:.05em; }
+  .sp-pace .sp-legend span { gap:6px; }
+  .sp-side .sec-h h2 { font-size:18px; }
+  .sp-side > .sp-pace { padding-right:0; padding-bottom:26px; }
+  .sp-side > .sp-trend .col-chart { --chart-h:190px !important; margin-top:8px; }
   .sp-grid > .sp-merchants { grid-row:3; padding-right:14px; }
   .sp-grid > .sp-rec { grid-row:3; padding-left:14px; }
   .sp-grid.no-side > .sp-merchants, .sp-grid.no-side > .sp-rec { grid-row:2; }

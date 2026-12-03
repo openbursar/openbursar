@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseSpendingPeriod, pickTypical, shiftDateMonths, shiftMonth, spendingHref } from "../../lib/spending-period";
 
 const TODAY = "2026-12-03";
-const p = (sp: Record<string, string | undefined>, today = TODAY) => parseSpendingPeriod(sp, today);
+const p = (sp: Record<string, string | undefined>, today = TODAY, earliest?: string | null) => parseSpendingPeriod(sp, today, earliest);
 
 describe("spending period URLs", () => {
   it("defaults to the current month so far", () => {
@@ -31,6 +31,14 @@ describe("spending period URLs", () => {
     }
     assert.equal(p({ period: "weekly" }).kind, "month");
     assert.equal(p({ month: "2026-05" }).ym, "2026-12", "month without period=month is ignored");
+  });
+
+  it("a month before the first month with spending falls back to that month", () => {
+    assert.equal(p({ period: "month", month: "2026-03" }, TODAY, "2026-06").ym, "2026-06");
+    assert.equal(p({ period: "month", month: "2026-06" }, TODAY, "2026-06").ym, "2026-06");
+    assert.equal(p({ period: "month", month: "2026-07" }, TODAY, "2026-06").ym, "2026-07");
+    assert.equal(p({ period: "month", month: "2026-03" }, TODAY, null).ym, "2026-03", "no spending at all: nothing to clamp to");
+    assert.equal(p({ period: "month", month: "2026-03" }, TODAY, "2027-01").ym, "2026-03", "an earliest month in the future is ignored");
   });
 
   it("3m and year", () => {

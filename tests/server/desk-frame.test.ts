@@ -487,13 +487,13 @@ describe("Desk Spending", () => {
 
   it("page head carries the period label with the real dates, and no second rule class", async () => {
     const m = await main("/spending?period=3m");
-    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 3 months · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
+    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 3 months, this month so far plus the previous 2 · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
     assert.match(m, /<h1[^>]*>Spending<\/h1>/);
   });
 
   it("the old ?days links land on this month, 3 months and year", async () => {
     assert.match(await main("/spending?days=30"), /page-eyebrow[^>]*>[A-Z][a-z]+ \d{4} · /);
-    assert.match(await main("/spending?days=90"), /page-eyebrow[^>]*>Last 3 months · /);
+    assert.match(await main("/spending?days=90"), /page-eyebrow[^>]*>Last 3 months, this month so far plus the previous 2 · /);
     assert.match(await main("/spending?days=365"), /page-eyebrow[^>]*>Year to date · /);
   });
 
@@ -522,13 +522,31 @@ describe("Desk Spending", () => {
   });
 
   it("3m and year drop the typical-month chart and label the column vs. the previous period", async () => {
-    for (const [p, head] of [["3m", "vs. previous 3 months"], ["year", "vs. previous year"]]) {
+    for (const [p, note] of [["3m", "previous 3 months"], ["year", "previous year"]]) {
       const m = await main(`/spending?period=${p}`);
-      assert.match(strip(m), new RegExp(head));
+      assert.match(strip(m), /vs\. prev\./);
+      assert.doesNotMatch(strip(m), /vs\. previous/);
+      assert.match(strip(m), new RegExp(`against the ${note}`), "the note beside the heading names the period");
+      assert.doesNotMatch(m, /class="sp-vs num[^"]*">—/, "a category with nothing to compare is New, never a dash");
+      if (/class="said sp-said/.test(m)) assert.match(m, /class="said sp-said sp-said-np"/, "the sentence is hidden at desk widths");
       assert.doesNotMatch(m, /sec sp-pace/);
       assert.match(m, /sec sp-trend/);
       assert.doesNotMatch(m, /Against typical/);
     }
+  });
+
+  it("Last 3 months says it is this month so far plus the previous 2", async () => {
+    assert.match(strip(await main("/spending?period=3m")), /this month so far plus the previous 2/);
+  });
+
+  it("the back arrow is disabled at the earliest month with spending, and earlier ?month falls back to it", async () => {
+    const m = await main("/spending?period=month&month=2000-01");
+    const step = /<nav class="sp-step"[\s\S]*?<\/nav>/.exec(m)?.[0] ?? "";
+    assert.match(step, /<span class="sp-step-btn is-prev is-off" aria-disabled="true"/);
+    assert.doesNotMatch(step, /rel="prev"/);
+    assert.match(step, /rel="next"/, "forward still works from the earliest month");
+    assert.doesNotMatch(strip(m), /January 2000/);
+    assert.match(await main(), /rel="prev"/, "the current month can still step back");
   });
 
   it("a stepped-back month compares the whole month and never says 'by <date>'", async () => {

@@ -494,6 +494,14 @@ async function monthlySpent(start: string, end: string) {
   return new Map(rows.map((r) => [String(r.m), Number(r.spent ?? 0)]));
 }
 
+/** The first calendar month (YYYY-MM) with any spending, or null: the stepper on Spending stops here. */
+export async function earliestSpendingMonth(): Promise<string | null> {
+  const rows = await all<{ m: string | null }>(sql`
+    select min(substr(date, 1, 7)) as m from ${TX_FLAT}
+    where amount < 0 and ${NOT_TRANSFER} and ${IN_TOTALS}`);
+  return rows[0]?.m ? String(rows[0].m) : null;
+}
+
 /**
  * The typical month before `anchorYm` (default: the household's current month): the mean of the previous three
  * calendar months that have any spending (at least one), via pickTypical, the one definition shared with spendingPace.
@@ -506,18 +514,23 @@ export async function typicalMonth(anchorYm?: string) {
 
 /**
  * Spending per category over the typical window before `anchorYm`, summed across the window (divide by the typical
- * month count for a per-month figure). `uptoDay` keeps only days 1..N of each month, so a month in progress is held
- * to the same days as its typical curve. One query.
+ * month count for a per-month figure). `upto` keeps only days 1..`uptoDay` of each month, so a month in progress is
+ * held to the same days as its typical curve; `window` is the uncapped sum, so a category that has spending
+ * somewhere in the window (but none yet by day N) is not "New". One query.
  */
 export async function typicalByCategory(anchorYm: string, uptoDay?: number | null) {
   const w = pickTypical(new Map(), anchorYm);
-  const rows = await all<{ k: string; spent: number }>(sql`
-    select category as k, sum(case when amount < 0 then -amount else 0 end) as spent
+  const cap = uptoDay ? sql`cast(substr(date, 9, 2) as integer) <= ${uptoDay}` : sql`1`;
+  const rows = await all<{ k: string; spent: number; upto: number }>(sql`
+    select category as k, sum(case when amount < 0 then -amount else 0 end) as spent,
+           sum(case when amount < 0 and ${cap} then -amount else 0 end) as upto
     from ${TX_FLAT}
     where date between ${w.windowStart} and ${w.windowEnd} and ${NOT_TRANSFER} and ${IN_TOTALS}
-      ${uptoDay ? sql`and cast(substr(date, 9, 2) as integer) <= ${uptoDay}` : sql``}
     group by 1`);
-  return new Map(rows.map((r) => [String(r.k), Number(r.spent ?? 0)]));
+  return {
+    upto: new Map(rows.map((r) => [String(r.k), Number(r.upto ?? 0)])),
+    window: new Map(rows.map((r) => [String(r.k), Number(r.spent ?? 0)])),
+  };
 }
 
 /**

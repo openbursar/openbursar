@@ -107,10 +107,11 @@ describe("typical month: one definition everywhere", () => {
     assert.equal(nov.typicalAverage, 180);
     assert.equal(tm.average, 180);
     // per-category typical over the same window, held to day 12 for a month in progress
-    const sums = await q.typicalByCategory("2026-11");
+    const { upto: sums } = await q.typicalByCategory("2026-11");
     assert.equal(sums.get("FOOD_AND_DRINK"), 540);
-    assert.equal((await q.typicalByCategory("2026-11", 10)).get("FOOD_AND_DRINK"), 540, "days 1..10 include the spend on the 10th");
-    assert.equal((await q.typicalByCategory("2026-11", 9)).get("FOOD_AND_DRINK") ?? 0, 0, "days 1..9 of Aug, Sep, Oct have no spend")
+    assert.equal((await q.typicalByCategory("2026-11", 10)).upto.get("FOOD_AND_DRINK"), 540, "days 1..10 include the spend on the 10th");
+    assert.equal((await q.typicalByCategory("2026-11", 9)).upto.get("FOOD_AND_DRINK") ?? 0, 0, "days 1..9 of Aug, Sep, Oct have no spend");
+    assert.equal((await q.typicalByCategory("2026-11", 9)).window.get("FOOD_AND_DRINK"), 540, "but the uncapped window sum still has it, so it is not New");
   });
 
   test("month boundaries are household-local: just after midnight UTC on Dec 1 it is still November in Los Angeles", async () => {
@@ -138,5 +139,19 @@ describe("typical month: one definition everywhere", () => {
     } finally {
       await setTz(null);
     }
+  });
+});
+
+describe("earliest spending month", () => {
+  test("is the first month with any spending, transfers and income excluded", async () => {
+    await clear();
+    assert.equal(await q.earliestSpendingMonth(), null);
+    await tx("2026-03-02", -50); // income
+    await tx("2026-01-09", 25, { transfer: true });
+    await tx("2026-02-01", -100); // income
+    await tx("2026-05-20", 40);
+    assert.equal(await q.earliestSpendingMonth(), "2026-05", "income and transfers do not count");
+    await tx("2026-04-04", 30);
+    assert.equal(await q.earliestSpendingMonth(), "2026-04");
   });
 });

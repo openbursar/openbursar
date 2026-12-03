@@ -14,8 +14,8 @@ const monthName = (ym: string, o: Intl.DateTimeFormatOptions = { month: "long", 
 const spanDays = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400_000) + 1;
 
 /** "$13 under" / "$54 over" / "On typical" (within $1); no red or green, over is heavier than under. */
-function againstTypical(spent: number, typical: number | undefined, cur: string) {
-  if (!typical) return { text: "New", cls: "sp-new" };
+function againstTypical(spent: number, typical: number, cur: string, isNew = false) {
+  if (isNew) return { text: "New", cls: "sp-new" };
   const d = spent - typical;
   if (Math.abs(d) < 1) return { text: "On typical", cls: "sp-even" };
   return { text: `${moneyWhole(Math.abs(d), { currency: cur })} ${d < 0 ? "under" : "over"}`, cls: d < 0 ? "sp-under" : "sp-over" };
@@ -26,7 +26,8 @@ export async function SpendingPage(c: C) {
   const { baseCurrency: cur } = await prefs();
   const today = await q.localToday();
   const curYm = today.slice(0, 7);
-  const per = parseSpendingPeriod(sp, today);
+  const earliestYm = sp.period === "3m" || sp.period === "year" ? null : await q.earliestSpendingMonth();
+  const per = parseSpendingPeriod(sp, today, earliestYm);
   const isMonth = per.kind === "month";
   const { start, end } = per;
   const monthsEnd = isMonth ? per.ym : curYm;
@@ -47,9 +48,13 @@ export async function SpendingPage(c: C) {
 
   const stepper = isMonth ? (
     <nav className="sp-step" aria-label="Month">
-      <a className="sp-step-btn is-prev" href={spendingHref("month", shiftMonth(per.ym, -1))} rel="prev" aria-label={`Previous month, ${monthName(shiftMonth(per.ym, -1))}`}>
-        <IconChevron />
-      </a>
+      {!earliestYm || per.ym <= earliestYm ? (
+        <span className="sp-step-btn is-prev is-off" aria-disabled="true" aria-label="Previous month, no earlier spending"><IconChevron /></span>
+      ) : (
+        <a className="sp-step-btn is-prev" href={spendingHref("month", shiftMonth(per.ym, -1))} rel="prev" aria-label={`Previous month, ${monthName(shiftMonth(per.ym, -1))}`}>
+          <IconChevron />
+        </a>
+      )}
       <span className="sp-step-label">{monthName(per.ym)}</span>
       {per.isCurrent ? (
         <span className="sp-step-btn is-next is-off" aria-disabled="true" aria-label="Next month, not yet"><IconChevron /></span>
@@ -71,7 +76,7 @@ export async function SpendingPage(c: C) {
     </>
   );
   const periodName = isMonth ? (per.isCurrent ? "this month" : `in ${monthName(per.ym, { month: "long" })}`) : per.kind === "3m" ? "last 3 months" : "this year";
-  const eyebrow = `${isMonth ? monthName(per.ym) : per.kind === "3m" ? "Last 3 months" : "Year to date"} · ${plainDate(start, { today })} to ${plainDate(end, { today })}`;
+  const eyebrow = `${isMonth ? monthName(per.ym) : per.kind === "3m" ? "Last 3 months, this month so far plus the previous 2" : "Year to date"} · ${plainDate(start, { today })} to ${plainDate(end, { today })}`;
 
   if (!cats.totals.transactions) {
     const hasAccounts = (await q.listAccounts()).accounts.length > 0;
@@ -116,8 +121,10 @@ export async function SpendingPage(c: C) {
         ? per.isCurrent ? `On pace with a typical month by ${plainDate(today)}.` : "About the same as a typical month."
         : `${moneyWhole(Math.abs(typDelta), { currency: cur })} ${typDelta < 0 ? "less" : "more"} than a typical month${per.isCurrent ? ` by ${plainDate(today)}` : ""}.`;
   const typNote = !isMonth || !hasTypical ? null : `against the average of your last ${typCount === 1 ? "month" : `${typCount} months`}`;
-  const vsHead = isMonth ? (hasTypical ? "Against typical" : null) : per.kind === "3m" ? "vs. previous 3 months" : "vs. previous year";
-  const typPer = (k: string) => (typSums?.get(k) ?? 0) / Math.max(typCount, 1);
+  const vsHead = isMonth ? (hasTypical ? "Against typical" : null) : per.kind === "3m" ? "vs. prev." : "vs. prev.";
+  const typPer = (k: string) => (typSums?.upto.get(k) ?? 0) / Math.max(typCount, 1);
+  // "New" only when the category has no spending anywhere in the typical window (not merely none by day N).
+  const noTypical = (k: string) => !((typSums?.window.get(k) ?? 0) > 0);
 
   const byMonth = new Map(monthly.groups.map((g) => [String(g.key), Number(g.spent ?? 0)]));
   const firstWith = months12.findIndex((m) => (byMonth.get(m.ym) ?? 0) > 0);
@@ -155,7 +162,7 @@ export async function SpendingPage(c: C) {
           {isMonth ? (
             typSentence ? <p className="said sp-said">{typSentence}</p> : null
           ) : change != null ? (
-            <p className="said sp-said">
+            <p className="said sp-said sp-said-np">
               {Math.round(change) === 0
                 ? `No change from the ${prevLabel}.`
                 : `${moneyWhole(Math.abs(change), { currency: cur })} ${change < 0 ? "less" : "more"} than the ${prevLabel}.`}
@@ -212,8 +219,8 @@ export async function SpendingPage(c: C) {
               const v = Number(g.spent);
               const key = String(g.key);
               const cell = isMonth
-                ? hasTypical ? againstTypical(v, typPer(key) || undefined, cur) : null
-                : prevBy.has(key) ? { ...formatSpendingDelta(v - prevBy.get(key)!, cur), cls: "" } : null;
+                ? hasTypical ? againstTypical(v, typPer(key), cur, noTypical(key)) : null
+                : prevBy.has(key) ? { ...formatSpendingDelta(v - prevBy.get(key)!, cur), cls: "" } : { text: "New", cls: "sp-new" };
               const color = categoryColor(key) ?? "var(--chart-other)";
               return (
                 <a
@@ -225,7 +232,7 @@ export async function SpendingPage(c: C) {
                   <span className="sp-bar"><i style={{ width: `${(v / max) * 100}%`, background: color }} /></span>
                   <span className="sp-pct num">{percent((v / spent) * 100, { digits: 0 })}</span>
                   <span className="sp-amt"><Amount value={v} currency={cur} /></span>
-                  {vsHead ? <span className={`sp-vs num ${cell && "cls" in cell ? cell.cls : ""}`}>{cell ? cell.text : "—"}</span> : null}
+                  {vsHead ? <span className={`sp-vs num ${cell?.cls ?? ""}`}>{cell ? cell.text : "—"}</span> : null}
                 </a>
               );
             })}
@@ -235,8 +242,8 @@ export async function SpendingPage(c: C) {
               <span className="sp-pct num">100%</span>
               <span className="sp-amt"><Amount value={spent} currency={cur} /></span>
               {vsHead ? (
-                <span className={`sp-vs num ${isMonth && typTotal != null ? againstTypical(spent, typTotal || undefined, cur).cls : ""}`}>
-                  {isMonth ? (typTotal != null ? againstTypical(spent, typTotal || undefined, cur).text : "—") : totalDelta ? totalDelta.text : "—"}
+                <span className={`sp-vs num ${isMonth && typTotal != null ? againstTypical(spent, typTotal, cur).cls : ""}`}>
+                  {isMonth ? (typTotal != null ? againstTypical(spent, typTotal, cur).text : "—") : totalDelta ? totalDelta.text : "—"}
                 </span>
               ) : null}
             </div>
@@ -247,7 +254,7 @@ export async function SpendingPage(c: C) {
       {showPace || showTrend ? (
         <div className="sp-side">
           {showPace && pace ? (
-            <section className="sec sp-pace">
+            <section className={`sec sp-pace${hasTypical && per.isCurrent && pace.day <= daysInMonth(per.ym) * 0.75 ? " is-in" : ""}`}>
               <div className="sec-m"><h2 className="lab">Pace</h2></div>
               <div className="sec-b">
                 <div className="sec-h">

@@ -50,15 +50,17 @@ const YM = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /**
  * ?period=month&month=YYYY-MM | ?period=3m | ?period=year. Old ?days=30|90|365 links map to this month, 3m and year.
- * Anything invalid, or a month after the current one, falls back to the current month.
+ * Anything invalid, or a month after the current one, falls back to the current month; a month before `earliestYm`
+ * (the first month with any spending) falls back to that month.
  */
-export function parseSpendingPeriod(sp: Record<string, string | undefined>, today: string): SpendingPeriod {
+export function parseSpendingPeriod(sp: Record<string, string | undefined>, today: string, earliestYm?: string | null): SpendingPeriod {
   const curYm = today.slice(0, 7);
   let kind: SpendingPeriod["kind"] = "month";
   let ym = curYm;
   if (sp.period === "3m" || sp.period === "year" || sp.period === "month") {
     kind = sp.period;
     if (kind === "month" && sp.month && YM.test(sp.month) && sp.month <= curYm && sp.month >= "2000-01") ym = sp.month;
+    if (kind === "month" && earliestYm && earliestYm <= curYm && ym < earliestYm) ym = earliestYm;
   } else if (sp.days === "90") kind = "3m";
   else if (sp.days === "365") kind = "year";
 
