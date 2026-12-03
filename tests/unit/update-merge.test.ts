@@ -99,7 +99,15 @@ interface OrphanDeployFixture extends RepoFixture {
   origHead: string;
 }
 
-function createOrphanDeployFixture(options: { authorName?: string; authorEmail?: string; message?: string } = {}): OrphanDeployFixture {
+function createOrphanDeployFixture(
+  options: {
+    authorName?: string;
+    authorEmail?: string;
+    message?: string;
+    extraRootFiles?: Record<string, string>;
+    omitPackageJson?: boolean;
+  } = {}
+): OrphanDeployFixture {
   const root = mkdtempSync(path.join(tmpdir(), "ob-orphan-test-"));
   const upstreamBare = path.join(root, "upstream.git");
   const upstreamWork = path.join(root, "upstream-work");
@@ -118,6 +126,7 @@ function createOrphanDeployFixture(options: { authorName?: string; authorEmail?:
     '{\n  "name": "openbursar",\n  "compatibility_date": "2026-01-01",\n  "d1_databases": [\n    { "binding": "DB", "database_id": "PLACEHOLDER_D1_ID" }\n  ],\n  "kv_namespaces": [\n    { "binding": "KV", "id": "PLACEHOLDER_KV_ID" }\n  ]\n}\n',
     "Upstream v0 wrangler"
   );
+  writeAndCommit(upstreamWork, "package.json", '{\n  "name": "openbursar",\n  "version": "0.0.0"\n}\n', "Upstream v0 package");
   writeAndCommit(upstreamWork, "src/app.ts", "export const version = 'v0';\n", "Upstream v0 app");
   writeAndCommit(upstreamWork, "stale.txt", "to be removed in v1\n", "Upstream v0 stale");
   writeAndCommit(upstreamWork, "plugins/README.md", "# Plugins\n", "Upstream v0 plugins readme");
@@ -126,6 +135,8 @@ function createOrphanDeployFixture(options: { authorName?: string; authorEmail?:
   writeAndCommit(upstreamWork, "src/app.ts", "export const version = 'v1';\n", "Upstream v1 app");
   git(upstreamWork, ["rm", "stale.txt"]);
   git(upstreamWork, ["commit", "-m", "Upstream v1 remove stale"]);
+  writeAndCommit(upstreamWork, ".github/workflows/ci.yml", "name: CI\n", "Upstream v1 ci");
+  writeAndCommit(upstreamWork, ".github/workflows/docker.yml", "name: Docker\n", "Upstream v1 docker");
   const upstreamV1 = writeAndCommit(
     upstreamWork,
     ".github/workflows/update.yml",
@@ -149,6 +160,12 @@ function createOrphanDeployFixture(options: { authorName?: string; authorEmail?:
     "wrangler.jsonc",
     '{\n  "name": "my-deployed-bursar",\n  "compatibility_date": "2026-01-01",\n  "d1_databases": [\n    { "binding": "DB", "database_id": "user-d1-1234" }\n  ],\n  "kv_namespaces": [\n    { "binding": "KV", "id": "user-kv-5678" }\n  ]\n}\n'
   );
+  if (!options.omitPackageJson) {
+    writeFile("package.json", '{\n  "name": "openbursar",\n  "version": "0.0.0"\n}\n');
+  }
+  for (const [relPath, content] of Object.entries(options.extraRootFiles ?? {})) {
+    writeFile(relPath, content);
+  }
   writeFile("src/app.ts", "export const version = 'v0';\n");
   writeFile("stale.txt", "to be removed in v1\n");
   writeFile("plugins/README.md", "# Plugins\n");
@@ -408,8 +425,11 @@ exit 1
       assert.match(res.summary, /Cloudflare Deploy-button import detected/);
       assert.match(res.summary, /wrangler\.jsonc/);
       assert.match(res.summary, /plugins\/coffee\/index\.js/);
-      assert.match(res.summary, /No blocking user-edited upstream files found/);
+      assert.match(res.summary, /No blocking files found/);
       assert.match(res.summary, /bash scripts\/update-upstream\.sh --apply/);
+      for (const wf of ["ci.yml", "docker.yml", "update.yml"]) {
+        assert.match(res.summary, new RegExp(`\\.github/workflows/${wf.replace(".", "\\.")}`));
+      }
       assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), headBefore);
       assert.equal(git(fixture.originBare, ["rev-parse", "main"]), headBefore);
       assert.equal(existsSync(path.join(fixture.userWork, ".github/workflows/update.yml")), false);
@@ -744,5 +764,116 @@ exit 1
     } finally {
       rmSync(fixture.root, { recursive: true, force: true });
     }
+  });
+  it("keeps root-commit files that upstream lacks for a Cloudflare import, and lists them in the dry-run", () => {
+    const fixture = createOrphanDeployFixture({ extraRootFiles: { "my-notes.txt": "keep me\n", "extra/dir/data.json": "{}\n" } });
+    try {
+      const dry = runUpdater(fixture);
+      assert.equal(dry.status, 0, dry.stderr);
+      assert.match(dry.summary, /will be KEPT/);
+      assert.match(dry.summary, /my-notes\.txt/);
+      assert.match(dry.summary, /extra\/dir\/data\.json/);
+
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const applied = runUpdater(fixture, {}, ["--apply"]);
+      assert.equal(applied.status, 0, applied.stderr);
+      assert.equal(readFileSync(path.join(fixture.userWork, "my-notes.txt"), "utf8"), "keep me\n");
+      assert.equal(readFileSync(path.join(fixture.userWork, "extra/dir/data.json"), "utf8"), "{}\n");
+      assert.equal(git(fixture.userWork, ["status", "--porcelain"]), "");
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks a non-Cloudflare --bootstrap when HEAD has files that upstream lacks", () => {
+    const fixture = createOrphanDeployFixture({
+      authorName: "Alice",
+      authorEmail: "alice@example.com",
+      message: "Initial commit",
+      extraRootFiles: { "my-notes.txt": "precious\n" },
+    });
+    try {
+      const dry = runUpdater(fixture, {}, ["--bootstrap"]);
+      assert.notEqual(dry.status, 0);
+      assert.match(dry.summary, /my-notes\.txt/);
+
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const applied = runUpdater(fixture, {}, ["--bootstrap", "--apply"]);
+      assert.notEqual(applied.status, 0);
+      assert.match(applied.summary, /my-notes\.txt/);
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), fixture.origHead);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), fixture.origHead);
+      assert.equal(readFileSync(path.join(fixture.userWork, "my-notes.txt"), "utf8"), "precious\n");
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not treat a cloudflare[bot] root without package.json named openbursar as a Deploy-button import", () => {
+    const fixture = createOrphanDeployFixture({ omitPackageJson: true });
+    try {
+      const res = runUpdater(fixture);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /not detected as a Cloudflare Deploy-button import/);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), fixture.origHead);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("stops with 'pull first' when origin/<branch> has commits that HEAD lacks", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const other = path.join(fixture.root, "other-clone");
+      git(fixture.root, ["clone", fixture.originBare, other]);
+      initGitUser(other);
+      const remoteHead = writeAndCommit(other, "remote-change.txt", "x\n", "Remote commit");
+      git(other, ["push", "origin", "main"]);
+      git(fixture.userWork, ["fetch", "origin"]);
+
+      const res = runUpdater(fixture, {}, ["--apply"]);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /pull first/);
+      assert.match(res.summary, /git pull --no-rebase/);
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), fixture.origHead);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), remoteHead);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("success message points at the upstream SHA and says upstream wrangler.jsonc was not applied", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const res = runUpdater(fixture, {}, ["--apply"]);
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(res.summary, /was NOT applied/);
+      assert.match(res.summary, new RegExp(`git diff ${fixture.upstreamV1} -- wrangler\\.jsonc`));
+      assert.doesNotMatch(res.summary, /git diff FETCH_HEAD/);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists untracked colliding files under their own heading", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      writeFileSync(path.join(fixture.userWork, "CHANGELOG.md"), "mine\n", "utf8");
+      writeAndCommit(fixture.upstreamWork, "CHANGELOG.md", "## upstream\n", "Upstream changelog");
+      git(fixture.upstreamWork, ["push", "origin", "release"]);
+      writeFileSync(path.join(fixture.userWork, ".git/info/exclude"), "CHANGELOG.md\n", { flag: "a" });
+      const res = runUpdater(fixture);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /Untracked or gitignored local files that would be overwritten/);
+      assert.match(res.summary, /CHANGELOG\.md/);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("docker.yml only builds-and-publishes images in the upstream repository", () => {
+    const docker = readFileSync(path.join(ROOT, ".github/workflows/docker.yml"), "utf8");
+    const multiarch = docker.slice(docker.indexOf("  multiarch:"));
+    assert.match(multiarch, /if: github\.repository == 'openbursar\/openbursar'/);
   });
 });

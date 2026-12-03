@@ -274,7 +274,9 @@ else
   ROOT_SUBJECT=$(git show -s --format=%s "$ROOT")
 
   IS_CLOUDFLARE_IMPORT=false
-  if [[ "$ROOT_AUTHOR" == "cloudflare[bot]" && "$ROOT_SUBJECT" == "source repo import" ]]; then
+  if [[ "$ROOT_AUTHOR" == "cloudflare[bot]" && "$ROOT_SUBJECT" == "source repo import" ]] && \
+     git cat-file -e "${ROOT}:wrangler.jsonc" 2>/dev/null && \
+     git show "${ROOT}:package.json" 2>/dev/null | grep -Eq '^ {0,2}"name"[[:space:]]*:[[:space:]]*"openbursar"[[:space:]]*,?[[:space:]]*$'; then
     IS_CLOUDFLARE_IMPORT=true
   fi
 
@@ -282,7 +284,7 @@ else
     summary \
       "### Update stopped: unrelated git history" \
       "" \
-      "This copy has no shared git history with \`openbursar/openbursar\` \`${UPSTREAM_REF}\` (${UPSTREAM_SHORT}) and was not detected as a Cloudflare Deploy-button import (\`cloudflare[bot]\` \`\"source repo import\"\`)." \
+      "This copy has no shared git history with \`openbursar/openbursar\` \`${UPSTREAM_REF}\` (${UPSTREAM_SHORT}) and was not detected as a Cloudflare Deploy-button import (root commit by \`cloudflare[bot]\` with message \`\"source repo import\"\`, containing \`wrangler.jsonc\` and a \`package.json\` named \`openbursar\`)." \
       "" \
       "If this really is an OpenBursar copy created without git history, preview linking it with:" \
       "" \
@@ -340,12 +342,53 @@ else
     fi
   fi
 
+  # Files in HEAD that upstream never had and that are not otherwise kept would be
+  # dropped by the tree replacement. Cloudflare imports keep them; other roots are blocked.
+  EXTRA_KEPT=()
+  while IFS= read -r -d '' file; do
+    if [[ "$file" == "wrangler.jsonc" ]]; then
+      continue
+    fi
+    if [[ "$file" == plugins/* && "$file" != "plugins/README.md" ]]; then
+      continue
+    fi
+    if git cat-file -e "FETCH_HEAD:${file}" 2>/dev/null; then
+      continue
+    fi
+    # Paths upstream once had (and later removed) are stale upstream files, not user files.
+    if [[ -n "$(git log -1 --format=%H FETCH_HEAD -- "$file" 2>/dev/null)" ]]; then
+      continue
+    fi
+    already=false
+    for b in "${BLOCKING_FILES[@]+"${BLOCKING_FILES[@]}"}"; do
+      if [[ "$b" == "$file" ]]; then
+        already=true
+        break
+      fi
+    done
+    [[ "$already" == "true" ]] && continue
+    if [[ "$IS_CLOUDFLARE_IMPORT" == "true" ]]; then
+      EXTRA_KEPT+=("$file")
+    else
+      BLOCKING_FILES+=("$file")
+    fi
+  done < <(git ls-tree -r -z --name-only HEAD || true)
+
   # Check for untracked/gitignored local files that would be overwritten by FETCH_HEAD checkout
+  UNTRACKED_COLLISIONS=()
   while IFS= read -r -d '' p; do
     if [[ -e "$p" || -L "$p" ]] && ! git ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then
-      BLOCKING_FILES+=("$p")
+      UNTRACKED_COLLISIONS+=("$p")
     fi
   done < <(git ls-tree -r -z --name-only FETCH_HEAD || true)
+
+  # Every upstream workflow that bootstrap will add
+  WORKFLOWS_ADDED=()
+  while IFS= read -r -d '' wf; do
+    WORKFLOWS_ADDED+=("$wf")
+  done < <(git ls-tree -r -z --name-only FETCH_HEAD -- .github/workflows/ || true)
+
+  BLOCKED_TOTAL=$(( ${#BLOCKING_FILES[@]} + ${#UNTRACKED_COLLISIONS[@]} ))
 
   # Dry-run by default unless --apply is passed
   if [[ "$APPLY" != "true" || "$DRY_RUN" == "true" ]]; then
@@ -375,27 +418,59 @@ else
       summary "- (none)"
     fi
 
+    if [[ ${#EXTRA_KEPT[@]} -gt 0 ]]; then
+      summary \
+        "" \
+        "**Other files in your repository that upstream does not have (they will be KEPT as-is):**" \
+        ""
+      for file in "${EXTRA_KEPT[@]}"; do
+        summary "- \`${file}\`"
+      done
+    fi
+
     summary \
       "" \
-      "**Upstream workflow added:**" \
-      "" \
-      "- \`.github/workflows/update.yml\` will be added so future updates can run from **Actions → Update OpenBursar → Run workflow**." \
-      "" \
-      "**Blocking user-edited upstream files:**" \
+      "**Upstream workflows that will be added under \`.github/workflows/\`:**" \
       ""
-
+    if [[ ${#WORKFLOWS_ADDED[@]} -gt 0 ]]; then
+      for file in "${WORKFLOWS_ADDED[@]}"; do
+        summary "- \`${file}\`"
+      done
+    else
+      summary "- (none)"
+    fi
+    summary \
+      "" \
+      "\`update.yml\` lets future updates run from **Actions → Update OpenBursar → Run workflow**. Review the other workflows before pushing; they will run in your repository." \
+      "" \
+      "**Blocking user-edited or user-only files:**" \
+      ""
     if [[ ${#BLOCKING_FILES[@]} -gt 0 ]]; then
       for file in "${BLOCKING_FILES[@]}"; do
         summary "- \`${file}\`"
       done
+    else
+      summary "- (none)"
+    fi
+    if [[ ${#UNTRACKED_COLLISIONS[@]} -gt 0 ]]; then
       summary \
         "" \
-        "Bootstrap will NOT overwrite your edits to upstream-owned files. Save or move those changes (or merge manually) before linking."
+        "**Untracked or gitignored local files that would be overwritten by upstream files:**" \
+        ""
+      for file in "${UNTRACKED_COLLISIONS[@]}"; do
+        summary "- \`${file}\`"
+      done
+    fi
+
+    if [[ "$BLOCKED_TOTAL" -gt 0 ]]; then
+      summary \
+        "" \
+        "Bootstrap will NOT overwrite or delete your files. Save or move the files listed above (or merge manually) before linking."
       exit 1
     fi
 
     summary \
-      "No blocking user-edited upstream files found." \
+      "No blocking files found." \
       "" \
       "To link your repository to upstream and push, run:" \
       "" \
@@ -405,19 +480,41 @@ else
     exit 0
   fi
 
-  # Apply mode: refuse if any blocking user-edited upstream files exist
-  if [[ ${#BLOCKING_FILES[@]} -gt 0 ]]; then
+  # Apply mode: refuse if any blocking files exist
+  if [[ "$BLOCKED_TOTAL" -gt 0 ]]; then
     summary \
-      "### Bootstrap stopped: user-edited upstream files" \
-      "" \
-      "Bootstrap will NOT overwrite your edits to upstream-owned files:" \
+      "### Bootstrap stopped: files would be overwritten or dropped" \
       ""
-    for file in "${BLOCKING_FILES[@]}"; do
-      summary "- \`${file}\`"
-    done
+    if [[ ${#BLOCKING_FILES[@]} -gt 0 ]]; then
+      summary "Bootstrap will NOT overwrite or delete these edited or user-only files:" ""
+      for file in "${BLOCKING_FILES[@]}"; do
+        summary "- \`${file}\`"
+      done
+      summary ""
+    fi
+    if [[ ${#UNTRACKED_COLLISIONS[@]} -gt 0 ]]; then
+      summary "These untracked or gitignored local files would be overwritten by upstream files:" ""
+      for file in "${UNTRACKED_COLLISIONS[@]}"; do
+        summary "- \`${file}\`"
+      done
+      summary ""
+    fi
+    summary "Save or move those files (or merge manually) before running \`--apply\`."
+    exit 1
+  fi
+
+  # 3: the remote branch must not have commits we lack
+  if git rev-parse -q --verify "refs/remotes/origin/${TARGET_BRANCH}" >/dev/null && \
+     ! git merge-base --is-ancestor "refs/remotes/origin/${TARGET_BRANCH}" HEAD; then
     summary \
+      "### Bootstrap stopped: pull first" \
       "" \
-      "Save or move those changes (or merge manually) before running \`--apply\`."
+      "\`origin/${TARGET_BRANCH}\` has commits that are not in your local \`${TARGET_BRANCH}\`. Bring them in first, then re-run:" \
+      "" \
+      "\`\`\`sh" \
+      "git pull --no-rebase origin \"${TARGET_BRANCH}\"" \
+      "bash scripts/update-upstream.sh --apply" \
+      "\`\`\`"
     exit 1
   fi
 
@@ -426,6 +523,10 @@ else
   cleanup_bootstrap_merge() {
     if [[ "$IN_BOOTSTRAP_MERGE" == "true" ]]; then
       git merge --abort >/dev/null 2>&1 || true
+      summary \
+        "### Bootstrap aborted" \
+        "" \
+        "Bootstrap hit an error and was rolled back. Your branch and files are unchanged. Nothing was pushed."
     fi
   }
   trap cleanup_bootstrap_merge ERR EXIT
@@ -452,6 +553,11 @@ else
   fi
   if [[ ${#CUSTOM_PLUGINS[@]} -gt 0 ]]; then
     for file in "${CUSTOM_PLUGINS[@]}"; do
+      git checkout "$ORIG_HEAD" -- "$file"
+    done
+  fi
+  if [[ ${#EXTRA_KEPT[@]} -gt 0 ]]; then
+    for file in "${EXTRA_KEPT[@]}"; do
       git checkout "$ORIG_HEAD" -- "$file"
     done
   fi
@@ -493,7 +599,9 @@ if [[ $PUSH_STATUS -ne 0 ]]; then
         "" \
         "\`\`\`sh" \
         "git push origin \"${TARGET_BRANCH}\"" \
-        "\`\`\`"
+        "\`\`\`" \
+        "" \
+        "If the push is rejected because \`origin/${TARGET_BRANCH}\` has new commits, run \`git pull --no-rebase origin \"${TARGET_BRANCH}\"\` and then push again. Never force-push."
       exit 1
     fi
 
@@ -527,7 +635,7 @@ if [[ $PUSH_STATUS -ne 0 ]]; then
     "$PUSH_OUTPUT" \
     "\`\`\`\`" \
     "" \
-    "If running locally, push the existing commit with \`git push origin \"${TARGET_BRANCH}\"\` (do NOT re-run \`update-upstream.sh --apply\`)." \
+    "If running locally, do NOT re-run \`update-upstream.sh --apply\`. If the push was rejected because \`origin/${TARGET_BRANCH}\` has new commits, run \`git pull --no-rebase origin \"${TARGET_BRANCH}\"\` and then \`git push origin \"${TARGET_BRANCH}\"\`; otherwise just push the existing commit. Never force-push." \
     "If running in GitHub Actions and another commit landed while this workflow ran, re-run **Update OpenBursar**; otherwise check branch protection rules."
   exit 1
 fi
@@ -537,7 +645,7 @@ if [[ "$DID_BOOTSTRAP" == "true" ]]; then
   summary \
     "Linked ${TARGET_BRANCH} to openbursar/openbursar ${UPSTREAM_REF} (${UPSTREAM_SHORT})." \
     "Preserved \`wrangler.jsonc\` and custom \`plugins/**\`." \
-    "To inspect any upstream changes to \`wrangler.jsonc\`, run \`git diff FETCH_HEAD -- wrangler.jsonc\`." \
+    "Upstream's \`wrangler.jsonc\` was NOT applied. If this release adds new bindings or settings, merge them into your \`wrangler.jsonc\` by hand: \`git diff ${UPSTREAM_SHA} -- wrangler.jsonc\`." \
     "Future updates can now run from **Actions → Update OpenBursar → Run workflow**."
 else
   summary "Updated ${TARGET_BRANCH} to openbursar/openbursar ${UPSTREAM_REF} (${UPSTREAM_SHORT}). If Cloudflare Workers Builds is connected to this repository, a new deploy will start automatically and apply any new migrations."
