@@ -6,6 +6,7 @@ import { ConnectClients, ConnectWatcher, CopyAddressButton } from "../../islands
 import { isLocalOrigin, mcpUrl } from "../../ui/connect-ai";
 import { CONNECT_GUIDES } from "../../ui/connect-guides";
 import { IconKey } from "../../ui/icons";
+import { PageHead } from "../../ui/ui";
 
 export async function ConnectAiPage(c: C) {
   const [grants, toolCount] = await Promise.all([
@@ -17,17 +18,13 @@ export async function ConnectAiPage(c: C) {
   const isLocal = isLocalOrigin(origin);
 
   return (
-    <>
-      <div className="pagehead">
-        <div>
-          <span className="lab"><a className="cy-back" href="/settings">Settings</a> / AI access</span>
-          <h1>Connect your AI</h1>
-        </div>
-      </div>
+    <div className="cy-page">
+      <PageHead eyebrow={<><a className="cy-back" href="/settings">Settings</a> / AI access</>} title="Connect your AI" />
       <div className="lede">
         <p className="said">Let the AI you already use read your finances. Paste one address into it. It can read your accounts; changes stay with you.</p>
       </div>
 
+      <div className="cy-aside">
       <section className="sec is-strong im-sec is-now">
         <div className="sec-m im-m"><span className="im-n">1</span><span className="lab">Copy your address</span></div>
         <div className="sec-b">
@@ -46,6 +43,11 @@ export async function ConnectAiPage(c: C) {
           </p>
         </div>
       </section>
+        <div className="cy-conn cy-wide">
+          <span className="lab">Status</span>
+          <span className="cy-cn">{grants.length === 0 ? "Nothing connected yet" : `Connected ${grants.length} ${grants.length === 1 ? "client" : "clients"}`}</span>
+        </div>
+      </div>
 
       <section className="sec im-sec">
         <div className="sec-m im-m"><span className="im-n">2</span><span className="lab">Add it to your assistant</span></div>
@@ -60,7 +62,7 @@ export async function ConnectAiPage(c: C) {
         </div>
       </section>
 
-      <section className="sec im-sec">
+      <section className="sec im-sec cy-s3">
         <div className="sec-m im-m"><span className="im-n">3</span><span className="lab">Allow it, then ask</span></div>
         <div className="sec-b">
           <ConnectWatcher initialGrantIds={grants.map((g) => g.id)} />
@@ -76,6 +78,6 @@ export async function ConnectAiPage(c: C) {
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }

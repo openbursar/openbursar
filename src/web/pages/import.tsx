@@ -18,8 +18,8 @@ export async function ImportPage(_c: C) {
     currency: String(r.currency ?? p.baseCurrency), lastImport: (r.cursor ? (JSON.parse(String(r.cursor)) as { lastImport?: { at?: string } }) : null)?.lastImport?.at ?? null,
   }));
   return (
-    <div className="narrow-col" style={{ maxWidth: 960 }}>
-      <PageHead title="Import CSV" subtitle={<>Bring in history or accounts no bank connection covers. <a className="card-link" href="/settings#sources">Back to settings</a></>} />
+    <div className="narrow-col im-page">
+      <PageHead title="Import CSV" subtitle="Bring in history or accounts no bank connection covers." actions={<a className="btn btn-secondary btn-sm" href="/settings#sources">Back to Settings</a>} />
       <CsvImport existing={existing} baseCurrency={p.baseCurrency} />
     </div>
   );

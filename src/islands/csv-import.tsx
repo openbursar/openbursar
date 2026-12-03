@@ -227,7 +227,7 @@ export const CsvImport = island("CsvImport", function CsvImport({ existing, base
             ) : null}
           </section>
 
-          <section className="card card-flush">
+          <section className="card card-flush csv-pv">
             <div className="card-head card-head-row"><h2 className="card-title">Preview</h2><span className="muted">first {preview.rows.length} of {preview.rowCount.toLocaleString("en-US")} rows</span></div>
             <PreviewTable preview={preview} mapping={mapping} effective={effective} />
           </section>
