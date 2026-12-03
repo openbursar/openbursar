@@ -37,6 +37,12 @@ function disconnectBody(provider: string): string {
   }
 }
 
+// The section index (spec-desk-frame section 4): each entry scrolls to a section that is already on the page.
+const SECTIONS: [string, string][] = [
+  ["accounts", "Connections"], ["categories", "Categories and rules"], ["ai", "AI access"], ["privacy", "Privacy and data"],
+  ["security", "Security"], ["deployment", "Appearance"], ["feedback", "About"],
+];
+
 export function FeedbackSection() {
   return (
     <section className="card card-flush" id="feedback">
@@ -71,10 +77,13 @@ export async function SettingsPage(c: C) {
   const hasDemo = active.some((c) => c.provider === "demo");
 
   return (
-    <div className="narrow-col">
+    <div className="narrow-col se-page">
       <PageHead title="Settings" />
       <SyncPoller active={syncing} />
-      <div className="stack">
+      <nav className="se-toc" aria-label="On this page">
+        {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+      </nav>
+      <div className="stack se-main">
         <section className="card card-flush" id="accounts">
           <div className="card-head card-head-row">
             <h2 className="card-title">Accounts</h2>
@@ -122,9 +131,32 @@ export async function SettingsPage(c: C) {
           })}
         </section>
 
-        <AiAccessSection origin={requestOrigin(c.req.raw)} />
+        <section className="card" id="sources">
+          <div className="card-head"><h2 className="card-title">Data sources</h2></div>
+          {connectError ? <p className="err mb-2" role="alert">{connectError}</p> : null}
+          <h3 className="label">SimpleFIN</h3>
+          <p className="help mb-2">Recommended for banks and cards, no approval needed: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days. A few brokerages also report holdings.</p>
+          <ProviderConnectForm provider="simplefin" />
+          <h3 className="label mt-6">SnapTrade (investments)</h3>
+          <p className="help mb-2">Brokerage holdings and activity, free for personal use: create an account at <a className="card-link" href="https://snaptrade.com/personal" target="_blank" rel="noreferrer">snaptrade.com/personal</a>, link your brokerages there, then paste your Personal API key (Client ID and Consumer key).</p>
+          <SnaptradeConnect />
+          {formProviders().filter((p) => p.id !== "simplefin").map((p) => <div key={p.id}>
+            <h3 className="label mt-6">{p.name}</h3>
+            <p className="help mb-2">{p.description}</p>
+            <ProviderConnectForm provider={p} />
+          </div>)}
+          <h3 className="label mt-6">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
+          <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : <>The all-in-one alternative, with 24 months of history and categories. Needs a free Plaid account; for real banks, apply for Plaid's free <a className="card-link" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noreferrer">Trial plan</a> (US and Canada, up to 10 bank connections). Approval is usually quick.</>} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">the Plaid guide</a>.</p>
+          <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
+          <h3 className="label mt-6">CSV import</h3>
+          <p className="help">Import a bank, card or app export (Mint, YNAB, Quicken). Re-importing an overlapping file skips transactions you already have.</p>
+          <div className="mt-2"><a className="btn btn-secondary" href="/settings/import">Import CSV</a></div>
+          <h3 className="label mt-6">Demo data</h3>
+          <p className="help">{hasDemo ? "Demo data is connected. Remove it from Accounts above when you're ready." : "A fictional household with 13 months of history, for trying things out."}</p>
+          {!hasDemo ? <div className="mt-2"><ActionButton url="/actions/demo" label="Load demo data" /></div> : null}
+        </section>
 
-        <SecuritySection />
+        <PluginSettings />
 
         <section className="card card-flush" id="categories">
           <div className="card-head card-head-row">
@@ -196,32 +228,7 @@ export async function SettingsPage(c: C) {
           </details>
         </section>
 
-        <section className="card" id="sources">
-          <div className="card-head"><h2 className="card-title">Data sources</h2></div>
-          {connectError ? <p className="err mb-2" role="alert">{connectError}</p> : null}
-          <h3 className="label">SimpleFIN</h3>
-          <p className="help mb-2">Recommended for banks and cards, no approval needed: <a className="card-link" href="https://beta-bridge.simplefin.org" target="_blank" rel="noreferrer">SimpleFIN Bridge</a> ($15/year) links your banks, and you paste its setup token here. Transactions go back about 90 days. A few brokerages also report holdings.</p>
-          <ProviderConnectForm provider="simplefin" />
-          <h3 className="label mt-6">SnapTrade (investments)</h3>
-          <p className="help mb-2">Brokerage holdings and activity, free for personal use: create an account at <a className="card-link" href="https://snaptrade.com/personal" target="_blank" rel="noreferrer">snaptrade.com/personal</a>, link your brokerages there, then paste your Personal API key (Client ID and Consumer key).</p>
-          <SnaptradeConnect />
-          {formProviders().filter((p) => p.id !== "simplefin").map((p) => <div key={p.id}>
-            <h3 className="label mt-6">{p.name}</h3>
-            <p className="help mb-2">{p.description}</p>
-            <ProviderConnectForm provider={p} />
-          </div>)}
-          <h3 className="label mt-6">Plaid {data.plaid.configured ? <span className={`badge ${data.plaid.env === "sandbox" ? "badge-warn" : "badge-outline"}`}>{data.plaid.env}</span> : <span className="badge badge-outline">not set up</span>}</h3>
-          <p className="help mb-2">{data.plaid.configured ? "Paste new keys to change environment (e.g. Sandbox → Production) or rotate the secret." : <>The all-in-one alternative, with 24 months of history and categories. Needs a free Plaid account; for real banks, apply for Plaid's free <a className="card-link" href="https://plaid.com/docs/account/billing/#trial-plans" target="_blank" rel="noreferrer">Trial plan</a> (US and Canada, up to 10 bank connections). Approval is usually quick.</>} See <a className="card-link" href="https://github.com/openbursar/openbursar/blob/main/docs/plaid.md" target="_blank" rel="noreferrer">the Plaid guide</a>.</p>
-          <PlaidKeysForm envLocked={data.plaid.source === "env"} current={data.plaid.env} />
-          <h3 className="label mt-6">CSV import</h3>
-          <p className="help">Import a bank, card or app export (Mint, YNAB, Quicken). Re-importing an overlapping file skips transactions you already have.</p>
-          <div className="mt-2"><a className="btn btn-secondary" href="/settings/import">Import CSV</a></div>
-          <h3 className="label mt-6">Demo data</h3>
-          <p className="help">{hasDemo ? "Demo data is connected. Remove it from Accounts above when you're ready." : "A fictional household with 13 months of history, for trying things out."}</p>
-          {!hasDemo ? <div className="mt-2"><ActionButton url="/actions/demo" label="Load demo data" /></div> : null}
-        </section>
-
-        <PluginSettings />
+        <AiAccessSection origin={requestOrigin(c.req.raw)} />
 
         <section className="card" id="privacy">
           <div className="card-head"><h2 className="card-title">Privacy &amp; data</h2></div>
@@ -237,6 +244,8 @@ export async function SettingsPage(c: C) {
             </form>
           </div>
         </section>
+
+        <SecuritySection />
 
         <section className="card card-flush" id="deployment">
           <div className="card-head card-head-row"><h2 className="card-title">Preferences &amp; deployment</h2></div>

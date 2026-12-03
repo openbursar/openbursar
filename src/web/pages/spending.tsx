@@ -76,7 +76,7 @@ export async function SpendingPage(c: C) {
     </>
   );
   const periodName = isMonth ? (per.isCurrent ? "this month" : `in ${monthName(per.ym, { month: "long" })}`) : per.kind === "3m" ? "last 3 months" : "this year";
-  const eyebrow = `${isMonth ? monthName(per.ym) : per.kind === "3m" ? "Last 3 months, this month so far plus the previous 2" : "Year to date"} · ${plainDate(start, { today })} to ${plainDate(end, { today })}`;
+  const eyebrow = `${isMonth ? monthName(per.ym) : per.kind === "3m" ? "Last 3 months" : "Year to date"} · ${plainDate(start, { today })} to ${plainDate(end, { today })}`;
 
   if (!cats.totals.transactions) {
     const hasAccounts = (await q.listAccounts()).accounts.length > 0;

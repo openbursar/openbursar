@@ -474,6 +474,63 @@ describe("Desk Investments", () => {
   });
 });
 
+describe("Desk Settings, Import, Connect your AI", () => {
+  const page = async (p: string) => { const r = await owner.req(p); assert.equal(r.status, 200, p); return r.text; };
+  const ids = ["accounts", "categories", "ai", "privacy", "security", "deployment", "feedback"];
+
+  it("Settings: a section index whose links all point at sections that exist, in page order", async () => {
+    const h = await page("/settings");
+    assert.match(h, /<h1>Settings<\/h1>/);
+    const toc = /<nav class="se-toc" aria-label="On this page">([\s\S]*?)<\/nav>/.exec(h)?.[1] ?? "";
+    const links = [...toc.matchAll(/href="#([a-z-]+)">([^<]+)</g)];
+    assert.deepEqual(links.map((m) => m[1]), ids);
+    assert.deepEqual(links.map((m) => m[2]), ["Connections", "Categories and rules", "AI access", "Privacy and data", "Security", "Appearance", "About"]);
+    let last = -1;
+    for (const id of ids) {
+      const at = h.indexOf(`id="${id}"`);
+      assert.ok(at > last, `${id} follows the previous section`);
+      last = at;
+    }
+    assert.match(h, /class="stack se-main"/);
+  });
+
+  it("Settings: every form, action and field is still there", async () => {
+    const h = await page("/settings");
+    for (const needle of ['action="/actions/benchmark"', 'action="/actions/prefs"', 'action="/auth/logout"', 'name="timezone"', 'name="base_currency"']) {
+      assert.ok(h.includes(needle), needle);
+    }
+  });
+
+  it("Import: Back to Settings is the page-head action, and the page has its layout hook", async () => {
+    const h = await page("/settings/import");
+    assert.match(h, /class="page-actions"><a class="btn btn-secondary btn-sm" href="\/settings#sources">Back to Settings<\/a>/);
+    assert.match(h, /class="narrow-col im-page"/);
+    assert.match(h, /<h1>Import CSV<\/h1>/);
+  });
+
+  it("Connect: shared page head, the address in the aside, the steps in order, and the status line", async () => {
+    const h = await page("/settings/connect");
+    assert.match(h, /class="lab page-eyebrow"[^>]*><a class="cy-back" href="\/settings">Settings<\/a> \/ AI access/);
+    assert.match(h, /<h1>Connect your AI<\/h1>/);
+    assert.doesNotMatch(h, /class="pagehead"/);
+    const aside = /<div class="cy-aside">[\s\S]*?<div class="cy-conn cy-wide">([\s\S]*?)<\/div>\s*<\/div>/.exec(h);
+    assert.ok(aside, "aside with status");
+    assert.match(aside![1], /Nothing connected yet|Connected \d+ clients?/);
+    const n = [...h.matchAll(/class="im-n">(\d)</g)].map((m) => m[1]);
+    assert.deepEqual(n, ["1", "2", "3"]);
+    assert.ok(h.indexOf("cy-aside") < h.indexOf("Add it to your assistant"));
+    assert.match(h, /\/api\/mcp/);
+    // the address is rendered once in the aside and not duplicated into the status line
+    assert.equal((h.match(/class="se-uv"/g) ?? []).length, 1);
+  });
+
+  it("the Settings nav item is current on all three pages", async () => {
+    for (const [p, label] of [["/settings", "Settings"], ["/settings/import", "Import"], ["/settings/connect", "Settings"]] as const) {
+      assert.match(railOf(await page(p)), new RegExp(`aria-current="page"[^>]*><span>${label}</span>`), p);
+    }
+  });
+});
+
 describe("Desk Spending", () => {
   const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
   const main = async (p = "/spending") => { const h = (await owner.req(p)).text; return h.slice(h.indexOf('id="main"')); };
@@ -487,13 +544,13 @@ describe("Desk Spending", () => {
 
   it("page head carries the period label with the real dates, and no second rule class", async () => {
     const m = await main("/spending?period=3m");
-    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 3 months, this month so far plus the previous 2 · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
+    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 3 months · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
     assert.match(m, /<h1[^>]*>Spending<\/h1>/);
   });
 
   it("the old ?days links land on this month, 3 months and year", async () => {
     assert.match(await main("/spending?days=30"), /page-eyebrow[^>]*>[A-Z][a-z]+ \d{4} · /);
-    assert.match(await main("/spending?days=90"), /page-eyebrow[^>]*>Last 3 months, this month so far plus the previous 2 · /);
+    assert.match(await main("/spending?days=90"), /page-eyebrow[^>]*>Last 3 months · /);
     assert.match(await main("/spending?days=365"), /page-eyebrow[^>]*>Year to date · /);
   });
 
@@ -535,8 +592,10 @@ describe("Desk Spending", () => {
     }
   });
 
-  it("Last 3 months says it is this month so far plus the previous 2", async () => {
-    assert.match(strip(await main("/spending?period=3m")), /this month so far plus the previous 2/);
+  it("Last 3 months keeps the eyebrow short: the dates carry the detail", async () => {
+    const t = strip(await main("/spending?period=3m"));
+    assert.match(t, /Last 3 months · [A-Z][a-z]{2} \d{1,2}/);
+    assert.doesNotMatch(t, /this month so far plus the previous 2/);
   });
 
   it("the back arrow is disabled at the earliest month with spending, and earlier ?month falls back to it", async () => {
