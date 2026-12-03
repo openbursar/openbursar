@@ -186,6 +186,7 @@ export async function TransactionsPage(c: C) {
   const acct = sp.account ? accounts.find((a) => String(a.account_id) === sp.account) : undefined;
   const acctCur = acct ? String(acct.currency ?? cur) : cur;
   const owed = acct && (acct.type === "credit" || acct.type === "loan");
+  // The head totals are sums of the filtered list (transfers included, exactly what the table shows), not spending / income.
   const allHref = qs({ account: undefined, page: undefined });
 
   return (
@@ -195,12 +196,12 @@ export async function TransactionsPage(c: C) {
         title={acct ? String(acct.name) : "Transactions"}
         aside={acct ? (
           <div className="tx-tot tx-bal">
-            <div><span className="lab">{owed ? "Balance owed" : "Balance"}</span><span className="figure"><Amount value={Number(acct.net_worth_contribution)} currency={acctCur} /></span></div>
+            <div><span className="lab">{owed ? "Balance owed" : "Balance"}</span><span className="figure"><Amount value={owed ? Math.abs(Number(acct.net_worth_contribution)) : Number(acct.net_worth_contribution)} currency={acctCur} base={cur} /></span></div>
           </div>
         ) : (
           <div className="tx-tot" role="group" aria-label="Totals for the filtered list">
-            <div><span className="lab">Spent</span><span className="figure"><Amount value={totals.spent} currency={cur} /></span></div>
-            <div><span className="lab">Income</span><span className="figure"><Amount value={totals.income} currency={cur} /></span></div>
+            <div><span className="lab">Money out</span><span className="figure"><Amount value={totals.spent} currency={cur} /></span></div>
+            <div><span className="lab">Money in</span><span className="figure"><Amount value={totals.income} currency={cur} /></span></div>
             <div><span className="lab">Net</span><span className="figure"><Amount value={totals.net} currency={cur} sign="auto" /></span></div>
           </div>
         )}
@@ -213,40 +214,7 @@ export async function TransactionsPage(c: C) {
         }
       />
 
-      <form method="get" className={`filterbar filt${acct ? " is-acct" : ""}`}>
-        <input className="in input-search" type="search" name="q" value={sp.q} placeholder="Search merchant, note or amount" aria-label="Search" />
-        <span className="f-sep only-desktop" aria-hidden="true" />
-        {acct ? (
-          <a className="f-tok" href={allHref} aria-label={`Remove filter: Account ${String(acct.name)}`}>
-            <span>Account: {String(acct.name)}</span>
-            <IconX />
-          </a>
-        ) : null}
-        <select className={`f-ctl f-acct${sp.account ? " is-active" : ""}`} name="account" aria-label="Account">
-          <option value="" selected={!sp.account}>All accounts</option>
-          {accounts.map((a) => <option key={String(a.account_id)} value={String(a.account_id)} selected={sp.account === String(a.account_id)}>{String(a.name)} {mask(a.mask as string)}</option>)}
-        </select>
-        <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl f-cat${sp.category ? " is-active" : ""}`} name="category" aria-label="Category">
-          <option value="" selected={!sp.category}>All categories</option>
-          {categories.map((cat) => <option key={cat.key} value={cat.key} selected={sp.category === cat.key}>{cat.label}</option>)}
-        </select>
-        <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl f-rng${range !== "all" ? " is-active" : ""}`} name="range" aria-label="Date range">
-          {Object.entries(RANGES).map(([k, v]) => <option key={k} value={k} selected={k === range}>{v}</option>)}
-          {range === "custom" ? <option value="custom" selected>{plainDate(sp.from ?? null)} – {plainDate(sp.to ?? null)}</option> : null}
-        </select>
-        <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl f-dir${sp.dir ? " is-active" : ""}`} name="dir" aria-label="Direction">
-          <option value="" selected={!sp.dir}>Money in and out</option>
-          <option value="out" selected={sp.dir === "out"}>Money out</option>
-          <option value="in" selected={sp.dir === "in"}>Money in</option>
-        </select>
-        {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
-        {range === "custom" && sp.from ? <input type="hidden" name="from" value={sp.from} /> : null}
-        {range === "custom" && sp.to ? <input type="hidden" name="to" value={sp.to} /> : null}
-        {sort !== "date_desc" ? <input type="hidden" name="sort" value={sort} /> : null}
-        <noscript><button className="btn btn-secondary">Apply</button></noscript>
+      <form method="get" className={`filterbar filt${sp.account ? " is-acct" : ""}`}>
         <nav className="tx-tabs" aria-label="Transaction views">
           <a
             href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })}
@@ -270,18 +238,52 @@ export async function TransactionsPage(c: C) {
             Uncategorized{uncatTotals.count > 0 ? <sup title={uncatTotals.count > 99 ? `${uncatTotals.count.toLocaleString("en-US")} uncategorized` : undefined}>{formatBadgeCount(uncatTotals.count)}</sup> : null}
           </a>
           <details className="tx-menu">
-            <summary aria-label="Other views"><IconDown /></summary>
+            <summary aria-label="Other views"><IconDown />{tab !== "review" && unreviewedCount > 0 ? <sup>{formatBadgeCount(unreviewedCount)}</sup> : null}</summary>
             <div className="tx-menu-l">
-              <a href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })}>All</a>
-              <a href={qs({ tab: "review", page: undefined })}>To review</a>
-              <a href={qs({ tab: "uncategorized", page: undefined, category: undefined })}>Uncategorized</a>
+              <a href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })} aria-current={tab === "all" ? "page" : undefined}>All</a>
+              <a href={qs({ tab: "review", page: undefined })} aria-current={tab === "review" ? "page" : undefined}>To review</a>
+              <a href={qs({ tab: "uncategorized", page: undefined, category: undefined })} aria-current={tab === "uncategorized" ? "page" : undefined}>Uncategorized</a>
             </div>
           </details>
         </nav>
+        <input className="in input-search" type="search" name="q" value={sp.q} placeholder="Search merchant, note or amount" data-ph-full="Search merchant, note or amount" data-ph-short="Search" aria-label="Search" />
+        <span className="f-sep only-desktop" aria-hidden="true" />
+        {sp.account ? (
+          <a className="f-tok" href={allHref} aria-label={`Remove filter: ${acct ? `Account ${String(acct.name)}` : "Unknown account"}`}>
+            <span>{acct ? `Account: ${String(acct.name)}` : "Unknown account"}</span>
+            <IconX />
+          </a>
+        ) : null}
+        <select className={`f-ctl f-acct${sp.account ? " is-active" : ""}`} name="account" aria-label="Account">
+          <option value="" selected={!sp.account}>All accounts</option>
+          {accounts.map((a) => <option key={String(a.account_id)} value={String(a.account_id)} selected={sp.account === String(a.account_id)}>{String(a.name)} {mask(a.mask as string)}</option>)}
+        </select>
+        <span className="f-sep only-desktop" aria-hidden="true" />
+        <select className={`f-ctl f-cat${sp.category ? " is-active" : ""}`} name="category" aria-label="Category">
+          <option value="" selected={!sp.category}>All categories</option>
+          {categories.map((cat) => <option key={cat.key} value={cat.key} selected={sp.category === cat.key}>{cat.label}</option>)}
+        </select>
+        <span className="f-sep only-desktop" aria-hidden="true" />
+        <select className={`f-ctl f-rng${range !== "all" ? " is-active" : ""}`} name="range" aria-label="Date range">
+          {Object.entries(RANGES).map(([k, v]) => <option key={k} value={k} selected={k === range}>{v}</option>)}
+          {range === "custom" ? <option value="custom" selected>{plainDate(sp.from ?? null)} – {plainDate(sp.to ?? null)}</option> : null}
+        </select>
+        <span className="f-sep only-desktop" aria-hidden="true" />
+        <select className={`f-ctl f-dir${sp.dir ? " is-active" : ""}`} name="dir" aria-label="Direction">
+          <option value="" selected={!sp.dir}>In and out</option>
+          <option value="out" selected={sp.dir === "out"}>Money out</option>
+          <option value="in" selected={sp.dir === "in"}>Money in</option>
+        </select>
+        {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
+        {range === "custom" && sp.from ? <input type="hidden" name="from" value={sp.from} /> : null}
+        {range === "custom" && sp.to ? <input type="hidden" name="to" value={sp.to} /> : null}
+        {sort !== "date_desc" ? <input type="hidden" name="sort" value={sort} /> : null}
+        <noscript><button className="btn btn-secondary">Apply</button></noscript>
+      </form>
         {pills.length ? (
-          <div className="f-pills">
+          <div className={`f-pills${range === "custom" ? " has-x" : ""}`}>
             {pills.map((p) => (
-              <a key={p.key} className="f-on" href={p.href} aria-label={`Remove filter: ${p.label}`}>
+              <a key={p.key} className={p.key === "range" && range === "custom" ? "f-on f-x" : "f-on"} href={p.href} aria-label={`Remove filter: ${p.label}`}>
                 <span>{p.label}</span>
                 <IconX />
               </a>
@@ -289,7 +291,6 @@ export async function TransactionsPage(c: C) {
             <a className="btn-quiet f-clear" href="/transactions">Clear filters</a>
           </div>
         ) : null}
-      </form>
 
       {!rows.length ? (
         <EmptyState title="No transactions match these filters" action={<a className="btn btn-secondary" href="/transactions">Clear filters</a>} />

@@ -269,7 +269,7 @@ describe("Desk Transactions", () => {
   const totalsOf = (html: string) => {
     const g = /class="tx-tot" role="group"[\s\S]*?<\/div><\/div>/.exec(html)?.[0] ?? "";
     const f = (label: string) => new RegExp(`<span class="lab">${label}</span><span class="figure">([\\s\\S]*?)</span></div>`).exec(g)?.[1];
-    return g ? { spent: num(strip(f("Spent"))), income: num(strip(f("Income"))), net: num(strip(f("Net"))) } : null;
+    return g ? { spent: num(strip(f("Money out"))), income: num(strip(f("Money in"))), net: num(strip(f("Net"))) } : null;
   };
   /** Same sums straight from the table, for the filter a test passes as SQL. */
   const sums = (where = "1=1", ...args: (string | number)[]) => {
@@ -280,7 +280,7 @@ describe("Desk Transactions", () => {
   };
   const close = (a: number, b: number, msg: string) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a} vs ${b}`);
 
-  it("puts Spent, Income and Net in the page head, equal to the sums of the filtered list (transfers included, as the list shows them)", async () => {
+  it("puts Money out, Money in and Net in the page head, equal to the sums of the filtered list (transfers included, as the list shows them)", async () => {
     const all = totalsOf((await owner.req("/transactions")).text);
     assert.ok(all, "totals in the head");
     const s = sums();
@@ -323,7 +323,7 @@ describe("Desk Transactions", () => {
     assert.match(strip(/class="lab page-eyebrow"[^>]*>([\s\S]*?)<\/span>/.exec(main)?.[1]), /creditcard$/);
     assert.match(main, /class="tx-tot tx-bal"/);
     assert.match(main, /Balance owed/);
-    assert.equal(totalsOf(main), null, "no Spent / Income / Net for one account");
+    assert.equal(totalsOf(main), null, "no Money out / Money in / Net for one account");
     const shown = num(strip(/class="tx-tot tx-bal"[\s\S]*?class="figure">([\s\S]*?)<\/span><\/div>/.exec(main)?.[1]));
     close(Math.abs(shown), Math.abs(acct.cents) / 100, "balance");
     assert.match(main, /class="f-tok" href="\/transactions"[^>]*>\s*<span>Account: /, "token clears the filter");
@@ -334,13 +334,18 @@ describe("Desk Transactions", () => {
     // an unknown account id falls back to the plain page
     const bogus = (await owner.req("/transactions?account=nope")).text;
     assert.match(bogus, /<h1[^>]*>Transactions<\/h1>/);
+    assert.match(bogus, /class="f-tok" href="\/transactions"[^>]*>\s*<span>Unknown account<\/span>/, "not a silent empty list");
+    // owed balances show the magnitude: no minus sign next to "Balance owed"
+    assert.doesNotMatch(strip(/class="tx-tot tx-bal"[\s\S]*?<\/div><\/div>/.exec(main)?.[0]), /[−-]\$/);
+    // the tab menu items mark the current view
+    assert.match(main, /class="tx-menu-l"[\s\S]*?aria-current="page"/);
   });
 
   it("escapes the account name and has no rail or data for a signed-out request", async () => {
     const out = await new Client().req("/transactions?account=anything");
     assert.notEqual(out.status, 500);
     assert.equal(railOf(out.text), "");
-    assert.doesNotMatch(out.text, /tx-tot|c-acct|Spent/);
+    assert.doesNotMatch(out.text, /tx-tot|c-acct|Money out/);
     const data = new DatabaseSync(dbFile);
     let id: string;
     try {
