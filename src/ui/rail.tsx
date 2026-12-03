@@ -18,7 +18,7 @@ export const ACCOUNT_GROUPS: [string, string[]][] = [
 ];
 
 export function Rail({
-  path, currentAccount, accounts, netWorth, currency, counts, conns, sandbox, timezone, syncLine, setupLine,
+  path, currentAccount, accounts, netWorth, currency, counts, conns, sandbox, timezone, syncLine, syncExtra, setupLine,
 }: {
   path: string;
   /** `?account=` on /transactions: that row is the current one. */
@@ -32,13 +32,14 @@ export function Rail({
   sandbox?: boolean;
   timezone: string;
   syncLine: SyncLine;
+  syncExtra?: SyncLine;
   setupLine: SyncLine | null;
 }) {
   const visible = accounts.filter((a) => !a.hidden);
   return (
     <aside className="rail" aria-label="Sidebar">
       <div className="rail-in">
-        <a className="word" href="/"><span className="word-b" aria-hidden="true">B</span>OpenBursar</a>
+        <a className="word" href="/"><span className="word-b" aria-hidden="true">B</span><span className="word-t">OpenBursar</span></a>
         <nav className="rail-nav" aria-label="Primary"><NavLinks variant="rail" path={path} counts={counts} /></nav>
         {setupLine ? <div className="rail-setup"><SyncStatus conns={conns} sandbox={sandbox} timezone={timezone} line={setupLine} /></div> : null}
         {visible.length ? (
@@ -62,7 +63,7 @@ export function Rail({
                         <a href={`/transactions?account=${encodeURIComponent(id)}`} className={current ? "is-on" : undefined} aria-current={current ? "true" : undefined}>
                           <span className="rail-an">
                             <span className="rail-name">{String(a.name)}{foreign ? <span className="rail-cur"> {foreign}</span> : null}{a.mask ? <span className="sr-only"> {mask(a.mask as string)}</span> : null}</span>
-                            {stale && a.last_synced_at ? <span className="rail-asof">As of {plainDate(String(a.last_synced_at))}</span> : null}
+                            {stale ? <span className="rail-asof">{a.last_synced_at ? `As of ${plainDate(String(a.last_synced_at))}` : "Reconnect needed"}</span> : null}
                           </span>
                           <span className={`rail-amt${stale ? " is-stale" : ""}`}>
                             <Amount value={Number(a.net_worth_contribution)} currency={String(a.currency ?? currency)} />
@@ -78,7 +79,7 @@ export function Rail({
         </div>
         ) : null}
         {visible.length ? <div className="rail-nw"><span className="lab">Net worth</span><span className="rail-fig"><Amount value={netWorth} currency={currency} /></span></div> : null}
-        {!setupLine ? <div className="rail-sync"><SyncStatus conns={conns} sandbox={sandbox} timezone={timezone} line={syncLine} /></div> : null}
+        {!setupLine ? <div className="rail-sync"><SyncStatus conns={conns} sandbox={sandbox} timezone={timezone} line={syncLine} extra={syncExtra} /></div> : null}
       </div>
     </aside>
   );

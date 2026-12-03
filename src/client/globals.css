@@ -1067,11 +1067,26 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .mast .nav-sep { margin:0; }
   .mast .dbl { grid-area:dbl; }
 }
+/* The bar stays one row. What does not fit goes in this order: the second status (Synced), then the setup reminder
+   when a warning is showing, then the long wordings (short forms), then the wordmark text. The nav never wraps. */
+.ms-short { display:none; }
+@media (min-width:721px) and (max-width:1099px) {
+  .mast .mast-st { flex-wrap:nowrap; white-space:nowrap; gap:14px; }
+  .mast .ms-extra { display:none; }
+}
+@media (min-width:721px) and (max-width:1099px) {
+  .mast .mast-st:has(.ms-warn) .ms-setup { display:none; }
+}
+@media (min-width:721px) and (max-width:999px) {
+  .mast .ms-full { display:none; }
+  .mast .ms-short { display:inline; }
+}
 @media (min-width:721px) and (max-width:959px) {
-  .mast .wrap { grid-template-columns:auto minmax(0,1fr); grid-template-areas:"word nav" "dbl dbl" "sync sync"; column-gap:20px; }
-  .mast .mast-st { padding:10px 0 0; }
-  .mast .nav { gap:14px; }
-  .mast .nav a { letter-spacing:.06em; }
+  .mast .wrap { column-gap:16px; }
+  .mast .word-t { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .mast .mast-st { letter-spacing:.06em; gap:10px; }
+  .mast .nav { gap:12px; }
+  .mast .nav a { letter-spacing:.05em; }
 }
 
 @media (min-width:1100px) {
@@ -1083,20 +1098,21 @@ ol.steps { margin:0; padding:0; list-style:none; }
 
   .rail { display:block; position:relative; min-width:0; }
   /* the double rule turned on its side: 2px, 3px gap, 1px; full height of the frame */
-  .rail::after { content:""; position:absolute; top:0; bottom:0; right:0; width:6px; background:linear-gradient(to right, var(--rs) 0 2px, transparent 2px 5px, var(--rs) 5px 6px); }
+  .rail::after { content:""; pointer-events:none; position:absolute; top:0; bottom:0; right:0; width:6px; background:linear-gradient(to right, var(--rs) 0 2px, transparent 2px 5px, var(--rs) 5px 6px); }
   .rail-in { position:sticky; top:0; height:100vh; overflow-y:auto; scrollbar-width:none; display:flex; flex-direction:column; padding:24px calc(var(--rp) + 6px) 24px var(--rp); }
   .rail-in:hover { scrollbar-width:thin; }
   .rail .word { align-self:flex-start; margin-bottom:22px; }
 
   .rail-nav { display:flex; flex-direction:column; }
   .rail-nav a { position:relative; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:40px; margin:0 calc(-1 * var(--rp)) 0 calc(-1 * var(--rp)); padding:0 var(--rp); font-size:12px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--text-2); }
+  .rail-nav a:focus-visible, .rail-group li a:focus-visible { outline-offset:-2px; }
   .rail-nav a:hover { background:var(--sel); color:var(--text); }
   .rail-nav a.is-on { color:var(--text); }
   .rail-nav a.is-on::before, .rail-group li a.is-on::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--accent); }
   .rail-sep { display:block; height:1px; background:var(--hair-2); margin:6px 0; }
   .rail-badge { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 5px; background:var(--gold); color:var(--on-gold); font:500 12px/1 var(--font-display); letter-spacing:0; text-transform:none; }
   .rail-setup { margin-top:14px; }
-  .rail .mast-st { flex-wrap:wrap; gap:6px 16px; }
+  .rail .mast-st { flex-direction:column; align-items:flex-start; gap:6px; } /* the statuses stacked: warning, then Synced */
 
   .rail-accts { margin-top:22px; padding-top:14px; border-top:1px solid var(--rs); }
   .rail-lab { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }

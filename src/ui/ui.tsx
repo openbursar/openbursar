@@ -426,10 +426,24 @@ export function formatSyncLine(conns: ConnStatus[], timezone = "UTC", now = Date
   return { kind: "stale", text: "Last sync", time: { label: formatDayMonth(d, timezone), datetime, title } };
 }
 
+/** The sync statuses to show stacked in the rail: a warning for failing connections, then the sync time of the healthy ones. Otherwise just the one line. */
+export function formatSyncLines(conns: ConnStatus[], timezone = "UTC", now = Date.now()): SyncLine[] {
+  const first = formatSyncLine(conns, timezone, now);
+  if (first.kind !== "warn") return [first];
+  const healthy = conns.filter((c) => c.status !== "needs_reauth" && c.status !== "error");
+  return healthy.length ? [first, formatSyncLine(healthy, timezone, now)] : [first];
+}
+
 /** True when the sync status is too wide to share the phone masthead row with the wordmark. */
 export function isLongSync(line: SyncLine, sandbox = false): boolean {
   if (sandbox || line.kind === "warn") return true;
   return line.text === "Synced yesterday";
+}
+
+/** A shorter wording for the tight top bar (721 to 999px); the full text stays in the markup for screen readers. */
+function shortSyncText(s: SyncLine): string | null {
+  if (s.kind !== "warn") return null;
+  return /sign-in/.test(s.text) ? "Sign-in needed" : /failing/.test(s.text) ? "Sync failing" : "Needs attention";
 }
 
 /** Masthead status line (D11/D16): a 6px square plus small-caps text (written in normal case, uppercased by CSS). */
@@ -439,6 +453,7 @@ export function SyncStatus({
   timezone = "UTC",
   now,
   line: precomputed,
+  extra,
   className,
 }: {
   conns: ConnStatus[];
@@ -446,17 +461,25 @@ export function SyncStatus({
   timezone?: string;
   now?: number;
   line?: SyncLine;
+  /** A second status shown after the first (stacked in the rail, dropped first when the top bar is tight). */
+  extra?: SyncLine;
   className?: string;
 }) {
   const env = sandbox ? <span className="ms-env">Sandbox</span> : null;
-  const s = precomputed ?? formatSyncLine(conns, timezone, now);
-  const body = s.time
-    ? <span>{s.text} <time datetime={s.time.datetime} title={s.time.title}>{s.time.label}</time></span>
-    : <span>{s.text}</span>;
-  const line = s.kind === "warn"
-    ? <a href="/settings" className="ms ms-warn">{body}</a>
-    : s.kind === "setup"
-      ? <a href="/setup" className="ms ms-setup">{body}</a>
-      : <span className={`ms ms-${s.kind}`}>{body}</span>;
-  return <span className={className ? `mast-st ${className}` : "mast-st"}>{env}{line}</span>;
+  const render = (s: SyncLine, cls = "") => {
+    const short = shortSyncText(s);
+    const body = s.time
+      ? <span>{s.text} <time datetime={s.time.datetime} title={s.time.title}>{s.time.label}</time></span>
+      : short
+        ? <span><span className="ms-full">{s.text}</span><span className="ms-short" aria-hidden="true">{short}</span></span>
+        : <span>{s.text}</span>;
+    return s.kind === "warn"
+      ? <a href="/settings" className={`ms ms-warn${cls}`}>{body}</a>
+      : s.kind === "setup"
+        ? <a href="/setup" className={`ms ms-setup${cls}`}>{body}</a>
+        : <span className={`ms ms-${s.kind}${cls}`}>{body}</span>;
+  };
+  const line = render(precomputed ?? formatSyncLine(conns, timezone, now));
+  const more = extra ? render(extra, " ms-extra") : null;
+  return <span className={className ? `mast-st ${className}` : "mast-st"}>{env}{line}{more}</span>;
 }

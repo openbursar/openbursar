@@ -37,7 +37,7 @@ class Client {
     }
     const text = await r.text();
     let json: any; try { json = JSON.parse(text); } catch { /* html */ }
-    return { status: r.status, text, json };
+    return { status: r.status, text, json, headers: r.headers };
   }
 }
 
@@ -121,7 +121,8 @@ describe("Desk frame: the accounts rail", () => {
     try {
       const rows = data.prepare("select net_worth_contribution as v from agent_accounts where not hidden and in_base_currency").all() as { v: number }[];
       const total = rows.reduce((t, r) => t + r.v, 0);
-      assert.equal(railNw!.replace(/[^\d]/g, "").replace(/^0+/, "").slice(0, String(Math.round(Math.abs(total))).length), String(Math.round(Math.abs(total))));
+      const shown = Number(railNw!.replace(/[^\d.]/g, ""));
+      assert.ok(Math.abs(shown - Math.abs(total)) <= 1, `rail ${railNw} vs agent_accounts total ${total}`);
     } finally { data.close(); }
     // and the same on another page
     assert.equal(money(railOf((await owner.req("/spending")).text)), railNw);
@@ -164,5 +165,42 @@ describe("Desk frame: the accounts rail", () => {
     const grand = /class="grand"[\s\S]*?<span class="figure">([\s\S]*?)<\/span><\/div>/.exec(after.text)?.[1].replace(/<[^>]+>/g, "").trim();
     assert.equal(money(railOf(after.text)), grand, "and still equals Overview's");
     await owner.req(`/actions/accounts/${acct.id}/hidden`, { json: { hidden: false } });
+  });
+
+  it("has no rail on a signed-out request or a signed-in 404, and the page is never cached", async () => {
+    const out = await new Client().req("/");
+    assert.notEqual(out.status, 500);
+    assert.equal(railOf(out.text), "");
+    const missing = await owner.req("/no-such-page-here");
+    assert.equal(missing.status, 404);
+    assert.equal(railOf(missing.text), "");
+    const home = await owner.req("/");
+    assert.equal(home.headers.get("cache-control"), "private, no-store");
+  });
+
+  it("marks a stale account in words, shows negatives with a real minus, and keeps other-currency accounts out of the totals", async () => {
+    const before = money(railOf((await owner.req("/")).text));
+    const data = new DatabaseSync(dbFile);
+    try {
+      data.prepare("insert into fin_connections (provider, external_id, institution_name, status, last_synced_at) values ('manual','rail-stale','Old Bank','needs_reauth', null)").run();
+      const conn = (data.prepare("select id from fin_connections where external_id = 'rail-stale'").get() as { id: string }).id;
+      const ins = data.prepare("insert into fin_accounts (connection_id, external_id, name, mask, type, currency, current_balance_cents, balance_updated_at) values (?,?,?,?,?,?,?,?)");
+      ins.run(conn, "stale-1", "Stale Card", "4242", "credit", "USD", 123456, new Date().toISOString());
+      ins.run(conn, "eur-1", "Euro Savings", "9999", "depository", "EUR", 500000, new Date().toISOString());
+    } finally { data.close(); }
+    const ov = await owner.req("/");
+    const rail = railOf(ov.text);
+    const row = (name: string) => new RegExp(`<a href="/transactions\\?account=[^"]+"[^>]*>(?:(?!</a>)[\\s\\S])*${name}(?:(?!</a>)[\\s\\S])*</a>`).exec(rail)?.[0] ?? "";
+    const stale = text(row("Stale Card"));
+    assert.match(stale, /Reconnect needed/, "a stale account with no sync time says so in words");
+    assert.match(stale.replace(/\s/g, ""), /−\$1,234(\.56)?/, "a credit balance owed shows a real minus: " + stale);
+    const eur = text(row("Euro Savings"));
+    assert.match(eur, /EUR/, "a foreign-currency account shows its code");
+    // the EUR account is left out of net worth; the stale USD card is in it
+    const grand = /class="grand"[\s\S]*?<span class="figure">([\s\S]*?)<\/span><\/div>/.exec(ov.text)?.[1].replace(/<[^>]+>/g, "").trim();
+    assert.equal(money(rail), grand);
+    assert.notEqual(money(rail), before);
+    const num = (x: string | undefined) => Number((x ?? "").replace(/[^\d.−-]/g, "").replace("−", "-"));
+    assert.ok(Math.abs(num(before) - num(money(rail)) - 1234.56) <= 1, `net worth moves by the card only: ${before} -> ${money(rail)}`);
   });
 });
