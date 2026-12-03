@@ -71,8 +71,14 @@ export async function OverviewPage(c: C) {
   const range = RANGES.find(([k]) => k === sp.range)?.[0] ?? (histDays > 365 ? "1y" : "all");
   const days = RANGES.find(([k]) => k === range)![1];
   const cut = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
-  const pts = full.series.filter((p) => String(p.date) >= cut).map((p) => ({ date: String(p.date), value: Number(p.net_worth) }));
   const nw = ov.net_worth;
+  const pts = full.series.filter((p) => String(p.date) >= cut).map((p) => ({ date: String(p.date), value: Number(p.net_worth) }));
+  // The chart ends on today's live total (the headline's own number), so the two cannot disagree before the daily snapshot.
+  const todayIso = today.slice(0, 10);
+  if (nw.net_worth != null) {
+    if (pts.length && pts[pts.length - 1].date.slice(0, 10) >= todayIso) pts.pop();
+    pts.push({ date: todayIso, value: nw.net_worth });
+  }
   const prevNw = nw.change_30d != null && nw.net_worth != null ? nw.net_worth - nw.change_30d : null;
   const nwPct = prevNw != null && prevNw !== 0 && nw.change_30d != null ? (nw.change_30d / Math.abs(prevNw)) * 100 : null;
   const heroFormatted = moneyWhole(nw.net_worth, { currency: cur });
@@ -134,14 +140,19 @@ export async function OverviewPage(c: C) {
     ? pace.current[pace.current.length - 1].value - (pace.typical[pace.day - 1]?.value ?? 0)
     : null;
 
+  // Which of the three columns (To review | Upcoming bills | Recent) exist; empty ones give their width to the rest.
+  const cols = [unreviewedCount > 0 && "rev", ov.upcoming_bills_14d.length > 0 && "bills", "recent"].filter(Boolean) as string[];
+  const colCount = cols.length;
+  const colCls = (k: string) => `${k === cols[0] ? " b-col-first" : ""}${k === cols[colCount - 1] ? " b-col-last" : ""}`;
   const upcomingTotal = ov.upcoming_bills_14d.reduce((t, b) => t + Number(b.average_amount), 0);
 
   return (
     <>
-      <PageHead title="Overview" subtitle={longDate(today)} actions={<RefreshButton cooldownUntil={cooldown} />} />
+      <PageHead title="Overview" eyebrow={longDate(today)} actions={<RefreshButton cooldownUntil={cooldown} />} />
       <SyncPoller active={syncing} />
 
-      <section className="sec is-strong">
+      <div className={`ov-grid cols-${colCount}${broken.length > 0 ? " has-notice" : ""}`}>
+      <section className="sec is-strong b-nw">
         <div className="sec-m">
           <h2 className="lab">Net worth</h2>
           {nw.change_30d != null ? (
@@ -199,7 +210,7 @@ export async function OverviewPage(c: C) {
       </section>
 
       {broken.length > 0 ? (
-        <section className="sec">
+        <section className="sec b-notice">
           <div className="sec-m"><h2 className="lab">Notice</h2></div>
           <div className="sec-b">
             {broken.length === 1 ? (
@@ -226,7 +237,7 @@ export async function OverviewPage(c: C) {
       ) : null}
 
       {unreviewedCount > 0 ? (
-        <section className="sec" id="attention">
+        <section className={`sec b-col b-rev${colCls("rev")}`} id="attention">
           <div className="sec-m"><h2 className="lab">Attention</h2></div>
           <div className="sec-b">
             <div className="sec-h">
@@ -258,14 +269,14 @@ export async function OverviewPage(c: C) {
         </section>
       ) : null}
 
-      <section className="sec">
+      <section className="sec b-sum">
         <div className="sec-m"><h2 className="lab">Summary</h2></div>
         <div className="sec-b">
           <dl className={figsColsClass}>{summaryTiles}</dl>
         </div>
       </section>
 
-      <section className="sec desk-hide">
+      <section className="sec desk-hide b-acct">
         <div className="sec-m"><h2 className="lab">Position</h2></div>
         <div className="sec-b">
           <div className="sec-h">
@@ -314,12 +325,12 @@ export async function OverviewPage(c: C) {
         </div>
       </section>
 
-      <section className="sec">
+      <section className="sec b-month">
         <div className="sec-m"><h2 className="lab">{currentMonthName}</h2></div>
         <div className="sec-b">
           <div className="duo">
             <div>
-              <div className="sec-h" style={{ marginBottom: 0 }}><h2>Cash flow</h2></div>
+              <div className="sec-h" style={{ marginBottom: 0 }}><h2>Cash flow</h2><span className="lab desk-show">{currentMonthName}</span></div>
               <div className={`figure${Math.round(cashFlowNet) > 0 ? " pos" : ""}`}>
                 {Math.round(cashFlowNet) === 0
                   ? moneyWhole(0, { currency: cur })
@@ -339,6 +350,7 @@ export async function OverviewPage(c: C) {
             <div>
               <div className="sec-h" style={{ marginBottom: 0 }}>
                 <h2>Spending this month</h2>
+                <span className="lab desk-show">{currentMonthName}</span>
               </div>
               <div className="figure">{moneyWhole(ov.spending.month_to_date, { currency: cur })}</div>
               <p className="said">
@@ -375,7 +387,7 @@ export async function OverviewPage(c: C) {
       </section>
 
       {ov.upcoming_bills_14d.length > 0 ? (
-        <section className="sec">
+        <section className={`sec b-col b-bills${colCls("bills")}`}>
           <div className="sec-m"><h2 className="lab">Ahead</h2></div>
           <div className="sec-b">
             <div className="sec-h">
@@ -403,12 +415,12 @@ export async function OverviewPage(c: C) {
         </section>
       ) : null}
 
-      <section className="sec">
+      <section className={`sec b-col b-recent${colCls("recent")}`}>
         <div className="sec-m"><h2 className="lab">Recent</h2></div>
         <div className="sec-b">
           <div className="sec-h">
             <h2>Recent transactions</h2>
-            <CardLink href="/transactions">View all</CardLink>
+            <CardLink href="/transactions">All transactions</CardLink>
           </div>
           <ul className="led">
             {recent.transactions.map((t) => (
@@ -431,6 +443,8 @@ export async function OverviewPage(c: C) {
           </ul>
         </div>
       </section>
+
+      </div>
 
       <DashboardQueries currency={cur} />
     </>

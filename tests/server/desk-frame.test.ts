@@ -204,3 +204,44 @@ describe("Desk frame: the accounts rail", () => {
     assert.ok(Math.abs(num(before) - num(money(rail)) - 1234.56) <= 1, `net worth moves by the card only: ${before} -> ${money(rail)}`);
   });
 });
+
+describe("Desk Overview grid", () => {
+  const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, "").trim();
+  const heroOf = (html: string) => strip(/class="figure hero-fig[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1]);
+  const directOf = (html: string) => strip(/<span class="direct"[^>]*>([\s\S]*?)<\/span>/.exec(html)?.[1]);
+
+  it("renders the shared page head: small-caps label, title, actions", async () => {
+    const html = (await owner.req("/")).text;
+    const head = /<header class="page-head"[\s\S]*?<\/header>/.exec(html)?.[0] ?? /class="page-head"[\s\S]*?<h1[\s\S]*?<\/h1>/.exec(html)?.[0] ?? "";
+    assert.ok(head, "page head present");
+    assert.match(head, /page-eyebrow/);
+    assert.match(head, /<h1[^>]*>Overview<\/h1>/);
+    const tx = (await owner.req("/transactions")).text;
+    assert.match(tx, /class="page-head"/, "the same head serves the other pages");
+  });
+
+  it("chart's last point is today's live net worth: the end label equals the headline", async () => {
+    const html = (await owner.req("/")).text;
+    const hero = heroOf(html);
+    assert.match(hero, /^−?\$[\d,]+$/);
+    assert.equal(directOf(html), hero, "chart end label equals the headline net worth");
+  });
+
+  it("lays Upcoming bills and Recent transactions in the grid, with the review column only when there is something to review", async () => {
+    const html = (await owner.req("/")).text;
+    assert.match(html, /class="ov-grid cols-\d/);
+    assert.match(html, /b-bills/);
+    assert.match(html, /b-recent/);
+    // demo data has nothing to review: no To review column, the other two share the row
+    assert.doesNotMatch(html, /b-rev/);
+    assert.match(html, /class="ov-grid cols-2/);
+    const data = new DatabaseSync(dbFile);
+    try { data.prepare("update fin_transactions set reviewed_at = null where id in (select id from fin_transactions where is_transfer = 0 limit 3)").run(); }
+    finally { data.close(); }
+    const three = (await owner.req("/")).text;
+    assert.match(three, /class="ov-grid cols-3/);
+    assert.match(three, /b-rev/);
+    assert.match(three, /b-col-first/);
+    assert.equal(directOf(three), heroOf(three));
+  });
+});
