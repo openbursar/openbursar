@@ -410,12 +410,12 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
 }
 
 const SCREEN_ALTS = {
-  overview: "OpenBursar Overview page with demo data: net worth $177,189 with a one-year chart, items to review, upcoming bills and recent transactions, beside the account rail.",
+  overview: "OpenBursar Overview page with demo data: net worth $174,645 with a one-year chart, items to review, upcoming bills and recent transactions, beside the account rail.",
   transactions:
     "OpenBursar Transactions page with demo data: searchable ledger across accounts with categories and review indicators.",
   investments:
-    "OpenBursar Investments page with demo data: $119,719 portfolio with time-weighted return compared against the S&P 500.",
-  spending: "OpenBursar Spending page with demo data: $3,551 spent so far this month by category, against a typical month.",
+    "OpenBursar Investments page with demo data: $117,863 portfolio with time-weighted return compared against the S&P 500.",
+  spending: "OpenBursar Spending page with demo data: $5,089 spent so far this month by category, against a typical month.",
 };
 
 function renderScreenPicture(name) {
