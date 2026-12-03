@@ -806,13 +806,92 @@ describe("third-party guide figures (.g-shot)", () => {
         assert.equal(buf.subarray(8, 16).toString("ascii"), "WEBPVP8L");
       }
 
-      // Plain image without <!-- shot --> parses cleanly without stray '!'
+      // Plain image without <!-- shot --> renders as .g-fig with OpenBursar label, full-size link, and no stray '!'
       const plainHtml = renderGuideArticle({
         meta: { slug: "plain", title: "Plain" },
         body: '![Product screen](screenshots/overview.png "Overview")',
       });
-      assert.match(plainHtml, /<figure class="g-fig"><img src="screenshots\/overview\.png"/);
+      assert.match(
+        plainHtml,
+        /<figure class="g-fig"><div class="g-fig-src">OpenBursar<\/div><a class="g-fig-view" href="screenshots\/overview\.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image"><picture><img src="screenshots\/overview\.png" alt="Product screen" loading="lazy" decoding="async"><\/picture><\/a><figcaption class="g-fig-cap">Overview<\/figcaption><\/figure>/
+      );
       assert.doesNotMatch(plainHtml, /!<a /);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("renders OpenBursar product figures (.g-fig) with --fig-w, source label, full-size link, WebP picture, and CSS rules", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-fig-css-"));
+    const root = path.resolve(import.meta.dirname, "../..");
+    const docsDir = path.join(tmpRoot, "docs");
+    const outDir = path.join(tmpRoot, "dist");
+    try {
+      mkdirSync(path.join(docsDir, "screenshots/guides"), { recursive: true });
+      writeFileSync(path.join(docsDir, "screenshots/guides/cf-03-claim.png"), makeMinimalPng(960, 948));
+      writeFileSync(path.join(docsDir, "screenshots/guides/cf-05-checklist.png"), makeMinimalPng(1440, 1704));
+      writeFileSync(
+        path.join(docsDir, "docker.md"),
+        '---\nslug: "docker"\ntitle: "Run with Docker"\ntime: "About 5 minutes"\ncost: "$0"\npicker: true\n---\n\n# Run with Docker\n\nBody.\n'
+      );
+      writeFileSync(
+        path.join(docsDir, "cloudflare.md"),
+        [
+          "---",
+          'slug: "cloudflare"',
+          'title: "Deploy on Cloudflare"',
+          'time: "About 10 minutes"',
+          'cost: "$0"',
+          "picker: true",
+          "---",
+          "",
+          "# Deploy on Cloudflare",
+          "",
+          "## 2. Claim the site",
+          "",
+          '![Claim screen](screenshots/guides/cf-03-claim.png "Enter your setup code.")',
+          "",
+          '![Setup checklist](screenshots/guides/cf-05-checklist.png "Steps 1 to 4 are done.")',
+          "",
+        ].join("\n")
+      );
+
+      const res = buildSite({ root, docsDir, outDir });
+      assert.deepEqual(res.warnings, []);
+      assert.deepEqual(checkSiteLinks(outDir), []);
+
+      const cfHtml = readFileSync(path.join(outDir, "guides/cloudflare/index.html"), "utf8");
+      // Product figures do NOT trigger the third-party disclaimer note or Checked date
+      assert.doesNotMatch(cfHtml, /Screens from other services change\./);
+      assert.doesNotMatch(cfHtml, /g-shot-date/);
+      // --fig-w carries CSS width (file width / 2); CSS caps at 560px
+      assert.match(
+        cfHtml,
+        /<figure class="g-fig" style="--fig-w:480px"><div class="g-fig-src">OpenBursar<\/div><a class="g-fig-view" href="\/assets\/guides\/cf-03-claim\.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image"><picture><source type="image\/webp" srcset="\/assets\/guides\/cf-03-claim\.webp"><img src="\/assets\/guides\/cf-03-claim\.png" width="480" height="474" alt="Claim screen" loading="lazy" decoding="async"><\/picture><\/a><figcaption class="g-fig-cap">Enter your setup code\.<\/figcaption><\/figure>/
+      );
+      assert.match(
+        cfHtml,
+        /<figure class="g-fig" style="--fig-w:720px"><div class="g-fig-src">OpenBursar<\/div><a class="g-fig-view" href="\/assets\/guides\/cf-05-checklist\.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image"><picture><source type="image\/webp" srcset="\/assets\/guides\/cf-05-checklist\.webp"><img src="\/assets\/guides\/cf-05-checklist\.png" width="720" height="852" alt="Setup checklist" loading="lazy" decoding="async"><\/picture><\/a><figcaption class="g-fig-cap">Steps 1 to 4 are done\.<\/figcaption><\/figure>/
+      );
+
+      const siteCss = readFileSync(path.join(outDir, "assets/site.css"), "utf8");
+      assert.match(siteCss, /\.g-fig\s*\{\s*margin:\s*20px 0 30px;\s*width:\s*min\(var\(--fig-w, 560px\), 560px, 100%\);/);
+      assert.match(siteCss, /\.g-shot\s*\{\s*margin:\s*20px 0 24px;\s*width:\s*min\(var\(--shot-w, 560px\), 560px, 100%\);/);
+      assert.match(siteCss, /\.g-fig-src\s*\{[^}]*text-transform:\s*uppercase;/);
+      assert.match(
+        siteCss,
+        /\.g-fig-view\s*\{[^}]*border:\s*1px solid var\(--rs\);\s*box-shadow:\s*6px 6px 0 var\(--hair-2\);/
+      );
+      assert.match(
+        siteCss,
+        /\.g-fig-cap\s*\{\s*margin-top:\s*18px;\s*font:\s*italic 400 14\.5px\/1\.4 var\(--serif\);\s*color:\s*var\(--text-2\);/
+      );
+      assert.match(siteCss, /\.dg:not\(\[data-ob="light"\]\) \.g-fig-view img\s*\{\s*filter:\s*brightness\(\.9\);/);
+      assert.match(siteCss, /\.dg\[data-ob="dark"\] \.g-fig-view img\s*\{\s*filter:\s*brightness\(\.9\);/);
+      assert.match(
+        siteCss,
+        /@container dg \(max-width: 720px\)[\s\S]*\.g-fig\s*\{\s*width:\s*100%;\s*padding-right:\s*4px;\s*\}[\s\S]*box-shadow:\s*4px 4px 0 var\(--hair-2\);/
+      );
     } finally {
       rmSync(tmpRoot, { recursive: true, force: true });
     }

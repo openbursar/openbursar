@@ -442,8 +442,8 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .guide header + p { margin-top: 24px; }
 .guide h2 + p, .guide h3 + p, .guide h4 + p { margin-top: 10px; }
 .guide p + p { margin-top: 12px; }
-.guide a:not(.s-btn):not(.path-link) { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.guide a:not(.s-btn):not(.path-link):hover { color: var(--accent-hover); }
+.guide a:not(.s-btn):not(.path-link):not(.g-fig-view):not(.g-shot-view) { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.guide a:not(.s-btn):not(.path-link):not(.g-fig-view):not(.g-shot-view):hover { color: var(--accent-hover); }
 
 /* Lists & plain numbered instruction steps (spec §15: 1px --text border box) */
 .guide ul.g-list { margin-top: 14px; border-top: 1px solid var(--rs); }
@@ -482,8 +482,20 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .g-note > p:first-child strong:first-child { color: var(--info); }
 .g-warn > p:first-child strong:first-child { color: var(--warning); }
 
+/* OpenBursar product guide figures */
+.g-fig { margin: 20px 0 30px; width: min(var(--fig-w, 560px), 560px, 100%); max-width: 100%; }
+.g-fig-src { font: 600 11px/1.3 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); margin-bottom: 8px; }
+.guide a.g-fig-view, .g-fig-view { display: block; line-height: 0; cursor: zoom-in; text-decoration: none; border: 1px solid var(--rs); box-shadow: 6px 6px 0 var(--hair-2); background: var(--bg); }
+.g-fig-view picture { display: block; }
+.g-fig-view img { display: block; width: 100%; height: auto; }
+.g-fig-cap { margin-top: 18px; font: italic 400 14.5px/1.4 var(--serif); color: var(--text-2); }
+@media (prefers-color-scheme: dark) {
+  .dg:not([data-ob="light"]) .g-fig-view img { filter: brightness(.9); }
+}
+.dg[data-ob="dark"] .g-fig-view img { filter: brightness(.9); }
+
 /* Third-party dashboard guide figures */
-.g-shot { margin: 20px 0 24px; width: min(var(--shot-w, 560px), 100%); max-width: 100%; }
+.g-shot { margin: 20px 0 24px; width: min(var(--shot-w, 560px), 560px, 100%); max-width: 100%; }
 .g-shot-src { font: 600 11px/1.3 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); margin-bottom: 8px; }
 .g-shot-frame { position: relative; border: 1px solid var(--hair-2); border-radius: 0; background: var(--bg); overflow: hidden; }
 .guide a.g-shot-view, .g-shot-view { display: block; line-height: 0; cursor: zoom-in; text-decoration: none; }
@@ -582,6 +594,8 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .dg .opts .opt { padding: 12px 11px 14px; }
   .opts > .opt:nth-child(odd):last-child { grid-column: 1 / -1; }
   .path li small { flex-shrink: 0; margin-left: auto; }
+  .g-fig { width: 100%; padding-right: 4px; }
+  .guide a.g-fig-view, .g-fig-view { box-shadow: 4px 4px 0 var(--hair-2); }
   .g-shot { width: 100%; }
   .g-shot-cap { flex-direction: column; align-items: flex-start; gap: 4px; }
   .nf-main { padding-block: 48px 16px; }
