@@ -1520,6 +1520,8 @@ ol.steps { margin:0; padding:0; list-style:none; }
 
 /* ---------- Desk Settings, Import, Connect your AI (spec-desk-frame section 4): below 1100px the pages are as before ---------- */
 .se-toc, .cy-wide { display:none; }
+/* Import 721 to 1359px: Continue sits under the mapping, Preview follows at the full width */
+@media (min-width:721px) and (max-width:1359px) { .csv > .csv-pv { order:2; } }
 /* 721 to 1099px: the section index is one row of links under the page head; phone has none */
 @media (min-width:721px) and (max-width:1099px) {
   .se-toc { display:flex; flex-wrap:wrap; gap:0 22px; padding:0 0 4px; margin:-4px 0 8px; border-bottom:1px solid var(--hair); }
@@ -1543,6 +1545,9 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .se-page .acct-sub { white-space:normal; }
 @media (min-width:1100px) {
   .se-page, .im-page { max-width:none; }
+  .csv-pv .csv-tbl th { white-space:normal; vertical-align:bottom; padding-bottom:9px; }
+  .csv-pv .csv-role { display:table; margin:5px 0 0; }
+  .csv-pv td.csv-out .row { flex-wrap:wrap !important; gap:2px 8px !important; }
   .se-page { display:grid; grid-template-columns:200px minmax(0,1fr); align-items:start; }
   .se-page > .page-head { grid-column:1 / -1; }
   .se-page > .page-head, .im-page > .page-head, .cy-page > .page-head { margin-bottom:24px; }
@@ -1568,12 +1573,6 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .se-main > .card { scroll-margin-top:16px; }
 
   /* Import: the steps at the left, Preview sticky at the right */
-  .csv { display:grid; grid-template-columns:500px minmax(0,1fr); column-gap:32px; align-items:start; }
-  .csv > * { grid-column:1; min-width:0; }
-  .csv-pv .csv-tbl th { white-space:normal; vertical-align:bottom; padding-bottom:9px; }
-  .csv-pv .csv-role { display:table; margin:5px 0 0; }
-  .csv-pv td.csv-out .row { flex-wrap:wrap !important; gap:2px 8px !important; }
-  .csv > .csv-pv { grid-column:2; grid-row:2 / span 8; position:sticky; top:16px; border-top:0; padding:0 0 0 32px; border-left:1px solid var(--hair-2); }
 
   /* Connect: steps at the left, the address and status in a sticky aside; the big numerals fold into the label */
   .cy-page { display:grid; grid-template-columns:minmax(0,1fr) 300px; column-gap:32px; align-items:start; }
@@ -1598,13 +1597,13 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .cy-cn { display:block; margin-top:6px; font:500 19px/1.3 var(--font-display); font-variation-settings:"opsz" 36; }
 }
 @media (min-width:1100px) and (max-width:1359px) {
-  .csv { grid-template-columns:400px minmax(0,1fr); column-gap:24px; }
-  .csv > .csv-pv { padding-left:24px; }
   .cy-aside { padding-left:24px; }
 }
 @media (min-width:1360px) {
   .cy-page { grid-template-columns:minmax(0,720px) 348px; justify-content:space-between; }
   .se-main { padding-left:40px; }
-  .csv { grid-template-columns:460px minmax(0,1fr); }
-  .csv > .csv-pv { padding-left:24px; }
+  /* Import at 1360+: the steps at the left, Preview sticky at the right; below that one column (mapping, buttons, then Preview) */
+  .csv { display:grid; grid-template-columns:460px minmax(0,1fr); column-gap:32px; align-items:start; }
+  .csv > * { grid-column:1; min-width:0; }
+  .csv > .csv-pv { grid-column:2; grid-row:2 / span 8; position:sticky; top:16px; border-top:0; padding:0 0 0 24px; border-left:1px solid var(--hair-2); order:0; }
 }
