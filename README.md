@@ -72,16 +72,7 @@ Releases and breaking changes are posted in [Announcements](https://github.com/o
 
 ## Updates
 
-Cloudflare's Deploy button creates a standalone copy in your GitHub account (not a fork), so GitHub's **Sync fork** button isn't available. To update, add this repository as `upstream`, pull its `release` branch, and push:
-
-```bash
-git clone https://github.com/<your-username>/openbursar.git && cd openbursar
-git remote add upstream https://github.com/openbursar/openbursar.git   # first time only
-git pull --no-rebase upstream release
-git push
-```
-
-Workers Builds redeploys on push, and `npm run deploy` applies any new database migrations. Your data stays in your D1 database. See [docs/setup.md#updates](docs/setup.md#updates).
+Cloudflare's Deploy button creates a standalone copy in your GitHub account (not a fork), so GitHub's **Sync fork** button isn't available. The first update is a one-time step on your computer (`bash scripts/update-upstream.sh`, then `--apply`). After that, updates run from **Actions** → **Update OpenBursar** → **Run workflow**. Your `wrangler.jsonc` and `plugins/` files are kept, and your data stays in your D1 database. Steps: [docs/setup.md#updating-openbursar](docs/setup.md#updating-openbursar).
 
 ## Local development
 
