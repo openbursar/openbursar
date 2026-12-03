@@ -163,8 +163,9 @@ async function main() {
   for (const days of [30, 365]) {
     const opts = { start_date: dago(days - 1), end_date: t, group_by: "category" as const, limit: 20 };
     await page("/spending", `days=${days}: summary by category + previous period + top merchants + recurring`, async () => {
-      await q.spendingSummary(opts); await q.previousPeriod(opts);
+      await q.earliestSpendingMonth(); await q.spendingSummary(opts); await q.previousPeriod(opts);
       await q.spendingSummary({ ...opts, group_by: "merchant", limit: 10 }); await q.recurring({ direction: "outflow" });
+      await q.spendingPace(); await q.typicalByCategory(t.slice(0, 7), Number(t.slice(8, 10)));
     });
   }
   await page("/investments", "holdings + holdings by type + portfolioHistory(day)", async () => {

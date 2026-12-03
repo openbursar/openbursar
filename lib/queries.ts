@@ -5,6 +5,7 @@ import { isStreamActive, processRecurringStreams, type RawRecurringStream, type 
 import type { RuleAction, RuleMatch } from "./rules";
 import { localYearStart } from "./format";
 import { localDate, prefs } from "./settings";
+import { daysInMonth, pickTypical } from "./spending-period";
 
 const r2 = (n: unknown) => (n == null ? null : Math.round(Number(n) * 100) / 100);
 const bool = (v: unknown) => v === 1 || v === true || v === "1";
@@ -416,20 +417,15 @@ export async function overview() {
   const lm = new Date(monthStart); lm.setUTCMonth(lm.getUTCMonth() - 1);
   const lastMonthStart = lm.toISOString().slice(0, 10);
   const sameDayLastMonth = new Date(lm.getTime() + (new Date(today).getTime() - new Date(monthStart).getTime())).toISOString().slice(0, 10);
-  const threeMonthsAgo = new Date(monthStart); threeMonthsAgo.setUTCMonth(threeMonthsAgo.getUTCMonth() - 3);
 
-  const [{ accounts, totals }, conns, nw30, nw365, mtd, lmtd, avg3, topCats, upcoming, large, bounds] = await Promise.all([
+  const [{ accounts, totals }, conns, nw30, nw365, mtd, lmtd, typical, topCats, upcoming, large, bounds] = await Promise.all([
     listAccounts(),
     connections(),
     netWorthChangeSince(isoDaysAgo(30)),
     netWorthChangeSince(isoDaysAgo(365)),
     spendingSummary({ start_date: monthStart, end_date: today, group_by: "month" }),
     spendingSummary({ start_date: lastMonthStart, end_date: sameDayLastMonth, group_by: "month" }),
-    all(sql`select round(avg(spent), 2) as avg_spent from (
-          select strftime('%Y-%m', date) as m, sum(case when amount < 0 then -amount else 0 end) as spent
-          from ${TX_FLAT}
-          where date >= ${threeMonthsAgo.toISOString().slice(0, 10)} and date < ${monthStart} and ${NOT_TRANSFER} and ${IN_TOTALS}
-          group by 1)`),
+    typicalMonth(today.slice(0, 7)),
     spendingSummary({ start_date: monthStart, end_date: today, group_by: "category", limit: 5 }),
     recurring({ direction: "outflow", active_only: true }).then((r) => {
       const end = isoDaysAgo(-14);
@@ -472,7 +468,7 @@ export async function overview() {
     spending: {
       month_to_date: mtd.totals.spent ?? 0,
       last_month_same_period: lmtd.totals.spent ?? 0,
-      avg_monthly_last_3: avg3[0]?.avg_spent ?? null,
+      avg_monthly_last_3: typical.average == null ? null : r2(typical.average),
       top_categories_this_month: topCats.groups
         .filter((g) => Number(g.spent) > 0)
         .map((g) => ({ category: g.key, spent: g.spent })),
@@ -488,44 +484,95 @@ export async function overview() {
 
 // ---------- dashboard helpers ----------
 
+/** Spending per calendar month (`ym` -> positive total) over [start, end], transfers and out-of-scope accounts excluded. */
+async function monthlySpent(start: string, end: string) {
+  const rows = await all<{ m: string; spent: number }>(sql`
+    select substr(date, 1, 7) as m, sum(case when amount < 0 then -amount else 0 end) as spent
+    from ${TX_FLAT}
+    where date between ${start} and ${end} and ${NOT_TRANSFER} and ${IN_TOTALS}
+    group by 1`);
+  return new Map(rows.map((r) => [String(r.m), Number(r.spent ?? 0)]));
+}
+
+/** The first calendar month (YYYY-MM) with any spending, or null: the stepper on Spending stops here. */
+export async function earliestSpendingMonth(): Promise<string | null> {
+  const rows = await all<{ m: string | null }>(sql`
+    select min(substr(date, 1, 7)) as m from ${TX_FLAT}
+    where amount < 0 and ${NOT_TRANSFER} and ${IN_TOTALS}`);
+  return rows[0]?.m ? String(rows[0].m) : null;
+}
+
 /**
- * Cumulative spending by day of month: this month vs "typical" = mean cumulative spend by day-of-month
- * over the last three full months. At month end, typical equals overview.spending.avg_monthly_last_3.
+ * The typical month before `anchorYm` (default: the household's current month): the mean of the previous three
+ * calendar months that have any spending (at least one), via pickTypical, the one definition shared with spendingPace.
  */
-export async function spendingPace() {
+export async function typicalMonth(anchorYm?: string) {
+  const ym = anchorYm ?? (await dates()).today.slice(0, 7);
+  const w = pickTypical(new Map(), ym);
+  return pickTypical(await monthlySpent(w.windowStart, w.windowEnd), ym);
+}
+
+/**
+ * Spending per category over the typical window before `anchorYm`, summed across the window (divide by the typical
+ * month count for a per-month figure). `upto` keeps only days 1..`uptoDay` of each month, so a month in progress is
+ * held to the same days as its typical curve; `window` is the uncapped sum, so a category that has spending
+ * somewhere in the window (but none yet by day N) is not "New". One query.
+ */
+export async function typicalByCategory(anchorYm: string, uptoDay?: number | null) {
+  const w = pickTypical(new Map(), anchorYm);
+  const cap = uptoDay ? sql`cast(substr(date, 9, 2) as integer) <= ${uptoDay}` : sql`1`;
+  const rows = await all<{ k: string; spent: number; upto: number }>(sql`
+    select category as k, sum(case when amount < 0 then -amount else 0 end) as spent,
+           sum(case when amount < 0 and ${cap} then -amount else 0 end) as upto
+    from ${TX_FLAT}
+    where date between ${w.windowStart} and ${w.windowEnd} and ${NOT_TRANSFER} and ${IN_TOTALS}
+    group by 1`);
+  return {
+    upto: new Map(rows.map((r) => [String(r.k), Number(r.upto ?? 0)])),
+    window: new Map(rows.map((r) => [String(r.k), Number(r.spent ?? 0)])),
+  };
+}
+
+/**
+ * Cumulative spending by day of month: the month so far (or the whole of a finished month, with `anchorYm`) against
+ * the typical month (see typicalMonth): the mean cumulative spend by day over the previous three calendar months
+ * that have spending. At month end, typical equals overview.spending.avg_monthly_last_3.
+ */
+export async function spendingPace(anchorYm?: string) {
   const { today } = await dates();
-  const monthStart = today.slice(0, 8) + "01";
-  const cur = monthStart.slice(0, 7);
-  const prev: string[] = [];
-  for (let i = 3; i >= 1; i--) {
-    const d = new Date(monthStart);
-    d.setUTCMonth(d.getUTCMonth() - i);
-    prev.push(d.toISOString().slice(0, 7));
-  }
+  const curYm = today.slice(0, 7);
+  const cur = anchorYm ?? curYm;
+  const isCurrent = cur === curYm;
+  const day = isCurrent ? Number(today.slice(8, 10)) : daysInMonth(cur);
+  const w = pickTypical(new Map(), cur);
   const rows = await all<{ m: string; d: number; spent: number }>(sql`
     select substr(date, 1, 7) as m, cast(substr(date, 9, 2) as integer) as d,
            sum(case when amount < 0 then -amount else 0 end) as spent
     from ${TX_FLAT}
-    where date >= ${prev[0] + "-01"} and date <= ${today} and ${NOT_TRANSFER} and ${IN_TOTALS}
+    where date >= ${w.windowStart} and date <= ${isCurrent ? today : `${cur}-${String(daysInMonth(cur)).padStart(2, "0")}`} and ${NOT_TRANSFER} and ${IN_TOTALS}
     group by 1, 2`);
   const daily = new Map<string, Map<number, number>>();
+  const totals = new Map<string, number>();
   for (const r of rows) {
     if (!daily.has(r.m)) daily.set(r.m, new Map());
     daily.get(r.m)!.set(Number(r.d), Number(r.spent));
+    totals.set(r.m, (totals.get(r.m) ?? 0) + Number(r.spent));
   }
+  const typical = pickTypical(totals, cur);
   const cumulative = (m: string) => {
     let t = 0;
     return Array.from({ length: 31 }, (_, i) => (t += daily.get(m)?.get(i + 1) ?? 0));
   };
-  const prevCum = prev.map(cumulative);
+  const typCum = typical.months.map(cumulative);
   const curCum = cumulative(cur);
-  const day = Number(today.slice(8, 10));
-  const fullMonths = prev.filter((m) => daily.has(m)).length;
   return {
-    today, day,
-    hasTypical: fullMonths >= 1,
+    today, day, ym: cur, isCurrent,
+    hasTypical: typical.count >= 1,
+    typicalCount: typical.count,
+    typicalMonths: typical.months,
+    typicalAverage: typical.average == null ? null : r2(typical.average),
     current: curCum.map((v, i) => ({ d: i + 1, value: r2(v)! })).filter((r) => r.d <= day),
-    typical: Array.from({ length: 31 }, (_, i) => ({ d: i + 1, value: r2(prevCum.reduce((t, c) => t + c[i], 0) / prevCum.length)! })),
+    typical: Array.from({ length: 31 }, (_, i) => ({ d: i + 1, value: typCum.length ? r2(typCum.reduce((t, c) => t + c[i], 0) / typCum.length)! : 0 })),
   };
 }
 
