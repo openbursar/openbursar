@@ -1525,11 +1525,15 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .se-toc { display:flex; flex-wrap:wrap; gap:0 22px; padding:0 0 4px; margin:-4px 0 8px; border-bottom:1px solid var(--hair); }
   .se-toc a { padding:8px 0; font:600 11.5px/1.3 var(--font-sans); letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); }
   .se-toc a:hover { color:var(--text); }
+  .se-main > .card:first-child { border-top:0; padding-top:12px; }
 }
 .se-toc a { text-decoration:none; }
 .se-page:not(:has(:target)) .se-toc a:first-child,
 .se-page:has(#accounts:target) .se-toc a[href="#accounts"],
+.se-page:has(#sources:target) .se-toc a[href="#accounts"],
 .se-page:has(#categories:target) .se-toc a[href="#categories"],
+.se-page:has(#rules:target) .se-toc a[href="#categories"],
+.se-page:has(#queries:target) .se-toc a[href="#queries"],
 .se-page:has(#ai:target) .se-toc a[href="#ai"],
 .se-page:has(#privacy:target) .se-toc a[href="#privacy"],
 .se-page:has(#security:target) .se-toc a[href="#security"],
@@ -1541,28 +1545,34 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .se-page, .im-page { max-width:none; }
   .se-page { display:grid; grid-template-columns:200px minmax(0,1fr); align-items:start; }
   .se-page > .page-head { grid-column:1 / -1; }
+  .se-page > .page-head, .im-page > .page-head, .cy-page > .page-head { margin-bottom:24px; }
   .se-toc { display:flex; flex-direction:column; grid-column:1; grid-row:2; position:sticky; top:16px; padding:0 20px 0 0; }
   .se-toc a { position:relative; display:flex; align-items:center; min-height:38px; padding:0 0 0 16px; font:600 11.5px/1.3 var(--font-sans); letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); }
   .se-toc a:hover { background:var(--sel); color:var(--text); }
   .se-page:not(:has(:target)) .se-toc a:first-child::before,
-
   .se-page:has(#accounts:target) .se-toc a[href="#accounts"]::before,
+  .se-page:has(#sources:target) .se-toc a[href="#accounts"]::before,
   .se-page:has(#categories:target) .se-toc a[href="#categories"]::before,
+  .se-page:has(#rules:target) .se-toc a[href="#categories"]::before,
+  .se-page:has(#queries:target) .se-toc a[href="#queries"]::before,
   .se-page:has(#ai:target) .se-toc a[href="#ai"]::before,
   .se-page:has(#privacy:target) .se-toc a[href="#privacy"]::before,
   .se-page:has(#security:target) .se-toc a[href="#security"]::before,
   .se-page:has(#deployment:target) .se-toc a[href="#deployment"]::before,
   .se-page:has(#feedback:target) .se-toc a[href="#feedback"]::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--accent); }
   .se-main { grid-column:2; grid-row:2; min-width:0; padding-left:32px; border-left:1px solid var(--hair-2); }
-  .se-main > .card { max-width:760px; }
-  .se-main > #accounts, .se-main > #sources, .se-main > #queries { max-width:none; }
-  .se-main > .card:first-child { border-top:0; padding-top:4px; }
+  .se-main > .card > *, .se-main > .card > [data-island] > * { max-width:760px; }
+  .se-main > #accounts > *, .se-main > #queries > *, .se-main > #accounts > [data-island] > *, .se-main > #queries > [data-island] > * { max-width:none; }
+  .se-main > .card:first-child { border-top:0; padding-top:0; }
   .se-main .card-title { font:500 20px/1.2 var(--font-display); letter-spacing:-.005em; text-transform:none; color:var(--text); font-variation-settings:"opsz" 36; }
   .se-main > .card { scroll-margin-top:16px; }
 
   /* Import: the steps at the left, Preview sticky at the right */
   .csv { display:grid; grid-template-columns:500px minmax(0,1fr); column-gap:32px; align-items:start; }
   .csv > * { grid-column:1; min-width:0; }
+  .csv-pv .csv-tbl th { white-space:normal; vertical-align:bottom; padding-bottom:9px; }
+  .csv-pv .csv-role { display:table; margin:5px 0 0; }
+  .csv-pv td.csv-out .row { flex-wrap:wrap !important; gap:2px 8px !important; }
   .csv > .csv-pv { grid-column:2; grid-row:2 / span 8; position:sticky; top:16px; border-top:0; padding:0 0 0 32px; border-left:1px solid var(--hair-2); }
 
   /* Connect: steps at the left, the address and status in a sticky aside; the big numerals fold into the label */
@@ -1576,9 +1586,10 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .cy-page .im-m { flex-direction:row; align-items:baseline; }
   .cy-page .im-n { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; margin:0; }
   .cy-page .im-sec .sec-m .lab { padding:0; }
-  .cy-aside { grid-column:2; grid-row:2 / span 3; position:sticky; top:16px; padding-top:20px; min-width:0; padding-left:28px; border-left:1px solid var(--hair-2); }
+  .cy-aside { grid-column:2; grid-row:2 / span 3; position:sticky; top:16px; padding-top:0; min-width:0; padding-left:28px; border-left:1px solid var(--hair-2); }
   .cy-aside > .sec { display:block; max-width:none; padding:0 0 18px; border-top:0; }
   .cy-aside .sec-b { grid-column:auto; }
+  .cy-aside .im-m { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; padding:0; }
   .cy-aside .se-url { flex-direction:column; align-items:stretch; gap:14px; padding:0 0 18px; }
   .cy-aside .cy-url .se-uv { font:600 16px/1.35 var(--font-sans); }
   .cy-aside .cy-url .btn { width:100%; }
@@ -1587,11 +1598,13 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .cy-cn { display:block; margin-top:6px; font:500 19px/1.3 var(--font-display); font-variation-settings:"opsz" 36; }
 }
 @media (min-width:1100px) and (max-width:1359px) {
-  .csv { grid-template-columns:440px minmax(0,1fr); }
+  .csv { grid-template-columns:400px minmax(0,1fr); column-gap:24px; }
   .csv > .csv-pv { padding-left:24px; }
   .cy-aside { padding-left:24px; }
 }
 @media (min-width:1360px) {
   .cy-page { grid-template-columns:minmax(0,720px) 348px; justify-content:space-between; }
   .se-main { padding-left:40px; }
+  .csv { grid-template-columns:460px minmax(0,1fr); }
+  .csv > .csv-pv { padding-left:24px; }
 }

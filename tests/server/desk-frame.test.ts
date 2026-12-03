@@ -476,7 +476,7 @@ describe("Desk Investments", () => {
 
 describe("Desk Settings, Import, Connect your AI", () => {
   const page = async (p: string) => { const r = await owner.req(p); assert.equal(r.status, 200, p); return r.text; };
-  const ids = ["accounts", "categories", "ai", "privacy", "security", "deployment", "feedback"];
+  const ids = ["accounts", "categories", "queries", "ai", "privacy", "security", "deployment", "feedback"];
 
   it("Settings: a section index whose links all point at sections that exist, in page order", async () => {
     const h = await page("/settings");
@@ -484,7 +484,7 @@ describe("Desk Settings, Import, Connect your AI", () => {
     const toc = /<nav class="se-toc" aria-label="On this page">([\s\S]*?)<\/nav>/.exec(h)?.[1] ?? "";
     const links = [...toc.matchAll(/href="#([a-z-]+)">([^<]+)</g)];
     assert.deepEqual(links.map((m) => m[1]), ids);
-    assert.deepEqual(links.map((m) => m[2]), ["Connections", "Categories and rules", "AI access", "Privacy and data", "Security", "Appearance", "About"]);
+    assert.deepEqual(links.map((m) => m[2]), ["Connections", "Categories and rules", "Saved queries", "AI access", "Privacy and data", "Security", "Preferences", "Help and feedback"]);
     let last = -1;
     for (const id of ids) {
       const at = h.indexOf(`id="${id}"`);

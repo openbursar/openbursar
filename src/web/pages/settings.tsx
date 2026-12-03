@@ -39,8 +39,8 @@ function disconnectBody(provider: string): string {
 
 // The section index (spec-desk-frame section 4): each entry scrolls to a section that is already on the page.
 const SECTIONS: [string, string][] = [
-  ["accounts", "Connections"], ["categories", "Categories and rules"], ["ai", "AI access"], ["privacy", "Privacy and data"],
-  ["security", "Security"], ["deployment", "Appearance"], ["feedback", "About"],
+  ["accounts", "Connections"], ["categories", "Categories and rules"], ["queries", "Saved queries"], ["ai", "AI access"],
+  ["privacy", "Privacy and data"], ["security", "Security"], ["deployment", "Preferences"], ["feedback", "Help and feedback"],
 ];
 
 export function FeedbackSection() {
