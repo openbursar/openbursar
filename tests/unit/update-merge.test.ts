@@ -66,7 +66,11 @@ function createFixture(): RepoFixture {
   return { root, upstreamBare, upstreamWork, originBare, userWork, summaryFile };
 }
 
-function runUpdater(fixture: RepoFixture, extraEnv: Record<string, string | undefined> = {}) {
+function runUpdater(
+  fixture: Pick<RepoFixture, "upstreamBare" | "userWork" | "summaryFile">,
+  extraEnv: Record<string, string | undefined> = {},
+  args: string[] = []
+) {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     UPSTREAM_URL: fixture.upstreamBare,
@@ -81,13 +85,93 @@ function runUpdater(fixture: RepoFixture, extraEnv: Record<string, string | unde
       env[key] = value;
     }
   }
-  const res = spawnSync("bash", [SCRIPT_PATH], {
+  const res = spawnSync("bash", [SCRIPT_PATH, ...args], {
     cwd: fixture.userWork,
     encoding: "utf8",
     env,
   });
   const summary = existsSync(fixture.summaryFile) ? readFileSync(fixture.summaryFile, "utf8") : "";
   return { status: res.status ?? 1, stdout: res.stdout, stderr: res.stderr, summary };
+}
+
+interface OrphanDeployFixture extends RepoFixture {
+  upstreamV1: string;
+  origHead: string;
+}
+
+function createOrphanDeployFixture(options: { authorName?: string; authorEmail?: string; message?: string } = {}): OrphanDeployFixture {
+  const root = mkdtempSync(path.join(tmpdir(), "ob-orphan-test-"));
+  const upstreamBare = path.join(root, "upstream.git");
+  const upstreamWork = path.join(root, "upstream-work");
+  const originBare = path.join(root, "origin.git");
+  const userWork = path.join(root, "user-work");
+  const summaryFile = path.join(root, "step-summary.md");
+
+  // Upstream repo at v0, then v1 (which deletes stale.txt and adds .github/workflows/update.yml)
+  git(root, ["init", "--bare", "--initial-branch=release", upstreamBare]);
+  git(root, ["clone", upstreamBare, upstreamWork]);
+  initGitUser(upstreamWork);
+  git(upstreamWork, ["checkout", "-B", "release"]);
+  writeAndCommit(
+    upstreamWork,
+    "wrangler.jsonc",
+    '{\n  "name": "openbursar",\n  "compatibility_date": "2026-01-01",\n  "d1_databases": [\n    { "binding": "DB", "database_id": "PLACEHOLDER_D1_ID" }\n  ],\n  "kv_namespaces": [\n    { "binding": "KV", "id": "PLACEHOLDER_KV_ID" }\n  ]\n}\n',
+    "Upstream v0 wrangler"
+  );
+  writeAndCommit(upstreamWork, "src/app.ts", "export const version = 'v0';\n", "Upstream v0 app");
+  writeAndCommit(upstreamWork, "stale.txt", "to be removed in v1\n", "Upstream v0 stale");
+  writeAndCommit(upstreamWork, "plugins/README.md", "# Plugins\n", "Upstream v0 plugins readme");
+
+  // Upstream v1: updates app, removes stale.txt, adds .github/workflows/update.yml
+  writeAndCommit(upstreamWork, "src/app.ts", "export const version = 'v1';\n", "Upstream v1 app");
+  git(upstreamWork, ["rm", "stale.txt"]);
+  git(upstreamWork, ["commit", "-m", "Upstream v1 remove stale"]);
+  const upstreamV1 = writeAndCommit(
+    upstreamWork,
+    ".github/workflows/update.yml",
+    "name: Update OpenBursar\n",
+    "Upstream v1 workflow"
+  );
+  git(upstreamWork, ["push", "-u", "origin", "release"]);
+
+  // Simulate Cloudflare Deploy-button orphan repo (no .github/, mutated wrangler.jsonc, single orphan commit)
+  git(root, ["init", "--bare", "--initial-branch=main", originBare]);
+  git(root, ["clone", originBare, userWork]);
+  initGitUser(userWork);
+  git(userWork, ["checkout", "--orphan", "main"]);
+
+  const writeFile = (relPath: string, content: string) => {
+    const fullPath = path.join(userWork, relPath);
+    mkdirSync(path.dirname(fullPath), { recursive: true });
+    writeFileSync(fullPath, content, "utf8");
+  };
+  writeFile(
+    "wrangler.jsonc",
+    '{\n  "name": "my-deployed-bursar",\n  "compatibility_date": "2026-01-01",\n  "d1_databases": [\n    { "binding": "DB", "database_id": "user-d1-1234" }\n  ],\n  "kv_namespaces": [\n    { "binding": "KV", "id": "user-kv-5678" }\n  ]\n}\n'
+  );
+  writeFile("src/app.ts", "export const version = 'v0';\n");
+  writeFile("stale.txt", "to be removed in v1\n");
+  writeFile("plugins/README.md", "# Plugins\n");
+  git(userWork, ["add", "."]);
+
+  const authorName = options.authorName ?? "cloudflare[bot]";
+  const authorEmail = options.authorEmail ?? "cloudflare[bot]@users.noreply.github.com";
+  const message = options.message ?? "source repo import";
+  execFileSync("git", ["commit", "-m", message], {
+    cwd: userWork,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: authorName,
+      GIT_AUTHOR_EMAIL: authorEmail,
+      GIT_COMMITTER_NAME: authorName,
+      GIT_COMMITTER_EMAIL: authorEmail,
+    },
+  });
+  const origHead = git(userWork, ["rev-parse", "HEAD"]);
+  git(userWork, ["push", "-u", "origin", "main"]);
+
+  return { root, upstreamBare, upstreamWork, originBare, userWork, summaryFile, upstreamV1, origHead };
 }
 
 describe("Update OpenBursar workflow static checks", () => {
@@ -105,6 +189,7 @@ describe("Update OpenBursar workflow static checks", () => {
     assert.match(yml, /UPSTREAM_URL:\s*https:\/\/github\.com\/openbursar\/openbursar\.git/);
     assert.match(yml, /UPSTREAM_REF:\s*release/);
     assert.match(yml, /REF_TYPE:\s*\$\{\{\s*github\.ref_type\s*\}\}/);
+    assert.match(yml, /HAS_UPDATE_TOKEN:\s*\$\{\{\s*secrets\.UPDATE_TOKEN\s*!=\s*''\s*\}\}/);
     assert.match(yml, /scripts\/update-upstream\.sh/);
 
     assert.doesNotMatch(yml, /--force/);
@@ -119,7 +204,7 @@ describe("Update OpenBursar workflow static checks", () => {
           runIndent = inlineRun[1].length;
         } else {
           runIndent = -1;
-          assert.doesNotMatch(inlineRun[2], /\$\{\{\s*github\.ref_name\s*\}\}/);
+          assert.doesNotMatch(inlineRun[2], /\$\{\{/);
         }
         continue;
       }
@@ -129,7 +214,7 @@ describe("Update OpenBursar workflow static checks", () => {
         if (indent <= runIndent) {
           runIndent = -1;
         } else {
-          assert.doesNotMatch(line, /\$\{\{\s*github\.ref_name\s*\}\}/);
+          assert.doesNotMatch(line, /\$\{\{/);
         }
       }
     }
@@ -302,6 +387,360 @@ exit 1
       assert.notEqual(res.status, 0);
       assert.match(res.summary, /detached `HEAD` is not supported/i);
       assert.equal(git(fixture.originBare, ["for-each-ref", "--format=%(refname) %(objectname)"]), originRefsBefore);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("orphan Deploy-button repo defaults to dry-run without modifying repo or origin", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const headBefore = writeAndCommit(
+        fixture.userWork,
+        "plugins/coffee/index.js",
+        "export default { name: 'coffee' };\n",
+        "Add coffee plugin"
+      );
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const res = runUpdater(fixture);
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(res.summary, /Cloudflare Deploy-button import detected/);
+      assert.match(res.summary, /wrangler\.jsonc/);
+      assert.match(res.summary, /plugins\/coffee\/index\.js/);
+      assert.match(res.summary, /No blocking user-edited upstream files found/);
+      assert.match(res.summary, /bash scripts\/update-upstream\.sh --apply/);
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), headBefore);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), headBefore);
+      assert.equal(existsSync(path.join(fixture.userWork, ".github/workflows/update.yml")), false);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("orphan Deploy-button repo blocks bootstrap when upstream-owned file was edited", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const userHead = writeAndCommit(
+        fixture.userWork,
+        "src/app.ts",
+        "export const version = 'custom-edit';\n",
+        "Edit upstream app file"
+      );
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const dryRes = runUpdater(fixture);
+      assert.notEqual(dryRes.status, 0);
+      assert.match(dryRes.summary, /src\/app\.ts/);
+      assert.equal(git(fixture.userWork, ["status", "--porcelain"]), "");
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), userHead);
+
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const applyRes = runUpdater(fixture, {}, ["--apply"]);
+      assert.notEqual(applyRes.status, 0);
+      assert.match(applyRes.summary, /src\/app\.ts/);
+      assert.equal(git(fixture.userWork, ["status", "--porcelain"]), "");
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), userHead);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("orphan Deploy-button --apply links history, preserves wrangler.jsonc & plugins, and subsequent run uses 3-way merge", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const origWithPlugin = writeAndCommit(
+        fixture.userWork,
+        "plugins/coffee/index.js",
+        "export default { name: 'coffee' };\n",
+        "Add coffee plugin"
+      );
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const applyRes = runUpdater(fixture, {}, ["--apply"]);
+      assert.equal(applyRes.status, 0, applyRes.stderr);
+
+      const linkedHead = git(fixture.userWork, ["rev-parse", "HEAD"]);
+      const parentsLine = git(fixture.userWork, ["rev-list", "--parents", "-n", "1", "HEAD"]);
+      assert.equal(parentsLine, `${linkedHead} ${origWithPlugin} ${fixture.upstreamV1}`);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), linkedHead);
+
+      // Preserved user files
+      const wranglerAfterApply = readFileSync(path.join(fixture.userWork, "wrangler.jsonc"), "utf8");
+      assert.match(wranglerAfterApply, /user-d1-1234/);
+      assert.match(wranglerAfterApply, /user-kv-5678/);
+      assert.match(wranglerAfterApply, /my-deployed-bursar/);
+      assert.equal(
+        readFileSync(path.join(fixture.userWork, "plugins/coffee/index.js"), "utf8"),
+        "export default { name: 'coffee' };\n"
+      );
+
+      // Installed upstream updates & removed stale file
+      assert.equal(readFileSync(path.join(fixture.userWork, "src/app.ts"), "utf8"), "export const version = 'v1';\n");
+      assert.equal(existsSync(path.join(fixture.userWork, ".github/workflows/update.yml")), true);
+      assert.equal(existsSync(path.join(fixture.userWork, "stale.txt")), false);
+
+      // Advance upstream to v2 (modify app and add an unrelated file)
+      writeAndCommit(fixture.upstreamWork, "src/app.ts", "export const version = 'v2';\n", "Upstream v2 app");
+      const upstreamV2 = writeAndCommit(fixture.upstreamWork, "CHANGELOG.md", "## v2\n", "Upstream v2 changelog");
+      git(fixture.upstreamWork, ["push", "origin", "release"]);
+
+      // Second run with NO flags uses normal 3-way merge
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const secondRes = runUpdater(fixture);
+      assert.equal(secondRes.status, 0, secondRes.stderr);
+
+      const headV2 = git(fixture.userWork, ["rev-parse", "HEAD"]);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), headV2);
+      assert.equal(
+        git(fixture.userWork, ["rev-list", "--parents", "-n", "1", "HEAD"]),
+        `${headV2} ${linkedHead} ${upstreamV2}`
+      );
+      assert.equal(readFileSync(path.join(fixture.userWork, "src/app.ts"), "utf8"), "export const version = 'v2';\n");
+      assert.equal(readFileSync(path.join(fixture.userWork, "CHANGELOG.md"), "utf8"), "## v2\n");
+      assert.match(readFileSync(path.join(fixture.userWork, "wrangler.jsonc"), "utf8"), /user-d1-1234/);
+      assert.equal(existsSync(path.join(fixture.userWork, "plugins/coffee/index.js")), true);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses non-Cloudflare orphan repo without --bootstrap, and allows with --bootstrap", () => {
+    const fixture = createOrphanDeployFixture({
+      authorName: "Alice",
+      authorEmail: "alice@example.com",
+      message: "Initial commit",
+    });
+    try {
+      const denied = runUpdater(fixture);
+      assert.notEqual(denied.status, 0);
+      assert.match(denied.summary, /--bootstrap/);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), fixture.origHead);
+
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const dry = runUpdater(fixture, {}, ["--bootstrap"]);
+      assert.equal(dry.status, 0, dry.stderr);
+      assert.match(dry.summary, /Explicit --bootstrap mode/);
+      assert.match(dry.summary, /--bootstrap --apply/);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), fixture.origHead);
+
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const applied = runUpdater(fixture, {}, ["--bootstrap", "--apply"]);
+      assert.equal(applied.status, 0, applied.stderr);
+      assert.notEqual(git(fixture.originBare, ["rev-parse", "main"]), fixture.origHead);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses dirty working tree before mutating anything", () => {
+    const fixture = createFixture();
+    try {
+      const originBefore = git(fixture.originBare, ["rev-parse", "main"]);
+      writeAndCommit(fixture.upstreamWork, "CHANGELOG.md", "## v1.1.0\n", "Upstream release v1.1.0");
+      git(fixture.upstreamWork, ["push", "origin", "release"]);
+
+      writeFileSync(path.join(fixture.userWork, "wrangler.jsonc"), '{"dirty": true}\n', "utf8");
+      const res = runUpdater(fixture);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /uncommitted changes/i);
+      assert.match(res.summary, /wrangler\.jsonc/);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), originBefore);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("proactively detects .github/workflows/* changes in GitHub Actions without UPDATE_TOKEN before pushing", () => {
+    const fixture = createFixture();
+    try {
+      const originBefore = git(fixture.originBare, ["rev-parse", "main"]);
+      writeAndCommit(fixture.upstreamWork, ".github/workflows/ci.yml", "name: CI\n", "Update CI workflow");
+      git(fixture.upstreamWork, ["push", "origin", "release"]);
+
+      const res = runUpdater(fixture, {
+        GITHUB_ACTIONS: "true",
+        HAS_UPDATE_TOKEN: "false",
+      });
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /\.github\/workflows\/ci\.yml/);
+      assert.match(res.summary, /bash scripts\/update-upstream\.sh/);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), originBefore);
+
+      // Reset userWork back to origin/main and verify HAS_UPDATE_TOKEN=true proceeds to push
+      git(fixture.userWork, ["reset", "--hard", originBefore]);
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const withToken = runUpdater(fixture, {
+        GITHUB_ACTIONS: "true",
+        HAS_UPDATE_TOKEN: "true",
+      });
+      assert.equal(withToken.status, 0, withToken.stderr);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), git(fixture.userWork, ["rev-parse", "HEAD"]));
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses orphan bootstrap in GitHub Actions even when --apply is passed", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const originBefore = git(fixture.originBare, ["rev-parse", "main"]);
+      const res = runUpdater(fixture, { GITHUB_ACTIONS: "true" }, ["--apply"]);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /local bootstrap required/i);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), originBefore);
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), originBefore);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects combining --apply and --dry-run with exit code 2 without mutating repo", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const headBefore = git(fixture.userWork, ["rev-parse", "HEAD"]);
+      const res = runUpdater(fixture, {}, ["--apply", "--dry-run"]);
+      assert.equal(res.status, 2);
+      assert.match(res.stderr, /Cannot combine --dry-run and --apply/);
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), headBefore);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), headBefore);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves wrangler.jsonc and custom plugins when run from a subdirectory", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      writeAndCommit(
+        fixture.userWork,
+        "plugins/coffee/index.js",
+        "export default { name: 'coffee' };\n",
+        "Add coffee plugin"
+      );
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const subDir = path.join(fixture.userWork, "src");
+      const res = runUpdater({ ...fixture, userWork: subDir }, {}, ["--apply"]);
+      assert.equal(res.status, 0, res.stderr);
+
+      assert.match(readFileSync(path.join(fixture.userWork, "wrangler.jsonc"), "utf8"), /user-d1-1234/);
+      assert.equal(
+        readFileSync(path.join(fixture.userWork, "plugins/coffee/index.js"), "utf8"),
+        "export default { name: 'coffee' };\n"
+      );
+      assert.equal(existsSync(path.join(fixture.userWork, ".github/workflows/update.yml")), true);
+      assert.equal(existsSync(path.join(fixture.userWork, "stale.txt")), false);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects shallow clones cleanly with git fetch --unshallow guidance", () => {
+    const fixture = createFixture();
+    try {
+      writeAndCommit(fixture.upstreamWork, "CHANGELOG.md", "## v1.1.0\n", "Upstream v1.1.0");
+      git(fixture.upstreamWork, ["push", "origin", "release"]);
+      git(fixture.userWork, ["commit", "--allow-empty", "-m", "Second commit"]);
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const shallowWork = path.join(fixture.root, "shallow-work");
+      git(fixture.root, ["clone", "--depth", "1", `file://${fixture.originBare}`, shallowWork]);
+      initGitUser(shallowWork);
+      assert.equal(git(shallowWork, ["rev-parse", "--is-shallow-repository"]), "true");
+
+      const res = runUpdater({ ...fixture, userWork: shallowWork });
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /shallow/i);
+      assert.match(res.summary, /git fetch --unshallow/);
+      assert.doesNotMatch(res.summary, /--bootstrap/);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects repository with more than 1 root commit", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      const originBefore = git(fixture.originBare, ["rev-parse", "main"]);
+      git(fixture.userWork, ["checkout", "--orphan", "other-root"]);
+      writeAndCommit(fixture.userWork, "other.txt", "other\n", "Second root");
+      git(fixture.userWork, ["checkout", "main"]);
+      git(fixture.userWork, ["merge", "--allow-unrelated-histories", "--no-edit", "other-root"]);
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const res = runUpdater(fixture, {}, ["--bootstrap", "--apply"]);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /2 root commits \(expected 1\)/);
+      assert.notEqual(originBefore, "");
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves custom plugin filenames with spaces and non-ASCII characters across bootstrap --apply", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      writeAndCommit(
+        fixture.userWork,
+        "plugins/my café/index.js",
+        "export default { name: 'cafe' };\n",
+        "Add cafe plugin"
+      );
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const res = runUpdater(fixture, {}, ["--apply"]);
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(
+        readFileSync(path.join(fixture.userWork, "plugins/my café/index.js"), "utf8"),
+        "export default { name: 'cafe' };\n"
+      );
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("detects git mv from upstream path to plugins/ as a blocking deletion", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      git(fixture.userWork, ["mv", "src/app.ts", "plugins/app.ts"]);
+      git(fixture.userWork, ["commit", "-m", "Move app into plugins"]);
+      const headBefore = git(fixture.userWork, ["rev-parse", "HEAD"]);
+      git(fixture.userWork, ["push", "origin", "main"]);
+
+      const res = runUpdater(fixture, {}, ["--apply"]);
+      assert.notEqual(res.status, 0);
+      assert.match(res.summary, /src\/app\.ts/);
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), headBefore);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), headBefore);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks bootstrap when a gitignored local file collides with an upstream path in FETCH_HEAD", () => {
+    const fixture = createOrphanDeployFixture();
+    try {
+      writeAndCommit(fixture.upstreamWork, "local-secret.env", "UPSTREAM=1\n", "Upstream adds local-secret.env");
+      git(fixture.upstreamWork, ["push", "origin", "release"]);
+
+      writeAndCommit(fixture.userWork, ".gitignore", "local-secret.env\n", "Ignore local-secret.env");
+      const headBefore = git(fixture.userWork, ["rev-parse", "HEAD"]);
+      git(fixture.userWork, ["push", "origin", "main"]);
+      writeFileSync(path.join(fixture.userWork, "local-secret.env"), "USER_SECRET=keep\n", "utf8");
+
+      const dryRes = runUpdater(fixture);
+      assert.notEqual(dryRes.status, 0);
+      assert.match(dryRes.summary, /local-secret\.env/);
+      assert.equal(readFileSync(path.join(fixture.userWork, "local-secret.env"), "utf8"), "USER_SECRET=keep\n");
+
+      writeFileSync(fixture.summaryFile, "", "utf8");
+      const applyRes = runUpdater(fixture, {}, ["--apply"]);
+      assert.notEqual(applyRes.status, 0);
+      assert.match(applyRes.summary, /local-secret\.env/);
+      assert.equal(readFileSync(path.join(fixture.userWork, "local-secret.env"), "utf8"), "USER_SECRET=keep\n");
+      assert.equal(git(fixture.userWork, ["rev-parse", "HEAD"]), headBefore);
+      assert.equal(git(fixture.originBare, ["rev-parse", "main"]), headBefore);
     } finally {
       rmSync(fixture.root, { recursive: true, force: true });
     }

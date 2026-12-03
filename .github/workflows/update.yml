@@ -38,4 +38,5 @@ jobs:
           UPSTREAM_REF: release
           TARGET_BRANCH: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          HAS_UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN != '' }}
         run: bash scripts/update-upstream.sh
