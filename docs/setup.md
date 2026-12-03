@@ -21,7 +21,12 @@ This guide takes you from the **Deploy to Cloudflare** button to a working site 
 
 ## 1. Deploy
 
-1. Click **Deploy to Cloudflare** in the [README](../README.md), or open `https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar`.
+1. Click **Deploy to Cloudflare**:
+
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar)
+
+   Or open `https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar`.
+
 2. Cloudflare asks for one secret, **`OWNER_PASSPHRASE`**. Choose one long random phrase: at least 12 characters, ideally 20 or more. Save it in your password manager now. It is your setup code (you type it once, to claim the site) and the root of the key that encrypts your bank credentials.
 3. Start the deploy. Cloudflare then:
    - copies the repository into your GitHub account,
