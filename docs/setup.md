@@ -37,9 +37,13 @@ This guide takes you from the **Deploy to Cloudflare** button to a working site 
 1. Open your Worker's URL. Because nobody owns the site yet, it shows a sign-in page that asks for your setup code.
 2. Enter your `OWNER_PASSPHRASE` and create a passkey when your browser asks.
 
+![OpenBursar first-run claim page showing the Setup code input (empty) and the Create passkey button.](screenshots/guides/cf-03-claim-passkey.png "Enter your OWNER_PASSPHRASE as the Setup code to claim the site and create your first passkey.")
+
 After that, your passkey signs you in. You can add more passkeys, or remove one, in **Settings → Security**; the last one can't be removed. The setup code stops working once the site is claimed. Wrong codes are limited to 5 tries every 15 minutes, counted for everyone together, so claim your site soon after deploying.
 
 **What you should see now:** the Overview page with a setup checklist. The first four steps (secret, database, encryption key, sign-in) are already ticked.
+
+![OpenBursar setup checklist with the first four steps checked and step 5 ("Choose a data source") open, showing the Plaid keys form, SimpleFIN + SnapTrade toggle, Try it with demo data, and Skip for now.](screenshots/guides/cf-05-setup-checklist.png "Steps 1 to 4 are done. Choose a data source, load demo data, or skip for now.")
 
 **Lost your passkey?** In the Cloudflare dashboard, open **Workers & Pages →** your Worker **→ Settings → Variables and Secrets**, and add or change the secret `RESET_OWNER` to any new value. Then open your site straight away and claim it again with your setup code: the reset happens on the first page load, and until you claim it, anyone who knows your setup code could. (If you think your passphrase leaked, change `OWNER_PASSPHRASE` first.) Your accounts, history and stored credentials are kept. Passkeys, dashboard sessions and connected AI apps are removed, so approve each assistant again. `MCP_TOKEN` is not affected. Setting the same value again does nothing.
 

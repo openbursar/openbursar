@@ -7,11 +7,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSiteLinks } from "./site/check-links.mjs";
 import { escapeHtml, parseFrontMatter, renderGuideArticle } from "./site/markdown.mjs";
+import { encodeLosslessWebp, readPngDimensions } from "./site/webp.mjs";
 import { DISCUSSIONS_URL, FEEDBACK_URLS, REPO_URL } from "../src/ui/links.mjs";
 
-const HOSTED_SLUGS = new Set(["railway", "pikapods"]);
-const DEFAULT_RAILWAY_COST = "Hobby plan is $5 a month (always-on; includes $5 usage credit)";
-const DEFAULT_PIKAPODS_COST = "About $2.00 to $2.35 a month (always-on; $5 free welcome credit)";
+const HOSTED_SLUGS = new Set(["railway"]);
+const TABLED_SLUGS = new Set(["pikapods"]);
+const DEFAULT_RAILWAY_COST = "$5 a month on Railway's Hobby plan, which includes $5 of usage";
 
 /** Extract monthly dollar amount(s) before "a month" / "/month" / "/mo" and return annual cost string. */
 function formatAnnualCostFromMonthly(costStr) {
@@ -44,7 +45,6 @@ const SIDEBAR_GROUPS = [
     items: [
       { slug: "cloudflare", label: "Cloudflare" },
       { slug: "railway", label: "Railway" },
-      { slug: "pikapods", label: "PikaPods" },
       { slug: "docker", label: "Docker" },
     ],
   },
@@ -69,7 +69,6 @@ const SIDEBAR_GROUPS = [
 const PICKER_SUBTITLES = {
   cloudflare: "Your own copy of the code, built by Cloudflare",
   railway: "Railway runs the Docker image on your own Railway account",
-  pikapods: "PikaPods runs the Docker image as an always-on pod",
   docker: "Run it on your own machine or server",
   plaid: "Keys, a test bank now, real accounts on the free Trial plan",
   simplefin: "Banks and cards via SimpleFIN Bridge",
@@ -82,7 +81,6 @@ const PICKER_SUBTITLES = {
 const GROUP_KICKERS = new Map([
   ["cloudflare", "Hosting"],
   ["railway", "Hosting"],
-  ["pikapods", "Hosting"],
   ["docker", "Hosting"],
   ["plaid", "Data sources"],
   ["simplefin", "Data sources"],
@@ -238,22 +236,22 @@ function wrapPage({
 }) {
   const fullTitle = `${title} — OpenBursar`;
   const desc = description || "Open-source personal finance dashboard and read-only MCP server.";
-  const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
+  const canonicalUrl = canonicalPath ? `${SITE_ORIGIN}${canonicalPath}` : "";
+  const canonicalLink = canonicalUrl ? `\n  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">` : "";
+  const ogUrlMeta = canonicalUrl ? `\n  <meta property="og:url" content="${escapeHtml(canonicalUrl)}">` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(fullTitle)}</title>
-  <meta name="description" content="${escapeHtml(desc)}">
-  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+  <meta name="description" content="${escapeHtml(desc)}">${canonicalLink}
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <meta property="og:site_name" content="OpenBursar">
   <meta property="og:type" content="website">
   <meta property="og:title" content="${escapeHtml(fullTitle)}">
-  <meta property="og:description" content="${escapeHtml(desc)}">
-  <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta property="og:description" content="${escapeHtml(desc)}">${ogUrlMeta}
   <meta property="og:image" content="${escapeHtml(OG_IMAGE_URL)}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -275,6 +273,30 @@ function wrapPage({
 </body>
 </html>
 `;
+}
+
+function renderNotFoundPage({ securityHref }) {
+  const bodyHtml = `<main class="s-wrap nf-main">
+  <div class="nf">
+    <span class="s-lab">404 · Page not found</span>
+    <h1>This page is not here.</h1>
+    <p class="nf-sub">The link may be out of date, or the address may have a typo.</p>
+    <div class="nf-cta">
+      <a class="s-btn s-btn-primary" href="/">Back to overview</a>
+      <a class="s-btn s-btn-line" href="/guides/">Browse guides</a>
+    </div>
+  </div>
+</main>`;
+  return wrapPage({
+    title: "Page not found",
+    description: "That page is not on openbursar.app.",
+    canonicalPath: null,
+    extraHead: '<meta name="robots" content="noindex">',
+    activeNav: "",
+    securityHref,
+    wrapperClass: "dg is-nf",
+    bodyHtml,
+  });
 }
 
 function renderGuideFeedback({ isPicker = false, isSecurity = false } = {}) {
@@ -305,7 +327,6 @@ function renderPickerHostOptions(includeHosted) {
   return `<div class="opts is-hosted">
       <button type="button" class="opt" data-host="cloudflare" aria-pressed="true"><em>Recommended</em><b>Cloudflare</b><span>Your own copy of the code, built by Cloudflare. Free plan works.</span></button>
       <button type="button" class="opt" data-host="railway" aria-pressed="false"><b>Railway</b><span>Railway runs the Docker image on your account. Hobby plan is $5 a month.</span></button>
-      <button type="button" class="opt" data-host="pikapods" aria-pressed="false"><b>PikaPods</b><span>Always-on managed pod on your account. About $2.00 to $2.35 a month.</span></button>
       <button type="button" class="opt" data-host="docker" aria-pressed="false"><b>Docker on this machine</b><span>Private to your computer or home network.</span></button>
       <button type="button" class="opt" data-host="dockerpublic" aria-pressed="false"><b>Docker, public address</b><span>Your server and your own domain. Works with hosted chat assistants.</span></button>
     </div>`;
@@ -345,7 +366,7 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
     <h2 class="q">2. Where will your data come from?</h2>
     <div class="opts">
       <button type="button" class="opt" data-data="plaid" aria-pressed="false"><em>Default</em><b>Plaid</b><span>Banks, cards and brokerages. Real accounts on Plaid's free Trial plan; approval is usually quick.</span></button>
-      <button type="button" class="opt" data-data="simplefin" aria-pressed="false"><b>SimpleFIN + SnapTrade</b><span>No approval. $15/year for banks; brokerages free.</span></button>
+      <button type="button" class="opt" data-data="simplefin" aria-pressed="false"><b>SimpleFIN + SnapTrade</b><span>No approval. $15 a year for banks; brokerages free.</span></button>
       <button type="button" class="opt" data-data="csv" aria-pressed="false"><b>CSV files</b><span>Exports from a bank or another app.</span></button>
       <button type="button" class="opt" data-data="demo" aria-pressed="true"><b>Demo data first</b><span>Look around before connecting anything.</span></button>
     </div>
@@ -431,8 +452,6 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
 
   const railwayTime = guidesBySlug.get("railway")?.meta.time || "About 5 minutes";
   const railwayCost = guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST;
-  const pikapodsTime = guidesBySlug.get("pikapods")?.meta.time || "About 5 minutes";
-  const pikapodsCost = guidesBySlug.get("pikapods")?.meta.cost || DEFAULT_PIKAPODS_COST;
 
   const columns = [
     {
@@ -445,19 +464,6 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
         ["Cost", railwayCost],
         ["Your data", "On Railway's servers, in your account"],
         ["Updates", "Click Redeploy, or turn on Railway's Image Auto Updates"],
-        ["Assistants", "Any MCP client"],
-      ],
-    },
-    {
-      name: "PikaPods",
-      slug: "pikapods",
-      forLine: "For people who want the Docker version without running a server. PikaPods runs it on your account with them.",
-      linkLabel: "PikaPods guide",
-      rows: [
-        ["Setup", pikapodsTime],
-        ["Cost", pikapodsCost],
-        ["Your data", "On PikaPods' servers, in your account"],
-        ["Updates", "Automatic updates by PikaPods on stable releases"],
         ["Assistants", "Any MCP client"],
       ],
     },
@@ -494,7 +500,7 @@ function renderOtherWays({ guidesBySlug, includeHosted, hostedDisclosure }) {
     ? `\n    <p class="cmp-note">${escapeHtml(hostedDisclosure)}</p>`
     : "";
 
-  return `<div class="ways is-3">
+  return `<div class="ways">
       ${colsHtml}
     </div>${disclosureHtml}`;
 }
@@ -503,7 +509,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   const rd = (rel) => readFileSync(path.join(root, rel), "utf8");
 
   const waysSubline = includeHosted
-    ? "It is the short path, and the one the guides lead with. You can also have a host run the Docker image for you, or keep everything on your own hardware."
+    ? "It is the short path, and the one the guides lead with. You can also have Railway run the Docker image for you, or keep everything on your own hardware."
     : "It is the short path, and the one the guides lead with. If you would rather keep everything on your own hardware, that works too.";
   const compareYourData = includeHosted
     ? "Your own Cloudflare account, a host you choose, or your machine"
@@ -517,10 +523,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
     const railwayAnnual = formatAnnualCostFromMonthly(
       guidesBySlug.get("railway")?.meta.cost || DEFAULT_RAILWAY_COST
     );
-    const pikapodsAnnual = formatAnnualCostFromMonthly(
-      guidesBySlug.get("pikapods")?.meta.cost || DEFAULT_PIKAPODS_COST
-    );
-    compareHostedNote = ` On Railway or PikaPods you also pay the host, about ${railwayAnnual} or ${pikapodsAnnual} a year.`;
+    compareHostedNote = ` Railway charges about ${railwayAnnual} a year.`;
   }
 
   const askHtml = rd("site/ask.html");
@@ -572,7 +575,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
 
 /**
  * Build the static site into `outDir`.
- * Returns `{ guides: string[], linkProblems: string[] }`.
+ * Returns `{ guides: string[], linkProblems: string[], warnings: string[] }`.
  */
 export function buildSite({
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
@@ -580,6 +583,7 @@ export function buildSite({
   outDir = path.join(root, "dist-site"),
   includeHosted = process.env.OB_HOSTED_INSTALLS === "1",
   hostedDisclosure = process.env.OB_HOSTED_DISCLOSURE || "",
+  now = new Date(),
 } = {}) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(path.join(outDir, "assets"), { recursive: true });
@@ -633,6 +637,7 @@ export function buildSite({
     const raw = readFileSync(path.join(docsDir, file), "utf8");
     const { meta, body } = parseFrontMatter(raw);
     if (!meta || !meta.slug) continue;
+    if (TABLED_SLUGS.has(meta.slug)) continue;
     if (!includeHosted && HOSTED_SLUGS.has(meta.slug)) continue;
     docs.push({ file, meta, body });
     guideSlugs.set(file, { slug: meta.slug, title: meta.title });
@@ -643,11 +648,82 @@ export function buildSite({
     ? `/guides/${guideSlugs.get("security.md").slug}/`
     : `${REPO_URL}/blob/main/docs/security.md`;
 
-  // 5. Render each guide page
+  // 5. Render each guide page (and copy/convert guide figures)
+  const absDocsDir = path.resolve(docsDir);
+  const guidesAssetsOutDir = path.join(outDir, "assets/guides");
+  const resolvedAssets = new Map();
+  const shotErrors = [];
+  const warnings = [];
+
+  const resolveGuideAsset = ({ src }) => {
+    const raw = (src || "").trim();
+    if (!raw || /^(?:https?:|data:|\/\/)/i.test(raw) || path.isAbsolute(raw)) {
+      return { error: `invalid guide image path "${src}"` };
+    }
+    const cleanRel = raw.replace(/^\.\//, "");
+    const absSrc = path.resolve(absDocsDir, cleanRel);
+    const relFromDocs = path.relative(absDocsDir, absSrc);
+    if (relFromDocs.startsWith("..") || path.isAbsolute(relFromDocs)) {
+      return { error: `image path "${src}" escapes docs directory` };
+    }
+    if (resolvedAssets.has(absSrc)) {
+      return resolvedAssets.get(absSrc);
+    }
+    if (!existsSync(absSrc)) {
+      return { error: `missing image file "${src}"` };
+    }
+
+    let dims;
+    try {
+      dims = readPngDimensions(readFileSync(absSrc));
+    } catch (err) {
+      return { error: `invalid PNG "${src}": ${err.message}` };
+    }
+
+    const relPosix = relFromDocs.split(path.sep).join("/");
+    const assetRel = relPosix.replace(/^screenshots\/guides\//, "");
+    const destPng = path.join(guidesAssetsOutDir, assetRel);
+    mkdirSync(path.dirname(destPng), { recursive: true });
+    copyFileSync(absSrc, destPng);
+
+    const webpRel = assetRel.replace(/\.png$/i, ".webp");
+    const destWebp = path.join(guidesAssetsOutDir, webpRel);
+    const adjacentWebp = absSrc.replace(/\.png$/i, ".webp");
+    let hasWebp = false;
+    if (adjacentWebp !== absSrc && existsSync(adjacentWebp)) {
+      copyFileSync(adjacentWebp, destWebp);
+      hasWebp = true;
+    } else {
+      hasWebp = encodeLosslessWebp(absSrc, destWebp);
+    }
+
+    const result = {
+      pngHref: `/assets/guides/${assetRel}`,
+      webpHref: hasWebp ? `/assets/guides/${webpRel}` : "",
+      href: `/assets/guides/${assetRel}`,
+      cssWidth: Math.round(dims.width / 2),
+      cssHeight: Math.round(dims.height / 2),
+    };
+    resolvedAssets.set(absSrc, result);
+    return result;
+  };
+
   const generatedGuides = [];
-  for (const { meta, body } of docs) {
+  for (const { file, meta, body } of docs) {
     const kicker = meta.picker === false ? "Reference" : GROUP_KICKERS.get(meta.slug) || "Guide";
-    const articleHtml = renderGuideArticle({ meta, body, kicker, guideSlugs, setupStepTitles });
+    const articleHtml = renderGuideArticle({
+      meta,
+      body,
+      kicker,
+      guideSlugs,
+      setupStepTitles,
+      guideFile: file,
+      now,
+      resolveShot: resolveGuideAsset,
+      resolveImage: resolveGuideAsset,
+      onShotWarning: (w) => warnings.push(w),
+      onShotError: (e) => shotErrors.push(e),
+    });
     const layoutHtml = `<main class="s-wrap dg-layout">
   ${renderSidebar({ activeSlug: meta.slug, guidesBySlug })}
   <div class="dg-main">
@@ -677,6 +753,10 @@ export function buildSite({
     generatedGuides.push(meta.slug);
   }
 
+  if (shotErrors.length) {
+    throw new Error(`build:site: ${shotErrors.length} guide figure error(s):\n${shotErrors.join("\n")}`);
+  }
+
   // 6. Render /guides/index.html (picker)
   writeFileSync(
     path.join(outDir, "guides/index.html"),
@@ -691,15 +771,23 @@ export function buildSite({
     "utf8"
   );
 
-  // 8. Check internal links & anchors
+  // 8. Render /404.html (disables Cloudflare Pages SPA fallback)
+  writeFileSync(
+    path.join(outDir, "404.html"),
+    renderNotFoundPage({ securityHref }),
+    "utf8"
+  );
+
+  // 9. Check internal links & anchors
   const linkProblems = checkSiteLinks(outDir);
 
-  return { guides: generatedGuides, linkProblems };
+  return { guides: generatedGuides, linkProblems, warnings };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const { guides, linkProblems } = buildSite();
+  const { guides, linkProblems, warnings } = buildSite();
+  for (const w of warnings) console.warn(`build:site warning: ${w}`);
   if (linkProblems.length) {
     for (const p of linkProblems) console.error(p);
     console.error(`build:site: ${linkProblems.length} broken link(s)`);
