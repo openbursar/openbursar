@@ -156,6 +156,85 @@ describe("renderGuideArticle & markdown helpers", () => {
     assert.match(html, /<p>Second paragraph\.<\/p>/);
     assert.match(html, /<pre class="g-code"><code>&lt;!-- kept inside code fence --&gt;<\/code><\/pre>/);
   });
+
+  it("turns external image links into Statement primary buttons, preserves local figure links, and rejects hotlinked images", () => {
+    const body = [
+      "## 1. Deploy",
+      "",
+      "1. Click **Deploy to Cloudflare**:",
+      "",
+      "   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar/tree/release)",
+      "2. Or open [the README](../README.md), or click [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/openbursar) inline.",
+      "",
+      "[![Bad href](https://example.com/button.svg)](javascript:void0)",
+      "",
+      '[![Claim screen](screenshots/guides/cf-03.png "Open the dashboard")](./plaid.md)',
+    ].join("\n");
+
+    const html = renderGuideArticle({
+      meta: { slug: "cloudflare", title: "Deploy on Cloudflare" },
+      body,
+      guideSlugs: new Map([["plaid.md", { slug: "plaid", title: "Connect Plaid" }]]),
+    });
+
+    // Standalone external image link inside step renders our Statement primary button (no external <img>)
+    assert.match(
+      html,
+      /<li><p>Click <strong>Deploy to Cloudflare<\/strong>:<\/p>\n<p class="g-cta"><a class="s-btn s-btn-primary" href="https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https:\/\/github\.com\/openbursar\/openbursar\/tree\/release" target="_blank" rel="noopener noreferrer">Deploy to Cloudflare<\/a><\/p><\/li>/
+    );
+    // Inline external image link also renders a Statement primary button without hotlinking the badge image
+    assert.match(
+      html,
+      /or click <a class="s-btn s-btn-primary g-cta-inline" href="https:\/\/railway\.com\/deploy\/openbursar" target="_blank" rel="noopener noreferrer">Deploy on Railway<\/a> inline\./
+    );
+    assert.doesNotMatch(html, /deploy\.workers\.cloudflare\.com\/button/);
+    assert.doesNotMatch(html, /railway\.com\/button\.svg/);
+    assert.doesNotMatch(html, /\[!<a /);
+    // Unsafe href scheme is sanitized
+    assert.doesNotMatch(html, /javascript:/i);
+    assert.match(html, /<p class="g-cta"><a class="s-btn s-btn-primary" href="#">Bad href<\/a><\/p>/);
+    // Local image inside a link keeps the .g-fig figure treatment
+    assert.match(
+      html,
+      /<figure class="g-fig"><div class="g-fig-src">OpenBursar<\/div><a class="g-fig-view" href="\/guides\/plaid\/"><picture><img src="screenshots\/guides\/cf-03\.png" alt="Claim screen" loading="lazy" decoding="async"><\/picture><\/a><figcaption class="g-fig-cap">Open the dashboard<\/figcaption><\/figure>/
+    );
+
+    // Empty alt text on external image link fails the build
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "empty-alt", title: "Empty Alt" },
+          body: "[![](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar/tree/release)",
+        }),
+      /requires non-empty alt text/
+    );
+
+    // Non-link external image URLs (figure, .g-shot, inline) fail the build
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "ext-fig", title: "Ext Fig" },
+          body: '![Hotlink](https://example.com/pic.png "Caption")',
+        }),
+      /external image URLs are not allowed/
+    );
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "ext-shot", title: "Ext Shot" },
+          body: '![Hotlink](https://example.com/pic.png "Caption")\n<!-- shot source="Cloudflare" checked="2026-12-02" -->',
+        }),
+      /external image URLs are not allowed/
+    );
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "ext-inline", title: "Ext Inline" },
+          body: "See ![Hotlink](https://example.com/pic.png) here.",
+        }),
+      /external image URLs are not allowed/
+    );
+  });
 });
 
 describe("checkSiteLinks", () => {
@@ -995,13 +1074,17 @@ describe("third-party guide figures (.g-shot)", () => {
     }
   });
 
-  it("checkSiteLinks catches a broken <img src> target", () => {
+  it("checkSiteLinks catches broken and external <img src> targets", () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ob-img-links-"));
     try {
-      writeFileSync(path.join(tmp, "index.html"), '<img src="/assets/guides/missing.png" alt="x">');
+      writeFileSync(
+        path.join(tmp, "index.html"),
+        '<img src="/assets/guides/missing.png" alt="x"><img src="https://deploy.workers.cloudflare.com/button" alt="y">'
+      );
       const problems = checkSiteLinks(tmp);
-      assert.equal(problems.length, 1);
+      assert.equal(problems.length, 2);
       assert.match(problems[0], /broken image "\/assets\/guides\/missing\.png"/);
+      assert.match(problems[1], /external image "https:\/\/deploy\.workers\.cloudflare\.com\/button" is not allowed/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

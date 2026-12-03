@@ -146,8 +146,32 @@ export function rewriteHref(rawHref, guideSlugs = new Map()) {
   return `https://github.com/openbursar/openbursar/blob/main/docs/${cleanFile}${hash}`;
 }
 
+function isExternalImageUrl(url) {
+  return /^(?:https?:|\/\/)/i.test(String(url || "").trim());
+}
+
+function sanitizeLinkHref(rawHref, guideSlugs) {
+  const trimmed = String(rawHref || "").trim();
+  if (/^(?:javascript|data|vbscript):/i.test(trimmed)) return "#";
+  const rewritten = rewriteHref(trimmed, guideSlugs);
+  return /^(?:https?:|mailto:|#|\/(?!\/))/i.test(rewritten) ? rewritten : "#";
+}
+
+function renderExternalCtaAnchor({ alt, href, guideSlugs, shotCtx, inline = false }) {
+  const label = alt.trim();
+  if (!label) {
+    const guideLabel = shotCtx?.guideFile || shotCtx?.slug || "guide";
+    shotCtx?.recordError(`${guideLabel} (${href}): external image link requires non-empty alt text for its button label`);
+    return "";
+  }
+  const safeHref = sanitizeLinkHref(href, guideSlugs);
+  const extAttrs = /^https?:/i.test(safeHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
+  const cls = inline ? "s-btn s-btn-primary g-cta-inline" : "s-btn s-btn-primary";
+  return `<a class="${cls}" href="${escapeHtml(safeHref)}"${extAttrs}>${escapeHtml(label)}</a>`;
+}
+
 /** Render inline Markdown (code, autolinks, links, bold, italic) with XSS escaping. */
-export function renderInline(text, guideSlugs = new Map()) {
+export function renderInline(text, guideSlugs = new Map(), shotCtx = null) {
   const tokens = [];
   const stash = (html) => {
     const id = `\u0000${tokens.length}\u0000`;
@@ -164,7 +188,47 @@ export function renderInline(text, guideSlugs = new Map()) {
     return stash(`<a href="${safeUrl}">${safeUrl}</a>`);
   });
 
-  // 3. Markdown links [text](url)
+  // 3. Markdown image links [![alt](imgUrl)](href)
+  // External image links become our primary Statement button (no third-party image requests).
+  s = s.replace(
+    /\[!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g,
+    (_, alt, rawImgUrl, rawHref) => {
+      const imgUrl = (rawImgUrl.startsWith("<") && rawImgUrl.endsWith(">") ? rawImgUrl.slice(1, -1) : rawImgUrl).trim();
+      const href = (rawHref.startsWith("<") && rawHref.endsWith(">") ? rawHref.slice(1, -1) : rawHref).trim();
+      if (isExternalImageUrl(imgUrl)) {
+        return stash(renderExternalCtaAnchor({ alt, href, guideSlugs, shotCtx, inline: true }));
+      }
+      const safeHref = sanitizeLinkHref(href, guideSlugs);
+      const extAttrs = /^https?:/i.test(safeHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
+      if (/^(?:javascript|data|vbscript):/i.test(imgUrl) || !imgUrl) {
+        return stash(`<a href="${escapeHtml(safeHref)}"${extAttrs}>${escapeHtml(alt)}</a>`);
+      }
+      return stash(
+        `<a class="g-img-link" href="${escapeHtml(safeHref)}"${extAttrs}><img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"></a>`
+      );
+    }
+  );
+
+  // 4. Inline images ![alt](imgUrl) — refuse external image URLs so nothing hotlinks by accident
+  s = s.replace(
+    /!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g,
+    (_, alt, rawImgUrl) => {
+      const imgUrl = (rawImgUrl.startsWith("<") && rawImgUrl.endsWith(">") ? rawImgUrl.slice(1, -1) : rawImgUrl).trim();
+      if (isExternalImageUrl(imgUrl)) {
+        const guideLabel = shotCtx?.guideFile || shotCtx?.slug || "guide";
+        shotCtx?.recordError(
+          `${guideLabel} (${imgUrl}): external image URLs are not allowed on the site; commit local assets under docs/screenshots/guides/`
+        );
+        return stash("");
+      }
+      if (/^(?:javascript|data|vbscript):/i.test(imgUrl) || !imgUrl) {
+        return stash(escapeHtml(alt));
+      }
+      return stash(`<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`);
+    }
+  );
+
+  // 5. Markdown links [text](url)
   s = s.replace(/\[([^\]]+)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, label, rawUrl) => {
     const url = rawUrl.startsWith("<") && rawUrl.endsWith(">") ? rawUrl.slice(1, -1) : rawUrl;
     const rewritten = rewriteHref(url, guideSlugs);
@@ -179,10 +243,10 @@ export function renderInline(text, guideSlugs = new Map()) {
     return stash(`<a href="${escapeHtml(rewritten)}">${renderedLabel}</a>`);
   });
 
-  // 4. Escape remaining HTML and apply bold/italic
+  // 6. Escape remaining HTML and apply bold/italic
   s = renderInlineFormatting(s);
 
-  // 5. Restore stashed tokens
+  // 7. Restore stashed tokens
   return s.replace(/\u0000(\d+)\u0000/g, (_, idx) => tokens[Number(idx)]);
 }
 
@@ -215,6 +279,8 @@ const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 const IMAGE_LINE_RE =
   /^!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'))?\s*\)$/;
+const IMAGE_LINK_LINE_RE =
+  /^\[!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'))?\s*\)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)$/;
 const SHOT_COMMENT_RE = /^\s*<!--\s*shot(?:\s+([\s\S]*?))?\s*-->\s*$/;
 const MONTHS_UTC = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STALE_SHOT_MS = 180 * 86_400_000;
@@ -389,6 +455,25 @@ function parseBlocks(lines) {
       continue;
     }
 
+    // Standalone linked image [![alt](img)](href)
+    const imgLinkMatch = IMAGE_LINK_LINE_RE.exec(line.trim());
+    if (imgLinkMatch) {
+      const alt = imgLinkMatch[1];
+      const rawSrc = imgLinkMatch[2];
+      const src = (rawSrc.startsWith("<") && rawSrc.endsWith(">") ? rawSrc.slice(1, -1) : rawSrc).trim();
+      const rawTitle = imgLinkMatch[3] ?? imgLinkMatch[4] ?? "";
+      const caption = unescapeTitle(rawTitle);
+      const rawHref = imgLinkMatch[5];
+      const href = (rawHref.startsWith("<") && rawHref.endsWith(">") ? rawHref.slice(1, -1) : rawHref).trim();
+      if (isExternalImageUrl(src)) {
+        blocks.push({ type: "cta_link", alt, src, href });
+      } else {
+        blocks.push({ type: "image", alt, src, caption, href });
+      }
+      i++;
+      continue;
+    }
+
     // Standalone image (optionally followed by <!-- shot ... --> after 0 or 1 blank line)
     const imgMatch = IMAGE_LINE_RE.exec(line.trim());
     if (imgMatch) {
@@ -443,6 +528,7 @@ function parseBlocks(lines) {
       !ORDERED_RE.test(lines[i]) &&
       !UNORDERED_RE.test(lines[i]) &&
       !IMAGE_LINE_RE.test(lines[i].trim()) &&
+      !IMAGE_LINK_LINE_RE.test(lines[i].trim()) &&
       !(lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
     ) {
       paraLines.push(lines[i].trim());
@@ -552,6 +638,9 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
   const errors = [];
 
   if (block.attrError) errors.push(block.attrError);
+  if (isExternalImageUrl(block.src)) {
+    errors.push("external image URLs are not allowed on the site; commit local assets under docs/screenshots/guides/");
+  }
   if (!block.alt.trim()) errors.push("missing alt text");
   if (!block.caption.trim()) errors.push("missing caption title");
   if (!block.source.trim()) errors.push("missing source");
@@ -613,15 +702,37 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
     `${marksHtml}${boxesHtml}`,
     `</div>`,
     `<figcaption class="g-shot-cap">`,
-    `<span class="g-shot-text">${renderInline(block.caption.trim(), guideSlugs)}</span>`,
+    `<span class="g-shot-text">${renderInline(block.caption.trim(), guideSlugs, shotCtx)}</span>`,
     `<span class="g-shot-date">${parsedDate.formatted}</span>`,
     `</figcaption>`,
     `</figure>`,
   ].join("");
 }
 
+function renderCtaLinkBlock(block, guideSlugs, shotCtx) {
+  const anchor = renderExternalCtaAnchor({
+    alt: block.alt,
+    href: block.href,
+    guideSlugs,
+    shotCtx,
+    inline: false,
+  });
+  return anchor ? `<p class="g-cta">${anchor}</p>` : "";
+}
+
 function renderImageBlock(block, guideSlugs, shotCtx) {
+  const guideLabel = shotCtx.guideFile || shotCtx.slug || "guide";
+  if (isExternalImageUrl(block.src)) {
+    shotCtx.recordError(
+      `${guideLabel} (${block.src}): external image URLs are not allowed on the site; commit local assets under docs/screenshots/guides/`
+    );
+    return "";
+  }
   const resolved = shotCtx.resolveImage ? shotCtx.resolveImage({ src: block.src }) : null;
+  if (resolved?.error) {
+    shotCtx.recordError(`${guideLabel} (${block.src}): ${resolved.error}`);
+    return "";
+  }
   const pngHref = resolved?.pngHref ?? resolved?.href ?? block.src;
   const webpHref = resolved?.webpHref ?? "";
   const styleAttr = resolved?.cssWidth ? ` style="--fig-w:${resolved.cssWidth}px"` : "";
@@ -631,12 +742,19 @@ function renderImageBlock(block, guideSlugs, shotCtx) {
   const imgTag = `<img src="${escapeHtml(pngHref)}"${dimsAttrs} alt="${escapeHtml(block.alt)}" loading="lazy" decoding="async">`;
   const pictureHtml = `<picture>${sourceTag}${imgTag}</picture>`;
   const capHtml = block.caption.trim()
-    ? `<figcaption class="g-fig-cap">${renderInline(block.caption.trim(), guideSlugs)}</figcaption>`
+    ? `<figcaption class="g-fig-cap">${renderInline(block.caption.trim(), guideSlugs, shotCtx)}</figcaption>`
     : "";
+  const linkHref = block.href ? sanitizeLinkHref(block.href, guideSlugs) : pngHref;
+  const isCustomLink = Boolean(block.href);
+  const linkAttrs = isCustomLink
+    ? /^https?:/i.test(linkHref)
+      ? ' target="_blank" rel="noopener noreferrer"'
+      : ""
+    : ' target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image"';
   return [
     `<figure class="g-fig"${styleAttr}>`,
     `<div class="g-fig-src">OpenBursar</div>`,
-    `<a class="g-fig-view" href="${escapeHtml(pngHref)}" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image">${pictureHtml}</a>`,
+    `<a class="g-fig-view" href="${escapeHtml(linkHref)}"${linkAttrs}>${pictureHtml}</a>`,
     capHtml,
     `</figure>`,
   ].join("");
@@ -650,10 +768,12 @@ function renderBlock(block, guideSlugs, headingCounts, shotCtx, topLevel = false
       headingCounts.set(base, count + 1);
       const id = count === 0 ? base : `${base}-${count}`;
       const tag = `h${Math.min(Math.max(block.level, 2), 4)}`;
-      return `<${tag} id="${escapeHtml(id)}">${renderInline(block.text, guideSlugs)}</${tag}>`;
+      return `<${tag} id="${escapeHtml(id)}">${renderInline(block.text, guideSlugs, shotCtx)}</${tag}>`;
     }
     case "paragraph":
-      return `<p>${renderInline(block.text, guideSlugs)}</p>`;
+      return `<p>${renderInline(block.text, guideSlugs, shotCtx)}</p>`;
+    case "cta_link":
+      return renderCtaLinkBlock(block, guideSlugs, shotCtx);
     case "shot":
       return renderShotBlock(block, guideSlugs, shotCtx);
     case "image":
@@ -661,9 +781,9 @@ function renderBlock(block, guideSlugs, headingCounts, shotCtx, topLevel = false
     case "code":
       return `<pre class="g-code"><code>${escapeHtml(block.text)}</code></pre>`;
     case "table": {
-      const thead = `<thead><tr>${block.headers.map((h) => `<th>${renderInline(h, guideSlugs)}</th>`).join("")}</tr></thead>`;
+      const thead = `<thead><tr>${block.headers.map((h) => `<th>${renderInline(h, guideSlugs, shotCtx)}</th>`).join("")}</tr></thead>`;
       const tbody = `<tbody>${block.rows
-        .map((row) => `<tr>${row.map((cell) => `<td>${renderInline(cell, guideSlugs)}</td>`).join("")}</tr>`)
+        .map((row) => `<tr>${row.map((cell) => `<td>${renderInline(cell, guideSlugs, shotCtx)}</td>`).join("")}</tr>`)
         .join("")}</tbody>`;
       return `<div class="g-tablewrap"><table class="g-table">${thead}${tbody}</table></div>`;
     }
@@ -686,12 +806,12 @@ function renderBlock(block, guideSlugs, headingCounts, shotCtx, topLevel = false
         .map((itemBlocks) => {
           // If a single paragraph, render inline without extra <p> wrapper for clean list styling
           if (itemBlocks.length === 1 && itemBlocks[0].type === "paragraph") {
-            return `<li>${renderInline(itemBlocks[0].text, guideSlugs)}</li>`;
+            return `<li>${renderInline(itemBlocks[0].text, guideSlugs, shotCtx)}</li>`;
           }
           const inner = itemBlocks
             .map((b, idx) => {
               if (idx === 0 && b.type === "paragraph") {
-                return `<p>${renderInline(b.text, guideSlugs)}</p>`;
+                return `<p>${renderInline(b.text, guideSlugs, shotCtx)}</p>`;
               }
               return renderBlock(b, guideSlugs, headingCounts, shotCtx, false);
             })
@@ -738,6 +858,24 @@ export function renderGuideArticle({
     blocks.shift();
   }
 
+  const localErrors = [];
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const shotCtx = {
+    slug: meta.slug || "",
+    guideFile,
+    nowMs,
+    shotCount: 0,
+    resolveShot,
+    resolveImage,
+    recordWarning: (msg) => {
+      if (onShotWarning) onShotWarning(msg);
+    },
+    recordError: (msg) => {
+      if (onShotError) onShotError(msg);
+      else localErrors.push(msg);
+    },
+  };
+
   // Extract optional .g-lede (first paragraph before first ## heading)
   let ledeHtml = "";
   const firstH2Idx = blocks.findIndex((b) => b.type === "heading" && b.level === 2);
@@ -745,7 +883,7 @@ export function renderGuideArticle({
   const ledeIdx = blocks.slice(0, searchLimit).findIndex((b) => b.type === "paragraph");
   if (ledeIdx !== -1) {
     const [ledeBlock] = blocks.splice(ledeIdx, 1);
-    ledeHtml = `<p class="g-lede">${renderInline(ledeBlock.text, guideSlugs)}</p>`;
+    ledeHtml = `<p class="g-lede">${renderInline(ledeBlock.text, guideSlugs, shotCtx)}</p>`;
   }
 
   // Build .g-meta list when front-matter fields are present
@@ -766,24 +904,6 @@ export function renderGuideArticle({
   ]
     .filter(Boolean)
     .join("\n");
-
-  const localErrors = [];
-  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  const shotCtx = {
-    slug: meta.slug || "",
-    guideFile,
-    nowMs,
-    shotCount: 0,
-    resolveShot,
-    resolveImage,
-    recordWarning: (msg) => {
-      if (onShotWarning) onShotWarning(msg);
-    },
-    recordError: (msg) => {
-      if (onShotError) onShotError(msg);
-      else localErrors.push(msg);
-    },
-  };
 
   const bodyHtml = blocks.map((b) => renderBlock(b, guideSlugs, headingCounts, shotCtx, true)).join("\n");
   if (localErrors.length) {

@@ -70,7 +70,11 @@ export function checkSiteLinks(distDir) {
 
   const checkImageTarget = (file, relFile, rawUrl) => {
     const trimmed = rawUrl.trim();
-    if (!trimmed || /^(?:https?:|mailto:|tel:|javascript:|data:)/i.test(trimmed)) return;
+    if (!trimmed || /^(?:mailto:|tel:|javascript:|data:)/i.test(trimmed)) return;
+    if (/^(?:https?:|\/\/)/i.test(trimmed)) {
+      problems.push(`${relFile}: external image "${trimmed}" is not allowed on the site`);
+      return;
+    }
     const pathPart = trimmed.split(/[?#]/, 1)[0];
     const targetFile = resolveTargetFile(absDist, file, pathPart);
     if (!targetFile || targetFile.endsWith("/index.html")) {
