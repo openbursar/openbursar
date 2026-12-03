@@ -89,21 +89,73 @@ Add `https://<your-site>/api/mcp` to your AI assistant as a custom connector and
 
 Most of these check their own credentials: `/api/mcp` needs an OAuth token or `MCP_TOKEN`, `/token` needs a valid authorization code, `/api/webhooks/*` needs Plaid's signature, and `/api/cron/*` needs a token derived from `OWNER_PASSPHRASE`. `/register`, `/.well-known/*` and `/healthz` are public by design and show no financial data. Keep everything else, including `/login` and `/authorize`, behind Access: the consent page opens in your own browser, which is already signed in to Access.
 
-## Updates
+## Updating OpenBursar
 
-Cloudflare's Deploy button creates a standalone copy of OpenBursar in your GitHub account (not a GitHub fork), so GitHub's **Sync fork** button isn't available. To update, pull OpenBursar's `release` branch into a local checkout of your repository and push:
+Cloudflare's Deploy button creates a standalone copy of OpenBursar in your GitHub account, not a GitHub fork, so GitHub's **Sync fork** button isn't available. It also leaves out the repository's `.github/` folder, so your copy starts without the **Update OpenBursar** GitHub Action. The first update adds it back. Later updates take one click.
 
-```bash
-# First time only (skip if you already have a local copy with upstream set)
-git clone https://github.com/<your-username>/openbursar.git && cd openbursar
-git remote add upstream https://github.com/openbursar/openbursar.git
+Your data in D1 is never touched by an update. Pushing triggers Workers Builds, and `npm run deploy` applies any new database migrations.
 
-# Each time you update
-git pull --no-rebase upstream release
-git push
-```
+### First update (Deploy-button copies)
 
-Pushing triggers Workers Builds, and `npm run deploy` applies any new database migrations. Your data in D1 is untouched.
+This is a one-time step on your own computer. It takes about 5 minutes.
+
+**You need:** [git](https://git-scm.com/downloads) installed, and a git sign-in to GitHub that can push to your repository (for example GitHub Desktop or the GitHub CLI, or an access token). A token needs the `workflow` scope, because this step adds `.github/workflows/`.
+
+1. Clone your repository and open it:
+
+   ```bash
+   git clone https://github.com/<your-username>/<your-repo>.git
+   cd <your-repo>
+   ```
+
+2. Preview the change. This is a dry run: it changes nothing and pushes nothing.
+
+   ```bash
+   bash scripts/update-upstream.sh
+   ```
+
+   It prints **Bootstrap dry-run: Cloudflare Deploy-button import detected** and lists the files it will keep, the workflows it will add under `.github/workflows/`, and any **Blocking user-edited or user-only files**. If it says **No blocking files found.**, continue. If it lists blocking files, it will not overwrite or delete them. Save or move those files (or merge by hand), commit, and run the preview again.
+
+3. Apply it. This links your copy to OpenBursar's history, adds the workflows, and pushes to your repository:
+
+   ```bash
+   bash scripts/update-upstream.sh --apply
+   ```
+
+   It ends with **Linked main to openbursar/openbursar release**. It never force-pushes. If something goes wrong, it rolls back and tells you nothing was pushed.
+
+   If it says **Push failed: workflow permission required**, your local commit is fine, but your git sign-in can't push workflow files. Give your credentials the `workflow` scope, then run `git push origin main`. Don't run `--apply` again.
+
+   If it says **Bootstrap stopped: pull first**, your repository has newer commits than your clone. Run the two commands it prints.
+
+4. Check that Workers Builds redeployed your site (Cloudflare dashboard → **Workers & Pages** → your Worker → **Deployments**).
+
+The script needs a clean working tree and a full clone (not `--depth`). It tells you if either is a problem.
+
+### Later updates
+
+1. In your GitHub repository, open **Actions** → **Update OpenBursar**.
+2. Click **Run workflow**, then **Run workflow** again.
+3. When the run finishes, Workers Builds redeploys your site. The run's summary says what happened.
+
+If the summary says **Already up to date**, you have the latest release. If it says **Update paused: merge conflict**, you edited a file that OpenBursar owns. The summary lists the files and the commands to resolve them on your computer.
+
+You can also update from your computer: `git pull`, then `bash scripts/update-upstream.sh`.
+
+To check for updates on a schedule, edit `.github/workflows/update.yml` and uncomment the `schedule:` lines.
+
+### When the Action says it needs workflow permission
+
+Sometimes a new release changes files under `.github/workflows/`. GitHub does not let the Action's default token change those files, so the run stops with **Update needs workflow permission**. Nothing is broken and nothing was pushed. Pick one:
+
+- **Update from your computer** (quickest): `git pull`, then `bash scripts/update-upstream.sh`. Your git sign-in needs the `workflow` scope, as in the first update.
+- **Let the Action do it:** create a [personal access token](https://github.com/settings/tokens) with the `workflow` scope, add it to your repository as a secret named `UPDATE_TOKEN` (**Settings** → **Secrets and variables** → **Actions**), then run **Update OpenBursar** again.
+
+### What an update keeps
+
+- **`wrangler.jsonc`** is kept as it is, with your Worker name and your D1 and KV IDs. Your own `plugins/` files are kept too, and the update never conflicts with them. The first update also keeps any other file you added that OpenBursar doesn't have.
+- **New bindings are not merged for you.** The first update does not apply OpenBursar's own `wrangler.jsonc`. If a release adds a binding or setting, copy it into your `wrangler.jsonc` by hand. The script prints the command to see the difference, `git diff <commit> -- wrangler.jsonc`, and the release notes in [Announcements](https://github.com/openbursar/openbursar/discussions/categories/announcements) say when you need to.
+- If you changed other files OpenBursar owns, the first update stops and lists them, and later updates can hit a merge conflict. Put your changes in `plugins/` instead.
 
 ### Reverting the v1 transfer backfill
 
