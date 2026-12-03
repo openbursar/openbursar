@@ -43,7 +43,36 @@ function NavCount({ count }: { count?: number }) {
   );
 }
 
-export function NavLinks({ variant, path, counts }: { variant: "row" | "tab"; path: string; counts?: Record<string, number> }) {
+/** The rail's review badge: a gold square at the right end of the row (Desk spec §2). */
+function RailCount({ count }: { count?: number }) {
+  if (!count || count <= 0) return null;
+  return (
+    <span className="rail-badge" title={count > 99 ? `${count.toLocaleString("en-US")} to review` : undefined}>
+      {formatBadgeCount(count)}
+      <span className="sr-only"> to review</span>
+    </span>
+  );
+}
+
+export function NavLinks({ variant, path, counts }: { variant: "row" | "tab" | "rail"; path: string; counts?: Record<string, number> }) {
+  if (variant === "rail") {
+    const item = ({ href, label }: NavItem) => {
+      const active = navActive(href, path);
+      return (
+        <a key={href} href={href} className={active ? "is-on" : undefined} aria-current={active ? "page" : undefined}>
+          <span>{label}</span><RailCount count={counts?.[href]} />
+        </a>
+      );
+    };
+    return (
+      <>
+        {NAV_MAIN.map(item)}
+        <i className="rail-sep" aria-hidden="true" />
+        {item(NAV_IMPORT)}
+        {item(NAV_SETTINGS)}
+      </>
+    );
+  }
   if (variant === "tab") {
     return (
       <>

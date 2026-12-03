@@ -6,6 +6,8 @@ import { providerConfig } from "@/lib/providers";
 import { plaidProvider } from "@/lib/providers/plaid";
 import { requestOrigin } from "@/lib/owner";
 import { countUnreviewed } from "@/lib/transactions";
+import { listAccounts } from "@/lib/queries";
+import { Rail, type RailAccount } from "../ui/rail";
 import { setupChecklistProgress } from "../ui/setup";
 import { formatSetupReminder, formatSyncLine, isLongSync, NavLinks, SyncStatus } from "../ui/ui";
 import type { C } from "./ctx";
@@ -13,11 +15,12 @@ import type { C } from "./ctx";
 export async function AppShell({ c, wide = false, children }: { c: C; wide?: boolean; children?: Child }) {
   // Remember the public origin (webhook URLs, cron fan-out) for code that runs without a request.
   await rememberOrigin(requestOrigin(c.req.raw)).catch(() => undefined);
-  const [conns, plaid, p, unreviewed] = await Promise.all([
+  const [conns, plaid, p, unreviewed, { accounts, totals }] = await Promise.all([
     all<{ status: string; last_synced_at: string | null; syncing: number }>(sql`select status, last_synced_at, coalesce(sync_lease_until > ${Date.now()}, 0) as syncing from fin_connections where status <> 'disconnected'`),
     providerConfig(plaidProvider),
     prefs(),
     countUnreviewed(),
+    listAccounts(), // the rail: the same helper (and totals.net_worth) Overview shows, read on every page, not cached
   ]);
   const counts = conns.length > 0 && unreviewed > 0 ? { "/transactions": unreviewed } : undefined;
   const path = c.req.path;
@@ -32,6 +35,21 @@ export async function AppShell({ c, wide = false, children }: { c: C; wide?: boo
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
+      <div className="desk">
+      <Rail
+        path={path}
+        currentAccount={path === "/transactions" ? c.req.query("account") : undefined}
+        accounts={accounts as RailAccount[]}
+        netWorth={totals.net_worth}
+        currency={totals.currency}
+        counts={counts}
+        conns={syncConns}
+        sandbox={sandbox}
+        timezone={p.timezone}
+        syncLine={syncLine}
+        setupLine={setupLine}
+      />
+      <div className="desk-col">
       <header className="mast">
         <div className={wrapClass}>
           <div className="mast-top">
@@ -54,6 +72,8 @@ export async function AppShell({ c, wide = false, children }: { c: C; wide?: boo
         </div>
       </header>
       <main className={wrapClass} id="main">{children}</main>
+      </div>
+      </div>
       <nav className="tabs" aria-label="Primary (tabs)"><NavLinks variant="tab" path={path} counts={counts} /></nav>
     </>
   );

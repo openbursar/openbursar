@@ -271,7 +271,7 @@ export async function OverviewPage(c: C) {
         </div>
       </section>
 
-      <section className="sec">
+      <section className="sec desk-hide">
         <div className="sec-m"><h2 className="lab">Position</h2></div>
         <div className="sec-b">
           <div className="sec-h">
