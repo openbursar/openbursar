@@ -427,7 +427,7 @@ function renderScreenPicture(name) {
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/${name}-desktop-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/${name}-desktop-dark.png">
   <source type="image/webp" srcset="/assets/screens/${name}-desktop-light.webp">
-  <img src="/assets/screens/${name}-desktop-light.png" width="1360" height="1043" alt="${escapeHtml(SCREEN_ALTS[name])}" loading="lazy" decoding="async">
+  <img src="/assets/screens/${name}-desktop-light.png" width="1200" height="920" alt="${escapeHtml(SCREEN_ALTS[name])}" loading="lazy" decoding="async">
 </picture>`;
 }
 
@@ -540,7 +540,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-hero-desktop-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-hero-desktop-dark.png">
   <source type="image/webp" srcset="/assets/screens/overview-hero-desktop-light.webp">
-  <img src="/assets/screens/overview-hero-desktop-light.png" width="1360" height="957" alt="${escapeHtml(SCREEN_ALTS.overview)}" loading="eager" decoding="async">
+  <img src="/assets/screens/overview-hero-desktop-light.png" width="1200" height="844" alt="${escapeHtml(SCREEN_ALTS.overview)}" loading="eager" decoding="async">
 </picture>`;
   const overviewPhonePic = `<picture>
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-phone-light.webp">
