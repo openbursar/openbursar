@@ -28,6 +28,10 @@ This guide takes you from the **Deploy to Cloudflare** button to a working site 
    Or open `https://deploy.workers.cloudflare.com/?url=https://github.com/openbursar/openbursar`.
 
 2. Cloudflare asks for one secret, **`OWNER_PASSPHRASE`**. Choose one long random phrase: at least 12 characters, ideally 20 or more. Save it in your password manager now. It is your setup code (you type it once, to claim the site) and the root of the key that encrypts your bank credentials.
+
+   ![Cloudflare's "Set up your application" form. Git account is unselected, Create private Git repository is unchecked, and Project name, KV namespace and D1 database are set to "openbursar". The OWNER_PASSPHRASE field is empty.](screenshots/guides/cf-01-deploy-setup.png "Choose your Git account, type a passphrase in OWNER_PASSPHRASE, and leave the rest as it is.")
+   <!-- shot source="Cloudflare dashboard" checked="2026-12-03" density="1" -->
+
 3. Start the deploy. Cloudflare then:
    - copies the repository into your GitHub account,
    - creates a D1 database (`DB`) and a KV namespace (`OAUTH_KV`) and connects them to the Worker,
@@ -36,6 +40,9 @@ This guide takes you from the **Deploy to Cloudflare** button to a working site 
 > **Want your own domain?** Add it before you create your passkey in step 2. Passkeys are tied to the site's address, so moving later means claiming the site again and reconnecting your AI assistant.
 
 **What you should see now:** a finished build, and a Worker URL such as `https://openbursar.<your-subdomain>.workers.dev`.
+
+![Cloudflare Worker overview for "openbursar" after a finished deploy, with the Overview, Metrics, Deployments, Observability, Issues, Domains, Access and Settings tabs, and the public workers.dev address (subdomain hidden).](screenshots/guides/cf-02-deploy-complete.png "Your site address is shown here. To use your own domain, add it under Domains before you claim the site.")
+<!-- shot source="Cloudflare dashboard" checked="2026-12-03" density="1" -->
 
 ## 2. Claim the site
 
@@ -51,6 +58,9 @@ After that, your passkey signs you in. You can add more passkeys, or remove one,
 ![OpenBursar setup checklist with the first four steps checked and step 5 ("Choose a data source") open, showing the Plaid keys form, SimpleFIN + SnapTrade toggle, Try it with demo data, and Skip for now.](screenshots/guides/cf-05-setup-checklist.png "Steps 1 to 4 are done. Choose a data source, load demo data, or skip for now.")
 
 **Lost your passkey?** In the Cloudflare dashboard, open **Workers & Pages →** your Worker **→ Settings → Variables and Secrets**, and add or change the secret `RESET_OWNER` to any new value. Then open your site straight away and claim it again with your setup code: the reset happens on the first page load, and until you claim it, anyone who knows your setup code could. (If you think your passphrase leaked, change `OWNER_PASSPHRASE` first.) Your accounts, history and stored credentials are kept. Passkeys, dashboard sessions and connected AI apps are removed, so approve each assistant again. `MCP_TOKEN` is not affected. Setting the same value again does nothing.
+
+![Cloudflare Worker Settings showing Runtime variables and secrets, with OWNER_PASSPHRASE saved as a Secret (value encrypted) and the Add variable button.](screenshots/guides/cf-04-variables-secrets.png "Variables and secrets live here. Add RESET_OWNER as a Secret.")
+<!-- shot source="Cloudflare dashboard" checked="2026-12-03" density="1" -->
 
 ## 3. Choose a data source
 
