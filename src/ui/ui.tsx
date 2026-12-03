@@ -117,7 +117,7 @@ export function MoreMenu({ children, label = "More actions" }: { children: Child
   );
 }
 
-export function PageHead({ title, eyebrow, subtitle, actions }: { title: string; eyebrow?: Child; subtitle?: Child; actions?: Child }) {
+export function PageHead({ title, eyebrow, subtitle, aside, actions }: { title: string; eyebrow?: Child; subtitle?: Child; aside?: Child; actions?: Child }) {
   return (
     <div className="page-head">
       <div>
@@ -125,6 +125,7 @@ export function PageHead({ title, eyebrow, subtitle, actions }: { title: string;
         <h1>{title}</h1>
         {subtitle ? <p className="muted">{subtitle}</p> : null}
       </div>
+      {aside}
       {actions ? <div className="page-actions">{actions}</div> : null}
     </div>
   );

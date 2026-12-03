@@ -261,3 +261,94 @@ describe("Desk Overview grid", () => {
     assert.notEqual(after[after.length - 2][2], after[after.length - 1][2], "the live point is its own day, after the last snapshot");
   });
 });
+
+describe("Desk Transactions", () => {
+  const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, "").trim();
+  const num = (x: string) => Number(x.replace(/[^\d.−-]/g, "").replace("−", "-"));
+  /** The three head figures by label. */
+  const totalsOf = (html: string) => {
+    const g = /class="tx-tot" role="group"[\s\S]*?<\/div><\/div>/.exec(html)?.[0] ?? "";
+    const f = (label: string) => new RegExp(`<span class="lab">${label}</span><span class="figure">([\\s\\S]*?)</span></div>`).exec(g)?.[1];
+    return g ? { spent: num(strip(f("Spent"))), income: num(strip(f("Income"))), net: num(strip(f("Net"))) } : null;
+  };
+  /** Same sums straight from the table, for the filter a test passes as SQL. */
+  const sums = (where = "1=1", ...args: (string | number)[]) => {
+    const data = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      return data.prepare(`select coalesce(sum(case when amount_cents < 0 then -amount_cents end), 0) / 100.0 as spent, coalesce(sum(case when amount_cents > 0 then amount_cents end), 0) / 100.0 as income, coalesce(sum(amount_cents), 0) / 100.0 as net, count(*) as n from fin_transactions where ${where}`).get(...args) as { spent: number; income: number; net: number; n: number };
+    } finally { data.close(); }
+  };
+  const close = (a: number, b: number, msg: string) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a} vs ${b}`);
+
+  it("puts Spent, Income and Net in the page head, equal to the sums of the filtered list (transfers included, as the list shows them)", async () => {
+    const all = totalsOf((await owner.req("/transactions")).text);
+    assert.ok(all, "totals in the head");
+    const s = sums();
+    close(all.spent, s.spent, "spent");
+    close(all.income, s.income, "income");
+    close(all.net, s.net, "net");
+    close(all.spent - all.income + all.net, 0, "spent + income add up to net");
+    // a filter changes them with the list: money out only has no income, and its spent is the out-flow
+    const out = totalsOf((await owner.req("/transactions?dir=out")).text)!;
+    const so = sums("amount_cents < 0");
+    assert.equal(out.income, 0);
+    close(out.spent, so.spent, "spent, money out");
+    close(out.net, -so.spent, "net, money out");
+    // the footer net below 1100px is the same figure
+    const footer = strip(/class="totals-net"[\s\S]*?class="figure">([\s\S]*?)<\/div>/.exec((await owner.req("/transactions?dir=out")).text)?.[1]);
+    close(num(footer), out.net, "footer net");
+  });
+
+  it("has one filter row with the tabs inside it, and an Account column", async () => {
+    const html = (await owner.req("/transactions")).text;
+    const form = /<form method="get" class="filterbar filt[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
+    assert.ok(form);
+    assert.match(form, /class="tx-tabs"/, "tabs inside the filter row");
+    assert.match(form, /name="account"/);
+    assert.match(html, /<th scope="col" class="c-acct dk-w">Account<\/th>/);
+    assert.match(html, /<td class="an dk-w"[^>]*>[^<]+<\/td>/, "rows carry the account name");
+    assert.doesNotMatch(html, /class="f-tok"/, "no account token when not filtered");
+  });
+
+  it("filtered to an account: its name is the title, the balance replaces the totals, a token and an All transactions link clear it", async () => {
+    const data = new DatabaseSync(dbFile, { readOnly: true });
+    let acct: { id: string; name: string; type: string; cents: number };
+    try {
+      acct = data.prepare("select a.id as id, a.name as name, a.type as type, a.current_balance_cents as cents from fin_accounts a where a.type = 'credit' and exists (select 1 from fin_transactions t where t.account_id = a.id) limit 1").get() as typeof acct;
+    } finally { data.close(); }
+    assert.ok(acct, "demo data has a credit card with transactions");
+    const html = (await owner.req(`/transactions?account=${acct.id}`)).text;
+    const main = html.slice(html.indexOf('id="main"'));
+    assert.match(main, new RegExp(`<h1[^>]*>${acct.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`));
+    assert.match(strip(/class="lab page-eyebrow"[^>]*>([\s\S]*?)<\/span>/.exec(main)?.[1]), /creditcard$/);
+    assert.match(main, /class="tx-tot tx-bal"/);
+    assert.match(main, /Balance owed/);
+    assert.equal(totalsOf(main), null, "no Spent / Income / Net for one account");
+    const shown = num(strip(/class="tx-tot tx-bal"[\s\S]*?class="figure">([\s\S]*?)<\/span><\/div>/.exec(main)?.[1]));
+    close(Math.abs(shown), Math.abs(acct.cents) / 100, "balance");
+    assert.match(main, /class="f-tok" href="\/transactions"[^>]*>\s*<span>Account: /, "token clears the filter");
+    assert.match(main, /<a class="btn btn-quiet" href="\/transactions">All transactions<\/a>/);
+    // the list is that account's: its count matches the table
+    const s = sums("account_id = ?", acct.id);
+    assert.match(text(main), new RegExp(`of ${s.n.toLocaleString("en-US")}\\b`));
+    // an unknown account id falls back to the plain page
+    const bogus = (await owner.req("/transactions?account=nope")).text;
+    assert.match(bogus, /<h1[^>]*>Transactions<\/h1>/);
+  });
+
+  it("escapes the account name and has no rail or data for a signed-out request", async () => {
+    const out = await new Client().req("/transactions?account=anything");
+    assert.notEqual(out.status, 500);
+    assert.equal(railOf(out.text), "");
+    assert.doesNotMatch(out.text, /tx-tot|c-acct|Spent/);
+    const data = new DatabaseSync(dbFile);
+    let id: string;
+    try {
+      data.prepare("update fin_accounts set name = ? where id = (select id from fin_accounts where type = 'credit' limit 1)").run('<img src=x onerror=alert(1)>');
+      id = (data.prepare("select id from fin_accounts where name like '<img%'").get() as { id: string }).id;
+    } finally { data.close(); }
+    const html = (await owner.req(`/transactions?account=${id}`)).text;
+    assert.doesNotMatch(html, /<img src=x/);
+    assert.match(html, /&lt;img src=x/);
+  });
+});

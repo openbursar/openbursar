@@ -5,7 +5,7 @@ import { categoryLookup, listCategories } from "@/lib/categories";
 import { countUnreviewed } from "@/lib/transactions";
 import { dayHeader, mask, plainDate } from "@/lib/format";
 import { Amount, EmptyState, formatBadgeCount, PageHead } from "../../ui/ui";
-import { IconX } from "../../ui/icons";
+import { IconDown, IconX } from "../../ui/icons";
 import { TransactionLedger, type TxLedgerRow } from "../../islands/transaction-ledger";
 
 const PAGE = 50;
@@ -84,6 +84,14 @@ export function buildFilterPills(
     });
   }
   return pills;
+}
+
+const TYPE_LABEL: Record<string, string> = { credit: "credit card", loan: "loan", investment: "investment account", other: "account" };
+
+/** The small-caps label over an account's name: "Summit Bank ••7731 · credit card". */
+export function accountEyebrow(a: { institution?: unknown; mask?: unknown; type?: unknown; subtype?: unknown }): string {
+  const kind = a.type === "depository" ? (a.subtype ? String(a.subtype) : "cash account") : (TYPE_LABEL[String(a.type)] ?? "account");
+  return [`${a.institution ? String(a.institution) : ""} ${mask(a.mask as string)}`.trim(), kind].filter(Boolean).join(" · ");
 }
 
 function rangeDates(range: string, today: string): { from?: string; to?: string } {
@@ -174,63 +182,62 @@ export async function TransactionsPage(c: C) {
   }));
 
   const eyebrow = transactionsEyebrow(totals.count, unreviewedCount);
+  // Filtered to one account (the rail's links): its name is the title and its balance replaces the three totals.
+  const acct = sp.account ? accounts.find((a) => String(a.account_id) === sp.account) : undefined;
+  const acctCur = acct ? String(acct.currency ?? cur) : cur;
+  const owed = acct && (acct.type === "credit" || acct.type === "loan");
+  const allHref = qs({ account: undefined, page: undefined });
 
   return (
     <>
       <PageHead
-        eyebrow={eyebrow}
-        title="Transactions"
+        eyebrow={acct ? accountEyebrow(acct) : eyebrow}
+        title={acct ? String(acct.name) : "Transactions"}
+        aside={acct ? (
+          <div className="tx-tot tx-bal">
+            <div><span className="lab">{owed ? "Balance owed" : "Balance"}</span><span className="figure"><Amount value={Number(acct.net_worth_contribution)} currency={acctCur} /></span></div>
+          </div>
+        ) : (
+          <div className="tx-tot" role="group" aria-label="Totals for the filtered list">
+            <div><span className="lab">Spent</span><span className="figure"><Amount value={totals.spent} currency={cur} /></span></div>
+            <div><span className="lab">Income</span><span className="figure"><Amount value={totals.income} currency={cur} /></span></div>
+            <div><span className="lab">Net</span><span className="figure"><Amount value={totals.net} currency={cur} sign="auto" /></span></div>
+          </div>
+        )}
         actions={
           <>
+            {acct ? <a className="btn btn-quiet" href={allHref}>All transactions</a> : null}
             <a className="btn btn-secondary" href="/settings/import">Import CSV</a>
             <a className="btn btn-quiet" href="/settings#rules">Rules</a>
           </>
         }
       />
 
-      <nav className="tx-tabs" aria-label="Transaction views">
-        <a
-          href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })}
-          className={tab === "all" ? "is-on" : undefined}
-          aria-current={tab === "all" ? "page" : undefined}
-        >
-          All
-        </a>
-        <a
-          href={qs({ tab: "review", page: undefined })}
-          className={tab === "review" ? "is-on" : undefined}
-          aria-current={tab === "review" ? "page" : undefined}
-        >
-          To review{unreviewedCount > 0 ? <sup title={unreviewedCount > 99 ? `${unreviewedCount.toLocaleString("en-US")} to review` : undefined}>{formatBadgeCount(unreviewedCount)}</sup> : null}
-        </a>
-        <a
-          href={qs({ tab: "uncategorized", page: undefined, category: undefined })}
-          className={tab === "uncategorized" ? "is-on" : undefined}
-          aria-current={tab === "uncategorized" ? "page" : undefined}
-        >
-          Uncategorized{uncatTotals.count > 0 ? <sup title={uncatTotals.count > 99 ? `${uncatTotals.count.toLocaleString("en-US")} uncategorized` : undefined}>{formatBadgeCount(uncatTotals.count)}</sup> : null}
-        </a>
-      </nav>
-
-      <form method="get" className="filterbar filt">
+      <form method="get" className={`filterbar filt${acct ? " is-acct" : ""}`}>
         <input className="in input-search" type="search" name="q" value={sp.q} placeholder="Search merchant, note or amount" aria-label="Search" />
         <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl${range !== "all" ? " is-active" : ""}`} name="range" aria-label="Date range">
-          {Object.entries(RANGES).map(([k, v]) => <option key={k} value={k} selected={k === range}>{v}</option>)}
-          {range === "custom" ? <option value="custom" selected>{plainDate(sp.from ?? null)} – {plainDate(sp.to ?? null)}</option> : null}
-        </select>
-        <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl${sp.account ? " is-active" : ""}`} name="account" aria-label="Account">
+        {acct ? (
+          <a className="f-tok" href={allHref} aria-label={`Remove filter: Account ${String(acct.name)}`}>
+            <span>Account: {String(acct.name)}</span>
+            <IconX />
+          </a>
+        ) : null}
+        <select className={`f-ctl f-acct${sp.account ? " is-active" : ""}`} name="account" aria-label="Account">
           <option value="" selected={!sp.account}>All accounts</option>
           {accounts.map((a) => <option key={String(a.account_id)} value={String(a.account_id)} selected={sp.account === String(a.account_id)}>{String(a.name)} {mask(a.mask as string)}</option>)}
         </select>
         <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl${sp.category ? " is-active" : ""}`} name="category" aria-label="Category">
+        <select className={`f-ctl f-cat${sp.category ? " is-active" : ""}`} name="category" aria-label="Category">
           <option value="" selected={!sp.category}>All categories</option>
           {categories.map((cat) => <option key={cat.key} value={cat.key} selected={sp.category === cat.key}>{cat.label}</option>)}
         </select>
         <span className="f-sep only-desktop" aria-hidden="true" />
-        <select className={`f-ctl${sp.dir ? " is-active" : ""}`} name="dir" aria-label="Direction">
+        <select className={`f-ctl f-rng${range !== "all" ? " is-active" : ""}`} name="range" aria-label="Date range">
+          {Object.entries(RANGES).map(([k, v]) => <option key={k} value={k} selected={k === range}>{v}</option>)}
+          {range === "custom" ? <option value="custom" selected>{plainDate(sp.from ?? null)} – {plainDate(sp.to ?? null)}</option> : null}
+        </select>
+        <span className="f-sep only-desktop" aria-hidden="true" />
+        <select className={`f-ctl f-dir${sp.dir ? " is-active" : ""}`} name="dir" aria-label="Direction">
           <option value="" selected={!sp.dir}>Money in and out</option>
           <option value="out" selected={sp.dir === "out"}>Money out</option>
           <option value="in" selected={sp.dir === "in"}>Money in</option>
@@ -240,6 +247,37 @@ export async function TransactionsPage(c: C) {
         {range === "custom" && sp.to ? <input type="hidden" name="to" value={sp.to} /> : null}
         {sort !== "date_desc" ? <input type="hidden" name="sort" value={sort} /> : null}
         <noscript><button className="btn btn-secondary">Apply</button></noscript>
+        <nav className="tx-tabs" aria-label="Transaction views">
+          <a
+            href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })}
+            className={tab === "all" ? "is-on" : undefined}
+            aria-current={tab === "all" ? "page" : undefined}
+          >
+            All
+          </a>
+          <a
+            href={qs({ tab: "review", page: undefined })}
+            className={tab === "review" ? "is-on" : undefined}
+            aria-current={tab === "review" ? "page" : undefined}
+          >
+            To review{unreviewedCount > 0 ? <sup title={unreviewedCount > 99 ? `${unreviewedCount.toLocaleString("en-US")} to review` : undefined}>{formatBadgeCount(unreviewedCount)}</sup> : null}
+          </a>
+          <a
+            href={qs({ tab: "uncategorized", page: undefined, category: undefined })}
+            className={tab === "uncategorized" ? "is-on" : undefined}
+            aria-current={tab === "uncategorized" ? "page" : undefined}
+          >
+            Uncategorized{uncatTotals.count > 0 ? <sup title={uncatTotals.count > 99 ? `${uncatTotals.count.toLocaleString("en-US")} uncategorized` : undefined}>{formatBadgeCount(uncatTotals.count)}</sup> : null}
+          </a>
+          <details className="tx-menu">
+            <summary aria-label="Other views"><IconDown /></summary>
+            <div className="tx-menu-l">
+              <a href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })}>All</a>
+              <a href={qs({ tab: "review", page: undefined })}>To review</a>
+              <a href={qs({ tab: "uncategorized", page: undefined, category: undefined })}>Uncategorized</a>
+            </div>
+          </details>
+        </nav>
         {pills.length ? (
           <div className="f-pills">
             {pills.map((p) => (
