@@ -1064,6 +1064,65 @@ describe("third-party guide figures (.g-shot)", () => {
     }
   });
 
+  it("supports density and the automatic wide variant, and rejects bad density", () => {
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-shot-density-"));
+    const root = path.resolve(import.meta.dirname, "../..");
+    const docsDir = path.join(tmpRoot, "docs");
+    const outDir = path.join(tmpRoot, "dist");
+    const shot = (file: string, extra = "") =>
+      `![Alt text](screenshots/guides/${file} "Cap.")\n<!-- shot source="S" checked="2026-12-02"${extra} -->`;
+    const write = (md: string) =>
+      writeFileSync(path.join(docsDir, "cloudflare.md"), `---\nslug: "cloudflare"\ntitle: "CF"\n---\n\n${md}\n`);
+    try {
+      mkdirSync(path.join(docsDir, "screenshots/guides"), { recursive: true });
+      const g = path.join(docsDir, "screenshots/guides");
+      writeFileSync(path.join(g, "tall.png"), makeMinimalPng(1449, 1200));
+      writeFileSync(path.join(g, "strip.png"), makeMinimalPng(1449, 600));
+      writeFileSync(path.join(g, "strip2x.png"), makeMinimalPng(2000, 500));
+      writeFileSync(path.join(g, "small.png"), makeMinimalPng(400, 200));
+      const now = new Date("2026-12-02T12:00:00Z");
+
+      write(
+        [
+          shot("tall.png", ' density="1"'),
+          shot("strip.png", ' density="1"'),
+          shot("strip2x.png"),
+          shot("strip2x.png", ' density="2"'),
+        ].join("\n\n")
+      );
+      buildSite({ root, docsDir, outDir, now });
+      const html = readFileSync(path.join(outDir, "guides/cloudflare/index.html"), "utf8");
+      // 1x tall: not wide, capped at 560
+      assert.match(html, /<figure class="g-shot" style="--shot-w:560px">[^]*?width="1449" height="1200"/);
+      // 1x strip: wide, capped at 720
+      assert.match(html, /<figure class="g-shot is-wide" style="--shot-w:720px">[^]*?width="1449" height="600"/);
+      // default density 2: 2000x500 -> 1000x250 css, wide, 720 cap; explicit "2" is identical
+      assert.equal((html.match(/<figure class="g-shot is-wide" style="--shot-w:720px">[^]*?width="1000" height="250"/g) ?? []).length, 2);
+
+      // 2x default rendering unchanged when attribute absent
+      write(shot("tall.png"));
+      buildSite({ root, docsDir, outDir, now });
+      const def = readFileSync(path.join(outDir, "guides/cloudflare/index.html"), "utf8");
+      assert.match(def, /<figure class="g-shot" style="--shot-w:560px">[^]*?width="725" height="600"/);
+
+      for (const [md, expect] of [
+        [shot("tall.png", ' density="3"'), /invalid density "3"/],
+        [shot("tall.png", ' density=""'), /invalid density ""/],
+        [shot("tall.png", ' density="1.5"'), /invalid density "1\.5"/],
+        [shot("small.png", ' density="1"'), /at least 480px wide/],
+      ] as const) {
+        write(md);
+        assert.throws(() => buildSite({ root, docsDir, outDir, now }), expect, md);
+      }
+
+      const css = readFileSync(path.join(root, "site/site.css"), "utf8");
+      assert.match(css, /\.g-shot\.is-wide\s*\{\s*width:\s*min\(var\(--shot-w, 720px\), 720px, 100%\);/);
+      assert.match(css, /\.g-shot, \.g-shot\.is-wide\s*\{\s*width:\s*100%;/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
   it("emits staleness warning when checked date is >180 days old and none at <=180 days", () => {
     const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ob-shot-stale-"));
     const root = path.resolve(import.meta.dirname, "../..");

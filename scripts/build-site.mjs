@@ -701,6 +701,8 @@ export function buildSite({
       pngHref: `/assets/guides/${assetRel}`,
       webpHref: hasWebp ? `/assets/guides/${webpRel}` : "",
       href: `/assets/guides/${assetRel}`,
+      pxWidth: dims.width,
+      pxHeight: dims.height,
       cssWidth: Math.round(dims.width / 2),
       cssHeight: Math.round(dims.height / 2),
     };

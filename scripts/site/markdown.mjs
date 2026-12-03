@@ -285,6 +285,7 @@ const IMAGE_LINK_LINE_RE =
   /^\[!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'))?\s*\)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)$/;
 const SHOT_COMMENT_RE = /^\s*<!--\s*shot(?:\s+([\s\S]*?))?\s*-->\s*$/;
 const MONTHS_UTC = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MIN_1X_SHOT_PX = 480;
 const STALE_SHOT_MS = 180 * 86_400_000;
 
 function unescapeTitle(raw) {
@@ -507,6 +508,7 @@ function parseBlocks(lines) {
           source: attrs.source ?? "",
           checked: attrs.checked ?? "",
           marks: attrs.marks ?? "",
+          density: attrs.density,
           attrError,
         });
         i = shotIdx + 1;
@@ -654,6 +656,13 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
     errors.push(block.checked.trim() ? `invalid checked date "${block.checked}" (expected YYYY-MM-DD)` : "missing checked date");
   }
 
+  let density = 2;
+  if (block.density !== undefined) {
+    const d = block.density.trim();
+    if (d === "1" || d === "2") density = Number(d);
+    else errors.push(`invalid density "${block.density}" (expected "1" or "2")`);
+  }
+
   const parsedMarks = parseShotMarks(block.marks);
   if (parsedMarks.error) {
     errors.push(parsedMarks.error);
@@ -665,6 +674,10 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
     if (resolved?.error) {
       errors.push(resolved.error);
     }
+  }
+
+  if (resolved?.pxWidth && density === 1 && resolved.pxWidth < MIN_1X_SHOT_PX) {
+    errors.push(`density="1" image is ${resolved.pxWidth}px wide; a 1x capture must be at least ${MIN_1X_SHOT_PX}px wide after cropping`);
   }
 
   if (errors.length) {
@@ -680,9 +693,13 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
 
   const pngHref = resolved?.pngHref ?? block.src;
   const webpHref = resolved?.webpHref ?? "";
-  const styleAttr = resolved?.cssWidth ? ` style="--shot-w:${Math.min(560, resolved.cssWidth)}px"` : "";
-  const dimsAttrs =
-    resolved?.cssWidth && resolved?.cssHeight ? ` width="${resolved.cssWidth}" height="${resolved.cssHeight}"` : "";
+  const cssWidth = resolved?.pxWidth ? Math.round(resolved.pxWidth / density) : resolved?.cssWidth;
+  const cssHeight = resolved?.pxHeight ? Math.round(resolved.pxHeight / density) : resolved?.cssHeight;
+  // Wide, short figures (height at most half the width) may show up to 720px; everything else keeps 560px.
+  const isWide = Boolean(cssWidth && cssHeight && cssHeight * 2 <= cssWidth);
+  const cap = isWide ? 720 : 560;
+  const styleAttr = cssWidth ? ` style="--shot-w:${Math.min(cap, cssWidth)}px"` : "";
+  const dimsAttrs = cssWidth && cssHeight ? ` width="${cssWidth}" height="${cssHeight}"` : "";
 
   const sourceTag = webpHref ? `<source type="image/webp" srcset="${escapeHtml(webpHref)}">` : "";
   const imgTag = `<img src="${escapeHtml(pngHref)}"${dimsAttrs} alt="${escapeHtml(block.alt)}" loading="lazy" decoding="async">`;
@@ -699,7 +716,7 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
     .join("");
 
   return [
-    `<figure class="g-shot"${styleAttr}>`,
+    `<figure class="g-shot${isWide ? " is-wide" : ""}"${styleAttr}>`,
     `<div class="g-shot-src">${escapeHtml(block.source.trim())}</div>`,
     `<div class="g-shot-frame">`,
     `<a class="g-shot-view" href="${escapeHtml(pngHref)}" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image">${pictureHtml}</a>`,
