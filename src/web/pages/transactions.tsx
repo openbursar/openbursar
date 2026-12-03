@@ -5,7 +5,7 @@ import { categoryLookup, listCategories } from "@/lib/categories";
 import { countUnreviewed } from "@/lib/transactions";
 import { dayHeader, mask, plainDate } from "@/lib/format";
 import { Amount, EmptyState, formatBadgeCount, PageHead } from "../../ui/ui";
-import { IconDown, IconX } from "../../ui/icons";
+import { IconX } from "../../ui/icons";
 import { TransactionLedger, type TxLedgerRow } from "../../islands/transaction-ledger";
 
 const PAGE = 50;
@@ -238,7 +238,7 @@ export async function TransactionsPage(c: C) {
             Uncategorized{uncatTotals.count > 0 ? <sup title={uncatTotals.count > 99 ? `${uncatTotals.count.toLocaleString("en-US")} uncategorized` : undefined}>{formatBadgeCount(uncatTotals.count)}</sup> : null}
           </a>
           <details className="tx-menu">
-            <summary aria-label="Other views"><IconDown />{tab !== "review" && unreviewedCount > 0 ? <sup>{formatBadgeCount(unreviewedCount)}</sup> : null}</summary>
+            <summary aria-label="Other views"><span className="tx-chev" aria-hidden="true" />{tab !== "review" && unreviewedCount > 0 ? <sup>{formatBadgeCount(unreviewedCount)}</sup> : null}</summary>
             <div className="tx-menu-l">
               <a href={qs({ tab: undefined, page: undefined, category: tab === "uncategorized" ? undefined : sp.category })} aria-current={tab === "all" ? "page" : undefined}>All</a>
               <a href={qs({ tab: "review", page: undefined })} aria-current={tab === "review" ? "page" : undefined}>To review</a>

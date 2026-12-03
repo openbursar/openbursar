@@ -244,6 +244,12 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .st-scr-scene { margin-top: 44px; }
 .st-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 32px; --z: .4119; --wh: 386px; }
 .st-item { min-width: 0; display: block; }
+/* two-up grid: each item spans a caption row and a frame row, so frames in a row start on one line whatever the caption length */
+@media (min-width: 881px) {
+  .st-items { row-gap: 0; }
+  .st-item { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; }
+  .st-item .st-shot { margin-bottom: 40px; }
+}
 .st-cap { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 6px; padding: 12px 0 16px; border-top: 1px solid var(--rs); }
 .st-num { font: 400 36px/1 var(--serif); color: var(--accent); font-variant-numeric: lining-nums; }
 .st-cap h3 { font: 500 22px/1.2 var(--serif); letter-spacing: -.01em; }
@@ -313,6 +319,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .fx-on .st-scr-stick { position: sticky; top: var(--st-top, 0px); height: var(--st-h, 700px); display: flex; align-items: center; }
   .fx-on .st-items { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: repeat(4, 132px); gap: 0 40px; width: 100%; position: relative; --z: .5644; --wh: 470px; }
   .fx-on .st-item { display: contents; }
+  .fx-on .st-item .st-shot { margin-bottom: 0; }
   .fx-on .st-cap { grid-column: 1; grid-row: var(--r); align-self: start; border-top: 0; padding: 10px 0 0 22px; color: var(--text-3); transition: color .4s; }
   .fx-on .st-cap h3, .fx-on .st-cap p, .fx-on .st-cap .st-num { color: inherit; }
   .fx-on .st-item.is-on .st-cap { color: var(--text); }

@@ -260,6 +260,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .direct { position:absolute; transform:translate(8px, -50%); font:500 14px/1 var(--font-display); font-variant-numeric:lining-nums; color:var(--text); white-space:nowrap; pointer-events:none; }
 .direct.is-above { transform:translate(0, calc(-100% - 12px)); }
 .chart-x { grid-column:2; position:relative; height:16px; font-size:10.5px; line-height:16px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); }
+.chart-x-narrow { display:none; }
 .chart-x span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
 .chart-x span:first-child { transform:none; }
 .chart-x span:last-child { transform:translateX(-100%); }
@@ -1180,8 +1181,9 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .page-head ~ .ov-grid > .b-nw { border-top:0; }
 }
 @media (min-width:721px) and (max-width:960px) {
-  /* narrow half-width chart: drop the second-last x label so it cannot touch the last */
-  .b-month .chart-x span:nth-last-child(2) { display:none; }
+  /* narrow half-width chart: three evenly spaced x labels (first, middle, last) instead of four */
+  .chart-x-wide { display:none; }
+  .chart-x-narrow { display:block; }
 }
 @media (min-width:1100px) {
   .page-head { margin-bottom:0; }
@@ -1340,9 +1342,9 @@ ol.steps { margin:0; padding:0; list-style:none; }
   /* tighter: only the current tab shows; the others sit in a menu */
   .filt .tx-tabs > a:not(.is-on) { display:none; }
   .filt .tx-menu { display:block; position:relative; }
-  .filt > .tx-tabs { gap:2px; }
+  .filt > .tx-tabs { gap:0; }
   .tx-menu summary { display:inline-flex; align-items:center; gap:2px; min-height:40px; padding:0 2px; list-style:none; cursor:pointer; color:var(--text-2); }
-  .tx-menu summary .icon { width:12px; height:12px; }
+  .tx-menu summary .tx-chev { flex:none; width:8px; height:4px; margin-left:4px; background-image:linear-gradient(45deg, transparent calc(50% - .7px), currentColor calc(50% - .7px), currentColor calc(50% + .7px), transparent calc(50% + .7px)), linear-gradient(135deg, transparent calc(50% - .7px), currentColor calc(50% - .7px), currentColor calc(50% + .7px), transparent calc(50% + .7px)); background-size:4px 4px, 4px 4px; background-repeat:no-repeat; background-position:left center, right center; }
   .tx-menu summary sup { font:500 13px/1 var(--font-display); color:var(--gold-text); position:relative; top:-5px; margin-left:1px; }
   .tx-menu summary::-webkit-details-marker { display:none; }
   .tx-menu summary:hover { color:var(--text); }

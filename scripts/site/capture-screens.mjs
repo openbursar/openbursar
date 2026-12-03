@@ -562,12 +562,25 @@ async function main() {
         screens: allScreens,
       },
     ];
+    // OB_SHOT_ONLY=transactions (screen name) and OB_SHOT_PROFILE=desktop re-shoot a subset and leave every other file alone.
+    const onlyScreen = process.env.OB_SHOT_ONLY || "";
+    const onlyProfile = process.env.OB_SHOT_PROFILE || "";
+    const partial = Boolean(onlyScreen || onlyProfile);
+    if (onlyScreen && !allScreens.some((sc) => sc.name === onlyScreen)) {
+      console.warn(`warning: OB_SHOT_ONLY="${onlyScreen}" matches no screen (${allScreens.map((sc) => sc.name).join(", ")}); nothing will be captured`);
+    }
+    if (onlyProfile && !profiles.some((pr) => pr.name === onlyProfile)) {
+      console.warn(`warning: OB_SHOT_PROFILE="${onlyProfile}" matches no profile (${profiles.map((pr) => pr.name).join(", ")}); nothing will be captured`);
+    }
     const themes = ["light", "dark"];
     const useCwebp = hasCwebp();
 
     const files = [];
     const expectedFiles = new Set();
     for (const profile of profiles) {
+      if (onlyProfile && profile.name !== onlyProfile) continue;
+      if (onlyScreen) profile.screens = profile.screens.filter((sc) => sc.name === onlyScreen);
+      if (!profile.screens.length) continue;
       await cdp.send("Emulation.setDeviceMetricsOverride", {
         width: profile.width,
         height: profile.height,
@@ -633,11 +646,13 @@ async function main() {
 
     // The README shows the same Overview shot as the site hero.
     const readmeDir = path.join(ROOT, "docs/screenshots");
-    copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-light.png"), path.join(readmeDir, "overview.png"));
-    copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-dark.png"), path.join(readmeDir, "overview-dark.png"));
+    if (!partial) {
+      copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-light.png"), path.join(readmeDir, "overview.png"));
+      copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-dark.png"), path.join(readmeDir, "overview-dark.png"));
+    }
 
     for (const entry of readdirSync(OUT_DIR)) {
-      if (!expectedFiles.has(entry)) {
+      if (!partial && !expectedFiles.has(entry)) {
         rmSync(path.join(OUT_DIR, entry), { recursive: true, force: true });
       }
     }
