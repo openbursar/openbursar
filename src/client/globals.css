@@ -151,6 +151,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .page-eyebrow { display:block; margin-bottom:8px; }
 .page-head h1 { font:500 34px/1.05 var(--font-display); letter-spacing:-.015em; font-variation-settings:"opsz" 96; }
 .page-head + .sec, .page-head + .card { border-top:0; }
+.page-head + .sec.is-strong.iv-top { border-top:0; }
 @media (max-width:720px) {
   .page-head { padding:24px 0 14px; border-bottom:0; }
   .page-head h1 { font-size:38px; }
