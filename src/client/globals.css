@@ -1054,3 +1054,98 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .bulk .grow { display:none; }
   .toast { bottom:72px; right:16px; left:16px; }
 }
+
+/* ---------- Desk frame (spec-desk-frame §1, §2): rail at 1100px and up, top bar at 721 to 1099px ---------- */
+.rail { display:none; }
+.desk, .desk-col { display:contents; } /* no wrapper boxes below 1100px: the masthead layout is exactly as before */
+
+@media (min-width:721px) and (max-width:1099px) {
+  /* One-row top bar: wordmark, the six links, sync status; Statement's double rule under it. */
+  .mast .wrap { display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"word nav sync" "dbl dbl dbl"; align-items:center; column-gap:28px; }
+  .mast-top { display:contents; }
+  .mast .word { grid-area:word; }
+  .mast .mast-st { grid-area:sync; justify-self:end; }
+  .mast .nav { grid-area:nav; box-shadow:none; justify-content:flex-start; gap:20px; min-width:0; }
+  .mast .nav a { min-height:58px; margin-right:0; }
+  .mast .nav-sep { margin:0; }
+  .mast .dbl { grid-area:dbl; }
+}
+/* The bar stays one row. What does not fit goes in this order: the second status (Synced), then the setup reminder
+   when a warning is showing, then the long wordings (short forms), then the wordmark text. The nav never wraps. */
+.ms-short { display:none; }
+@media (min-width:721px) and (max-width:1099px) {
+  .mast .mast-st { flex-wrap:nowrap; white-space:nowrap; gap:14px; }
+  .mast .ms-extra { display:none; }
+}
+@media (min-width:721px) and (max-width:1099px) {
+  .mast .mast-st:has(.ms-warn) .ms-setup { display:none; }
+}
+@media (min-width:721px) and (max-width:999px) {
+  .mast .ms-full { display:none; }
+  .mast .ms-short { display:inline; }
+}
+@media (min-width:721px) and (max-width:959px) {
+  .mast .wrap { column-gap:16px; }
+  .mast .word-t { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .mast .mast-st { letter-spacing:.06em; gap:10px; }
+  .mast .nav { gap:12px; }
+  .mast .nav a { letter-spacing:.05em; }
+}
+
+@media (min-width:1100px) {
+  .desk { display:grid; grid-template-columns:264px minmax(0,1fr); max-width:1680px; margin:0 auto; min-height:100vh; --rp:20px; }
+  .desk-col { display:block; min-width:0; }
+  .mast { display:none; }
+  .desk-hide { display:none; } /* Overview's Accounts section: the rail carries it */
+  .desk-col main.wrap { width:100%; max-width:none; margin:0; padding:24px 28px 48px; }
+
+  .rail { display:block; position:relative; min-width:0; }
+  /* the double rule turned on its side: 2px, 3px gap, 1px; full height of the frame */
+  .rail::after { content:""; pointer-events:none; position:absolute; top:0; bottom:0; right:0; width:6px; background:linear-gradient(to right, var(--rs) 0 2px, transparent 2px 5px, var(--rs) 5px 6px); }
+  .rail-in { position:sticky; top:0; height:100vh; overflow-y:auto; scrollbar-width:none; display:flex; flex-direction:column; padding:24px calc(var(--rp) + 6px) 24px var(--rp); }
+  .rail-in:hover { scrollbar-width:thin; }
+  .rail .word { align-self:flex-start; margin-bottom:22px; }
+
+  .rail-nav { display:flex; flex-direction:column; }
+  .rail-nav a { position:relative; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:40px; margin:0 calc(-1 * var(--rp)) 0 calc(-1 * var(--rp)); padding:0 var(--rp); font-size:12px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--text-2); }
+  .rail-nav a:focus-visible, .rail-group li a:focus-visible { outline-offset:-2px; }
+  .rail-nav a:hover { background:var(--sel); color:var(--text); }
+  .rail-nav a.is-on { color:var(--text); }
+  .rail-nav a.is-on::before, .rail-group li a.is-on::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--accent); }
+  .rail-sep { display:block; height:1px; background:var(--hair-2); margin:6px 0; }
+  .rail-badge { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 5px; background:var(--gold); color:var(--on-gold); font:500 12px/1 var(--font-display); letter-spacing:0; text-transform:none; }
+  .rail-setup { margin-top:14px; }
+  .rail .mast-st { flex-direction:column; align-items:flex-start; gap:6px; } /* the statuses stacked: warning, then Synced */
+
+  .rail-accts { margin-top:22px; padding-top:14px; border-top:1px solid var(--rs); }
+  .rail-lab { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+  .rail-manage { font-size:12px; color:var(--text-2); text-decoration:underline 1px var(--hair-2); text-underline-offset:3px; }
+  .rail-manage:hover { color:var(--text); }
+  .rail-gh { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:14px 0 6px; border-bottom:1px solid var(--hair-2); }
+  .rail-sub { font:400 15px/1.1 var(--font-display); font-variant-numeric:lining-nums tabular-nums; white-space:nowrap; }
+  .rail-group li + li { border-top:1px solid var(--hair); }
+  .rail-group li a { position:relative; display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:30px; margin:0 calc(-1 * var(--rp)) 0 calc(-1 * var(--rp)); padding:3px var(--rp); font-size:14px; line-height:1.3; }
+  .rail-group li a:hover, .rail-group li a.is-on { background:var(--sel); }
+  .rail-group li a.is-on .rail-name { font-weight:600; }
+  .rail-an { min-width:0; display:flex; flex-direction:column; }
+  .rail-name { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rail-cur { font-size:11px; letter-spacing:.06em; color:var(--text-2); }
+  .rail-asof { font-size:11.5px; line-height:1.3; color:var(--text-2); }
+  .rail-amt { flex:none; font-size:14px; font-weight:500; text-align:right; font-variant-numeric:tabular-nums lining-nums; }
+  .rail-amt.is-stale { color:var(--text-2); }
+
+  .rail-nw { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; margin-top:22px; }
+  .rail-nw::before { content:""; flex:0 0 100%; height:6px; border-top:2px solid var(--rs); border-bottom:1px solid var(--rs); margin-bottom:10px; }
+  .rail-fig { margin-left:auto; font:400 24px/1.1 var(--font-display); font-variant-numeric:lining-nums tabular-nums; white-space:nowrap; }
+  .rail-sync { margin-top:16px; }
+}
+@media (min-width:1360px) {
+  .desk { grid-template-columns:300px minmax(0,1fr); --rp:24px; }
+  .desk-col main.wrap { padding:24px 32px 48px; }
+}
+@media (min-width:1681px) {
+  .desk { border-left:1px solid var(--hair-2); border-right:1px solid var(--hair-2); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rail-nav a, .rail-group li a { transition:background-color 120ms ease, color 120ms ease; }
+}

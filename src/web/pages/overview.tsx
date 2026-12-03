@@ -11,19 +11,13 @@ import { SetupChecklist } from "../../ui/setup";
 import { DashboardQueries } from "../../ui/dashboard-queries";
 import { ColumnChart } from "../../ui/column-chart";
 import { LineChart } from "../../ui/line-chart";
+import { ACCOUNT_GROUPS } from "../../ui/rail";
 import { PlaidLinkButton, RefreshButton, SyncPoller } from "../../islands/client";
 import { Amount, Banner, CardLink, CategoryChip, EmptyState, heroSizeClass, Money, monthSlot, PageHead } from "../../ui/ui";
 
 const daysInMonth = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate();
 
 const RANGES = [["1m", 30], ["3m", 91], ["6m", 182], ["1y", 365], ["all", 100000]] as const;
-const GROUPS: [string, string[]][] = [
-  ["Cash", ["depository"]],
-  ["Credit cards", ["credit"]],
-  ["Loans", ["loan"]],
-  ["Investments", ["investment"]],
-  ["Other", ["other"]],
-];
 
 export async function OverviewPage(c: C) {
   const sp = c.req.query();
@@ -271,14 +265,14 @@ export async function OverviewPage(c: C) {
         </div>
       </section>
 
-      <section className="sec">
+      <section className="sec desk-hide">
         <div className="sec-m"><h2 className="lab">Position</h2></div>
         <div className="sec-b">
           <div className="sec-h">
             <h2>Accounts</h2>
             <CardLink href="/settings">Manage</CardLink>
           </div>
-          {GROUPS.map(([label, types]) => {
+          {ACCOUNT_GROUPS.map(([label, types]) => {
             const list = accounts.filter((a) => types.includes(String(a.type)) && !a.hidden);
             if (!list.length) return null;
             return (
