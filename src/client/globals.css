@@ -1158,7 +1158,11 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 
 /* ---------- Desk Overview grid (spec-desk-frame §4): 1100px and up. Below that the sections stack as before. ---------- */
-.ov-grid { display:contents; }
+/* DOM order is the desk reading order; below 1100px the stack keeps its older order through a flex column */
+.ov-grid { display:flex; flex-direction:column; }
+.ov-grid > .b-nw { order:1; } .ov-grid > .b-notice { order:2; } .ov-grid > .b-rev { order:3; } .ov-grid > .b-sum { order:4; }
+.ov-grid > .b-acct { order:5; } .ov-grid > .b-month { order:6; } .ov-grid > .b-bills { order:7; } .ov-grid > .b-recent { order:8; }
+.bills-foot { display:none; }
 .desk-show { display:none; }
 @media (min-width:721px) {
   .page-head ~ .ov-grid > .b-nw { border-top:0; }
@@ -1177,13 +1181,12 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .dash-q > .sec > .sec-m { display:none; }
   .dash-q .sec-h h2.desk-show { display:block; font-size:20px; }
   .ov-grid { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); }
+  .ov-grid > .sec { order:0; }
   .ov-grid > .sec { display:block; grid-column:1 / -1; padding:22px 0 26px; border-top:1px solid var(--hair); }
   .ov-grid > .sec > .sec-m { display:none; }
   .ov-grid > .desk-hide { display:none; }
-  .ov-grid > .b-notice { order:1; border-top:0; padding:14px 0; }
-  .b-nw { order:2; }
-  .ov-grid > .b-sum { order:3; padding:20px 0 22px; }
-  .b-rev { order:4; } .b-bills { order:5; } .b-recent { order:6; } .b-month { order:7; }
+  .ov-grid > .b-notice { border-top:0; padding:14px 0; }
+  .ov-grid > .b-sum { padding:20px 0 22px; }
   .ov-grid.has-notice > .b-nw { border-top:1px solid var(--hair); }
 
   /* notice: one line */
@@ -1242,8 +1245,10 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .ov-grid > .b-col { padding-left:14px; padding-right:14px; }
   .ov-grid > .b-col-first { padding-left:0; }
   .ov-grid > .b-col-last { padding-right:0; }
-  /* three narrow columns wrap their head onto two lines; give every column the same head height so the lists line up */
-  .ov-grid.cols-3 > .b-col .sec-h { flex-wrap:wrap; align-content:flex-start; min-height:62px; }
+  /* three narrow columns: keep every head on one line. The bills total moves under its list; the link says "All". */
+  .ov-grid.cols-3 .bills-meta { display:none; }
+  .ov-grid.cols-3 .bills-foot { display:block; margin-top:10px; font-size:13px; color:var(--text-2); }
+  .ov-grid.cols-3 .nr-hide { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .b-month .duo > div { padding-right:14px; }
   .b-month .duo > :nth-child(2) { padding:0 0 0 14px; }
 }

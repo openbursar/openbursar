@@ -152,6 +152,33 @@ export async function OverviewPage(c: C) {
       <SyncPoller active={syncing} />
 
       <div className={`ov-grid cols-${colCount}${broken.length > 0 ? " has-notice" : ""}`}>
+      {broken.length > 0 ? (
+        <section className="sec b-notice">
+          <div className="sec-m"><h2 className="lab">Notice</h2></div>
+          <div className="sec-b">
+            {broken.length === 1 ? (
+              <Banner
+                title={`${broken[0].institution_name ?? "A connection"} needs attention.`}
+                detail={`Its data was last updated ${broken[0].last_synced_at ? plainDate(new Date(String(broken[0].last_synced_at)).toISOString()) : "a while ago"}. Everything else is current.`}
+                action={
+                  broken[0].provider === "plaid" ? (
+                    <PlaidLinkButton connectionId={String(broken[0].id)} label="Reconnect" className="btn btn-secondary btn-sm" />
+                  ) : (
+                    <a className="btn btn-secondary btn-sm" href="/settings">Review</a>
+                  )
+                }
+              />
+            ) : (
+              <Banner
+                title={`${broken.length} connections need attention.`}
+                detail="Their balances may be out of date."
+                action={<a className="btn btn-secondary btn-sm" href="/settings">Review</a>}
+              />
+            )}
+          </div>
+        </section>
+      ) : null}
+
       <section className="sec is-strong b-nw">
         <div className="sec-m">
           <h2 className="lab">Net worth</h2>
@@ -209,32 +236,12 @@ export async function OverviewPage(c: C) {
         </div>
       </section>
 
-      {broken.length > 0 ? (
-        <section className="sec b-notice">
-          <div className="sec-m"><h2 className="lab">Notice</h2></div>
-          <div className="sec-b">
-            {broken.length === 1 ? (
-              <Banner
-                title={`${broken[0].institution_name ?? "A connection"} needs attention.`}
-                detail={`Its data was last updated ${broken[0].last_synced_at ? plainDate(new Date(String(broken[0].last_synced_at)).toISOString()) : "a while ago"}. Everything else is current.`}
-                action={
-                  broken[0].provider === "plaid" ? (
-                    <PlaidLinkButton connectionId={String(broken[0].id)} label="Reconnect" className="btn btn-secondary btn-sm" />
-                  ) : (
-                    <a className="btn btn-secondary btn-sm" href="/settings">Review</a>
-                  )
-                }
-              />
-            ) : (
-              <Banner
-                title={`${broken.length} connections need attention.`}
-                detail="Their balances may be out of date."
-                action={<a className="btn btn-secondary btn-sm" href="/settings">Review</a>}
-              />
-            )}
-          </div>
-        </section>
-      ) : null}
+      <section className="sec b-sum">
+        <div className="sec-m"><h2 className="lab">Summary</h2></div>
+        <div className="sec-b">
+          <dl className={figsColsClass}>{summaryTiles}</dl>
+        </div>
+      </section>
 
       {unreviewedCount > 0 ? (
         <section className={`sec b-col b-rev${colCls("rev")}`} id="attention">
@@ -269,59 +276,62 @@ export async function OverviewPage(c: C) {
         </section>
       ) : null}
 
-      <section className="sec b-sum">
-        <div className="sec-m"><h2 className="lab">Summary</h2></div>
-        <div className="sec-b">
-          <dl className={figsColsClass}>{summaryTiles}</dl>
-        </div>
-      </section>
+      {ov.upcoming_bills_14d.length > 0 ? (
+        <section className={`sec b-col b-bills${colCls("bills")}`}>
+          <div className="sec-m"><h2 className="lab">Ahead</h2></div>
+          <div className="sec-b">
+            <div className="sec-h">
+              <h2>Upcoming bills</h2>
+              <span className="meta bills-meta"><Amount value={Math.abs(upcomingTotal)} currency={cur} /> in the next 14 days</span>
+            </div>
+            <ul className="led">
+              {ov.upcoming_bills_14d.slice(0, 5).map((b) => (
+                <li key={`${b.merchant}-${b.predicted_next_date}`}>
+                  <div>
+                    <div className="t">{String(b.merchant)}</div>
+                    <div className="s">
+                      {plainDate(String(b.predicted_next_date))}
+                      {b.frequency ? ` · ${String(b.frequency).toLowerCase().replace("_", "-")}` : ""}
+                    </div>
+                  </div>
+                  <span className="amt">
+                    <Amount value={Math.abs(Number(b.average_amount))} currency={cur} />
+                    <small>est.</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="meta bills-foot"><Amount value={Math.abs(upcomingTotal)} currency={cur} /> in the next 14 days</p>
+          </div>
+        </section>
+      ) : null}
 
-      <section className="sec desk-hide b-acct">
-        <div className="sec-m"><h2 className="lab">Position</h2></div>
+      <section className={`sec b-col b-recent${colCls("recent")}`}>
+        <div className="sec-m"><h2 className="lab">Recent</h2></div>
         <div className="sec-b">
           <div className="sec-h">
-            <h2>Accounts</h2>
-            <CardLink href="/settings">Manage</CardLink>
+            <h2>Recent transactions</h2>
+            <CardLink href="/transactions">All<span className="nr-hide"> transactions</span></CardLink>
           </div>
-          {ACCOUNT_GROUPS.map(([label, types]) => {
-            const list = accounts.filter((a) => types.includes(String(a.type)) && !a.hidden);
-            if (!list.length) return null;
-            return (
-              <div key={label}>
-                <div className="gh">
-                  <span className="lab">{label}</span>
-                  <span className="tot"><Amount value={sumType(types)} currency={cur} /></span>
+          <ul className="led">
+            {recent.transactions.map((t) => (
+              <li key={String(t.id)} className={t.pending ? "tx is-pending" : undefined}>
+                <div>
+                  <div className="t">
+                    <span>{String(t.merchant)}</span>
+                    {t.pending ? <span className="badge badge-outline">Pending</span> : null}
+                  </div>
+                  <div className="s">
+                    <span>{plainDate(String(t.date))}</span>
+                    <CategoryChip category={t.category as string} />
+                  </div>
                 </div>
-                <ul className="led is-acct">
-                  {list.map((a) => {
-                    const stale = a.connection_status === "needs_reauth" || a.connection_status === "error";
-                    return (
-                      <li key={String(a.account_id)}>
-                        <a href={`/transactions?account=${a.account_id}`}>
-                          <div>
-                            <div className="t">
-                              <span>{String(a.name)}</span>
-                              {stale ? <span className="stale">Reconnect needed</span> : null}
-                            </div>
-                            <div className="s">
-                              {String(a.institution)} {mask(a.mask as string)}
-                            </div>
-                          </div>
-                          <span className={`amt${stale ? " is-stale" : ""}`}>
-                            <Amount value={Number(a.net_worth_contribution)} currency={String(a.currency ?? cur)} base={cur} />
-                          </span>
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-          <div className="grand">
-            <span className="lab">Net worth</span>
-            <span className="figure"><Amount value={nw.net_worth} currency={cur} /></span>
-          </div>
+                <span className="amt">
+                  <Money value={Number(t.amount)} currency={String(t.currency ?? cur)} base={cur} kind={t.is_transfer ? "transfer" : "auto"} />
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -386,61 +396,52 @@ export async function OverviewPage(c: C) {
         </div>
       </section>
 
-      {ov.upcoming_bills_14d.length > 0 ? (
-        <section className={`sec b-col b-bills${colCls("bills")}`}>
-          <div className="sec-m"><h2 className="lab">Ahead</h2></div>
-          <div className="sec-b">
-            <div className="sec-h">
-              <h2>Upcoming bills</h2>
-              <span className="meta"><Amount value={Math.abs(upcomingTotal)} currency={cur} /> in the next 14 days</span>
-            </div>
-            <ul className="led">
-              {ov.upcoming_bills_14d.slice(0, 5).map((b) => (
-                <li key={`${b.merchant}-${b.predicted_next_date}`}>
-                  <div>
-                    <div className="t">{String(b.merchant)}</div>
-                    <div className="s">
-                      {plainDate(String(b.predicted_next_date))}
-                      {b.frequency ? ` · ${String(b.frequency).toLowerCase().replace("_", "-")}` : ""}
-                    </div>
-                  </div>
-                  <span className="amt">
-                    <Amount value={Math.abs(Number(b.average_amount))} currency={cur} />
-                    <small>est.</small>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      ) : null}
-
-      <section className={`sec b-col b-recent${colCls("recent")}`}>
-        <div className="sec-m"><h2 className="lab">Recent</h2></div>
+      <section className="sec desk-hide b-acct">
+        <div className="sec-m"><h2 className="lab">Position</h2></div>
         <div className="sec-b">
           <div className="sec-h">
-            <h2>Recent transactions</h2>
-            <CardLink href="/transactions">All transactions</CardLink>
+            <h2>Accounts</h2>
+            <CardLink href="/settings">Manage</CardLink>
           </div>
-          <ul className="led">
-            {recent.transactions.map((t) => (
-              <li key={String(t.id)} className={t.pending ? "tx is-pending" : undefined}>
-                <div>
-                  <div className="t">
-                    <span>{String(t.merchant)}</span>
-                    {t.pending ? <span className="badge badge-outline">Pending</span> : null}
-                  </div>
-                  <div className="s">
-                    <span>{plainDate(String(t.date))}</span>
-                    <CategoryChip category={t.category as string} />
-                  </div>
+          {ACCOUNT_GROUPS.map(([label, types]) => {
+            const list = accounts.filter((a) => types.includes(String(a.type)) && !a.hidden);
+            if (!list.length) return null;
+            return (
+              <div key={label}>
+                <div className="gh">
+                  <span className="lab">{label}</span>
+                  <span className="tot"><Amount value={sumType(types)} currency={cur} /></span>
                 </div>
-                <span className="amt">
-                  <Money value={Number(t.amount)} currency={String(t.currency ?? cur)} base={cur} kind={t.is_transfer ? "transfer" : "auto"} />
-                </span>
-              </li>
-            ))}
-          </ul>
+                <ul className="led is-acct">
+                  {list.map((a) => {
+                    const stale = a.connection_status === "needs_reauth" || a.connection_status === "error";
+                    return (
+                      <li key={String(a.account_id)}>
+                        <a href={`/transactions?account=${a.account_id}`}>
+                          <div>
+                            <div className="t">
+                              <span>{String(a.name)}</span>
+                              {stale ? <span className="stale">Reconnect needed</span> : null}
+                            </div>
+                            <div className="s">
+                              {String(a.institution)} {mask(a.mask as string)}
+                            </div>
+                          </div>
+                          <span className={`amt${stale ? " is-stale" : ""}`}>
+                            <Amount value={Number(a.net_worth_contribution)} currency={String(a.currency ?? cur)} base={cur} />
+                          </span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+          <div className="grand">
+            <span className="lab">Net worth</span>
+            <span className="figure"><Amount value={nw.net_worth} currency={cur} /></span>
+          </div>
         </div>
       </section>
 

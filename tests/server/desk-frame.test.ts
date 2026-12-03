@@ -244,4 +244,20 @@ describe("Desk Overview grid", () => {
     assert.match(three, /b-col-first/);
     assert.equal(directOf(three), heroOf(three));
   });
+  it("appends today's live total when today's snapshot is missing (pushes, does not replace)", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const points = (html: string) => JSON.parse(/data-chart="([^"]*)"/.exec(html)?.[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&") ?? "[]") as [number, number | null, string, string][];
+    const before = points((await owner.req("/")).text);
+    const data = new DatabaseSync(dbFile);
+    let removed = 0;
+    try { removed = Number(data.prepare("delete from fin_balance_snapshots where date >= ?").run(today).changes); }
+    finally { data.close(); }
+    assert.ok(removed > 0, "demo data has a snapshot for today");
+    const html = (await owner.req("/")).text;
+    const after = points(html);
+    assert.equal(after.length, before.length, "one live point stands in for the removed snapshot");
+    assert.equal(after[after.length - 1][3].replace(/\s/g, ""), heroOf(html), "last point is the live total");
+    assert.equal(directOf(html), heroOf(html));
+    assert.notEqual(after[after.length - 2][2], after[after.length - 1][2], "the live point is its own day, after the last snapshot");
+  });
 });
