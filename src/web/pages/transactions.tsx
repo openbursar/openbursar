@@ -246,7 +246,7 @@ export async function TransactionsPage(c: C) {
             </div>
           </details>
         </nav>
-        <input className="in input-search" type="search" name="q" value={sp.q} placeholder="Search merchant, note or amount" data-ph-full="Search merchant, note or amount" data-ph-short="Search" aria-label="Search" />
+        <input className="in input-search" type="search" name="q" value={sp.q} placeholder="Search" data-ph-full="Search merchant, note or amount" data-ph-short="Search" aria-label="Search" />
         <span className="f-sep only-desktop" aria-hidden="true" />
         {sp.account ? (
           <a className="f-tok" href={allHref} aria-label={`Remove filter: ${acct ? `Account ${String(acct.name)}` : "Unknown account"}`}>

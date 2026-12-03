@@ -382,6 +382,17 @@ describe("Desk Investments", () => {
     assert.match(m, /<h1[^>]*>Investments<\/h1>/);
   });
 
+  it("shows a provider cash position (CUR:XXX) as CASH with the currency's name, no quantity and no gain", async () => {
+    const m = await main();
+    assert.doesNotMatch(m, /CUR:/);
+    const row = /<tr[^>]*>(?:(?!<\/tr>)[\s\S])*iv-tk">CASH<[\s\S]*?<\/tr>/.exec(m)?.[0];
+    assert.ok(row, "a CASH row");
+    assert.match(row, /iv-nm">U\.S\. dollar</);
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => strip(c[1]));
+    assert.equal(cells[1], "—", "quantity");
+    assert.equal(cells[4], "—", "gain");
+  });
+
   it("finds the household-local year start, not the UTC one", async () => {
     const { localYearStart } = await import("../../lib/format");
     const t = new Date("2027-01-01T03:00:00Z"); // still Dec 31 in Los Angeles, already 2027 in UTC and Tokyo
@@ -570,6 +581,17 @@ describe("Desk Spending", () => {
     assert.match(m, /href="\/spending\?period=year"/);
     const step = /<nav class="sp-step"[\s\S]*?<\/nav>/.exec(m)?.[0] ?? "";
     assert.match(step, /is-off/);
+  });
+
+  it("uncategorized spending is a plain Uncategorized row, not the review chip", async () => {
+    const d = new DatabaseSync(dbFile);
+    try { d.exec("update fin_transactions set category_user = null, category_rule = null, category_provider = null where id = (select id from fin_transactions where amount_cents < 0 and date >= date('now','-20 days') limit 1)"); } finally { d.close(); }
+    const m = await main("/spending?period=3m");
+    const cats = m.slice(m.indexOf("sp-cats"), m.indexOf("sp-total"));
+    const row = /<a[^>]*category=UNCATEGORIZED[\s\S]*?<\/a>/.exec(cats)?.[0];
+    assert.ok(row, "an uncategorized row");
+    assert.ok(strip(row).startsWith("Uncategorized"));
+    assert.doesNotMatch(row, /chip-uncat|Needs a category/);
   });
 
   it("category rows link to Transactions with the category and the period's dates", async () => {

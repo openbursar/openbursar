@@ -177,6 +177,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .chip { display:inline-flex; align-items:center; gap:9px; font-size:13px; line-height:1.3; color:var(--text); }
 .dot { width:10px; height:10px; border-radius:0; flex:none; background:var(--c, var(--chart-other)); }
 .dot-none { background:transparent; box-shadow:inset 0 0 0 1.5px var(--text-3); }
+.dot-uncat { background:var(--text-3); }
 .chip-uncat { font-family:var(--font-display); font-style:italic; color:var(--gold-text); }
 
 /* ---------- banner ---------- */

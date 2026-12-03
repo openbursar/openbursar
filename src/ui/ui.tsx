@@ -348,6 +348,25 @@ export function isCashPosition(r: Record<string, unknown>): boolean {
   return type === "cash" || ticker.startsWith("CUR:") || ticker === "$";
 }
 
+/** Sentence-case currency name ("U.S. dollar", "Canadian dollar"); falls back to the code. */
+export function currencyName(code: string): string {
+  const c = code.toUpperCase();
+  if (c === "USD") return "U.S. dollar";
+  let n = c;
+  try { n = new Intl.DisplayNames("en", { type: "currency" }).of(c) ?? c; } catch { /* unknown code */ }
+  const w = n.split(" ");
+  if (w.length > 1) w[w.length - 1] = w[w.length - 1].toLowerCase();
+  return w.join(" ");
+}
+
+/** Display-only ticker and name of a holding: a provider cash code "CUR:XXX" renders as CASH + the currency's name. Stored data is untouched. */
+export function holdingLabel(r: Record<string, unknown>): { ticker: string; name: string; cash: boolean } {
+  const raw = String(r.ticker ?? "");
+  const m = /^CUR:([A-Za-z]{3})$/.exec(raw);
+  if (m) return { ticker: "CASH", name: currencyName(m[1]), cash: true };
+  return { ticker: raw || "—", name: String(r.security ?? ""), cash: isCashPosition(r) };
+}
+
 const DAY_MS = 86_400_000;
 
 function localYmd(d: Date, timeZone: string): string {
