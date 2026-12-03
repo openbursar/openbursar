@@ -421,7 +421,7 @@ describe("Desk Investments", () => {
     const m = await main();
     const ch = changeOf(m);
     assert.ok(ch, "figure present");
-    assert.match(ch!.sub, /includes deposits, withdrawals and account changes$/);
+    assert.match(ch!.sub, /including transfers and account changes$/);
     assert.doesNotMatch(m, />Today</);
     // live total minus the last snapshot dated before today (not last-minus-previous snapshot)
     const total = Number(/class="figure hero-fig[^"]*" title="([\d.]+)"/.exec(m)?.[1]);

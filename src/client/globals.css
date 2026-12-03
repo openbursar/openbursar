@@ -1344,7 +1344,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .desk-only, .iv-rng { display:none; }
 /* DOM order is the reading order below 1100px (allocation, holdings, activity); the desk grid places the cells explicitly */
 .iv-grid { display:flex; flex-direction:column; }
-.iv-top .said, .iv-figs .sub { text-wrap:balance; }
+.iv-top .said { text-wrap:balance; }
 @media (min-width:1100px) {
   .desk-only { display:block; }
   .iv-rng { display:flex; }
@@ -1364,7 +1364,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .iv-top .iv-figs > :first-child { border-top:1px solid var(--rs); }
   .iv-top .iv-figs dt { min-height:0; }
   .iv-top .iv-figs dd { font-size:20px; text-align:right; margin:0; }
-  .iv-top .iv-figs dd.sub { grid-column:2; margin-top:3px; font-size:12.5px; }
+  .iv-top .iv-figs dd.sub { grid-column:1 / -1; margin-top:3px; font-size:12.5px; text-align:right; max-width:none; text-wrap:nowrap; }
   .iv-top .iv-rng { grid-column:3; grid-row:1; justify-self:end; }
   .iv-top .hero-chart { grid-column:3; grid-row:2 / -1; margin-top:8px; display:flex; flex-direction:column; min-width:0; }
   .iv-top .hero-chart > .iv-legend { order:-1; margin:0 0 6px; }

@@ -194,7 +194,7 @@ export async function InvestmentsPage(c: C) {
               <div className="desk-only">
                 <dt className="lab">Change since {plainDate(baseSnap.date, { today })}</dt>
                 <dd className={gainToneClass(snapGain.tone)}>{snapGain.text}</dd>
-                <dd className="sub">{snapPct != null ? `${percent(snapPct, { sign: true, digits: 2 })}, ` : ""}includes deposits, withdrawals and account changes</dd>
+                <dd className="sub">{snapPct != null ? `${percent(snapPct, { sign: true, digits: 2 })}, ` : ""}including transfers and account changes</dd>
               </div>
             ) : null}
             <div className="desk-only">
