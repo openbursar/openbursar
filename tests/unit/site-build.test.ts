@@ -209,7 +209,7 @@ describe("renderGuideArticle & markdown helpers", () => {
       /requires non-empty alt text/
     );
 
-    // Non-link external image URLs (figure, .g-shot, inline) fail the build
+    // Non-link external image URLs (figure, .g-shot, inline, angle-bracket, http://, //) fail the build
     assert.throws(
       () =>
         renderGuideArticle({
@@ -222,7 +222,7 @@ describe("renderGuideArticle & markdown helpers", () => {
       () =>
         renderGuideArticle({
           meta: { slug: "ext-shot", title: "Ext Shot" },
-          body: '![Hotlink](https://example.com/pic.png "Caption")\n<!-- shot source="Cloudflare" checked="2026-12-02" -->',
+          body: '![Hotlink](http://example.com/pic.png "Caption")\n<!-- shot source="Cloudflare" checked="2026-12-02" -->',
         }),
       /external image URLs are not allowed/
     );
@@ -230,9 +230,43 @@ describe("renderGuideArticle & markdown helpers", () => {
       () =>
         renderGuideArticle({
           meta: { slug: "ext-inline", title: "Ext Inline" },
-          body: "See ![Hotlink](https://example.com/pic.png) here.",
+          body: "See ![Hotlink](//example.com/pic.png) here.",
         }),
       /external image URLs are not allowed/
+    );
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "ext-angle-inline", title: "Ext Angle Inline" },
+          body: "See ![Hotlink](<https://example.com/pic.png>) here.",
+        }),
+      /external image URLs are not allowed/
+    );
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "inline-empty-alt", title: "Inline Empty Alt" },
+          body: "Click [![](<https://deploy.workers.cloudflare.com/button>)](<https://example.com/go>) now.",
+        }),
+      /requires non-empty alt text/
+    );
+    assert.throws(
+      () =>
+        renderGuideArticle({
+          meta: { slug: "unsafe-fig", title: "Unsafe Fig" },
+          body: "![Bad](<javascript:alert(1)>)",
+        }),
+      /unsafe image URL scheme/
+    );
+
+    // Angle-bracket external image link inline renders as Statement primary button without corrupting URLs
+    const angleHtml = renderGuideArticle({
+      meta: { slug: "angle-cta", title: "Angle CTA" },
+      body: "Click [![Deploy](<https://deploy.workers.cloudflare.com/button>)](<https://example.com/go>) now.",
+    });
+    assert.match(
+      angleHtml,
+      /Click <a class="s-btn s-btn-primary g-cta-inline" href="https:\/\/example\.com\/go" target="_blank" rel="noopener noreferrer">Deploy<\/a> now\./
     );
   });
 });

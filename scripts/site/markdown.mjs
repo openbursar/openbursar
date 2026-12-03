@@ -146,15 +146,17 @@ export function rewriteHref(rawHref, guideSlugs = new Map()) {
   return `https://github.com/openbursar/openbursar/blob/main/docs/${cleanFile}${hash}`;
 }
 
+const UNSAFE_SCHEME_RE = /^(?:javascript|data|vbscript):/i;
+
 function isExternalImageUrl(url) {
   return /^(?:https?:|\/\/)/i.test(String(url || "").trim());
 }
 
 function sanitizeLinkHref(rawHref, guideSlugs) {
   const trimmed = String(rawHref || "").trim();
-  if (/^(?:javascript|data|vbscript):/i.test(trimmed)) return "#";
+  if (UNSAFE_SCHEME_RE.test(trimmed)) return "#";
   const rewritten = rewriteHref(trimmed, guideSlugs);
-  return /^(?:https?:|mailto:|#|\/(?!\/))/i.test(rewritten) ? rewritten : "#";
+  return /^(?:https?:|mailto:|#|\/(?![/\\]))/i.test(rewritten) ? rewritten : "#";
 }
 
 function renderExternalCtaAnchor({ alt, href, guideSlugs, shotCtx, inline = false }) {
@@ -182,13 +184,7 @@ export function renderInline(text, guideSlugs = new Map(), shotCtx = null) {
   // 1. Inline code spans (backticks)
   let s = text.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
 
-  // 2. Autolinks <https://...> or <http://...>
-  s = s.replace(/<(https?:\/\/[^>\s]+)>/g, (_, url) => {
-    const safeUrl = escapeHtml(url);
-    return stash(`<a href="${safeUrl}">${safeUrl}</a>`);
-  });
-
-  // 3. Markdown image links [![alt](imgUrl)](href)
+  // 2. Markdown image links [![alt](imgUrl)](href)
   // External image links become our primary Statement button (no third-party image requests).
   s = s.replace(
     /\[!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g,
@@ -200,7 +196,7 @@ export function renderInline(text, guideSlugs = new Map(), shotCtx = null) {
       }
       const safeHref = sanitizeLinkHref(href, guideSlugs);
       const extAttrs = /^https?:/i.test(safeHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
-      if (/^(?:javascript|data|vbscript):/i.test(imgUrl) || !imgUrl) {
+      if (UNSAFE_SCHEME_RE.test(imgUrl) || !imgUrl) {
         return stash(`<a href="${escapeHtml(safeHref)}"${extAttrs}>${escapeHtml(alt)}</a>`);
       }
       return stash(
@@ -209,7 +205,7 @@ export function renderInline(text, guideSlugs = new Map(), shotCtx = null) {
     }
   );
 
-  // 4. Inline images ![alt](imgUrl) — refuse external image URLs so nothing hotlinks by accident
+  // 3. Inline images ![alt](imgUrl) — refuse external image URLs so nothing hotlinks by accident
   s = s.replace(
     /!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*\)/g,
     (_, alt, rawImgUrl) => {
@@ -221,14 +217,14 @@ export function renderInline(text, guideSlugs = new Map(), shotCtx = null) {
         );
         return stash("");
       }
-      if (/^(?:javascript|data|vbscript):/i.test(imgUrl) || !imgUrl) {
+      if (UNSAFE_SCHEME_RE.test(imgUrl) || !imgUrl) {
         return stash(escapeHtml(alt));
       }
       return stash(`<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`);
     }
   );
 
-  // 5. Markdown links [text](url)
+  // 4. Markdown links [text](url)
   s = s.replace(/\[([^\]]+)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (_, label, rawUrl) => {
     const url = rawUrl.startsWith("<") && rawUrl.endsWith(">") ? rawUrl.slice(1, -1) : rawUrl;
     const rewritten = rewriteHref(url, guideSlugs);
@@ -241,6 +237,12 @@ export function renderInline(text, guideSlugs = new Map(), shotCtx = null) {
     }
     const renderedLabel = renderInlineFormatting(effectiveLabel);
     return stash(`<a href="${escapeHtml(rewritten)}">${renderedLabel}</a>`);
+  });
+
+  // 5. Autolinks <https://...> or <http://...> (after Markdown links/images so <url> targets stay intact)
+  s = s.replace(/<(https?:\/\/[^>\s]+)>/g, (_, url) => {
+    const safeUrl = escapeHtml(url);
+    return stash(`<a href="${safeUrl}">${safeUrl}</a>`);
   });
 
   // 6. Escape remaining HTML and apply bold/italic
@@ -479,7 +481,7 @@ function parseBlocks(lines) {
     if (imgMatch) {
       const alt = imgMatch[1];
       const rawSrc = imgMatch[2];
-      const src = rawSrc.startsWith("<") && rawSrc.endsWith(">") ? rawSrc.slice(1, -1) : rawSrc;
+      const src = (rawSrc.startsWith("<") && rawSrc.endsWith(">") ? rawSrc.slice(1, -1) : rawSrc).trim();
       const rawTitle = imgMatch[3] ?? imgMatch[4] ?? "";
       const caption = unescapeTitle(rawTitle);
 
@@ -640,6 +642,8 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
   if (block.attrError) errors.push(block.attrError);
   if (isExternalImageUrl(block.src)) {
     errors.push("external image URLs are not allowed on the site; commit local assets under docs/screenshots/guides/");
+  } else if (UNSAFE_SCHEME_RE.test(block.src.trim())) {
+    errors.push("unsafe image URL scheme is not allowed");
   }
   if (!block.alt.trim()) errors.push("missing alt text");
   if (!block.caption.trim()) errors.push("missing caption title");
@@ -726,6 +730,10 @@ function renderImageBlock(block, guideSlugs, shotCtx) {
     shotCtx.recordError(
       `${guideLabel} (${block.src}): external image URLs are not allowed on the site; commit local assets under docs/screenshots/guides/`
     );
+    return "";
+  }
+  if (UNSAFE_SCHEME_RE.test(block.src.trim())) {
+    shotCtx.recordError(`${guideLabel} (${block.src}): unsafe image URL scheme is not allowed`);
     return "";
   }
   const resolved = shotCtx.resolveImage ? shotCtx.resolveImage({ src: block.src }) : null;
