@@ -473,3 +473,56 @@ describe("Desk Investments", () => {
     assert.equal(divFigure(await main()), "—");
   });
 });
+
+describe("Desk Spending", () => {
+  const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const main = async (p = "/spending") => { const h = (await owner.req(p)).text; return h.slice(h.indexOf('id="main"')); };
+
+  it("keeps DOM order = reading order: figures, category, trend, merchants, recurring", async () => {
+    const m = await main();
+    const at = ["sec is-strong sp-top", "sp-grid", "sec sp-cat", "sec sp-trend", "sec sp-merchants", "sec sp-rec"].map((c) => m.indexOf(c));
+    assert.ok(at.every((i) => i >= 0), `all blocks present: ${at}`);
+    assert.deepEqual([...at].sort((a, b) => a - b), at);
+  });
+
+  it("page head carries the period label with the real dates, and no second rule class", async () => {
+    const m = await main("/spending?days=90");
+    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 90 days · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
+    assert.match(m, /<h1[^>]*>Spending<\/h1>/);
+  });
+
+  it("the headline equals the category total", async () => {
+    const m = await main();
+    const hero = strip(/class="figure hero-fig[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(m)?.[1]).replace(/[^\d]/g, "");
+    const tot = strip(/class="sp-total"[\s\S]*?class="sp-amt">([\s\S]*?)<\/span>/.exec(m)?.[1]).replace(/\.\d+$/, "").replace(/[^\d]/g, "");
+    assert.equal(tot, hero);
+  });
+
+  it("Recurring shows the per-month line only for bills that are not monthly", async () => {
+    const m = await main();
+    const rec = m.slice(m.indexOf("sec sp-rec"));
+    const items = rec.split("<li").slice(1).map((li) => li.slice(0, li.indexOf("</li>")));
+    assert.ok(items.length > 0);
+    for (const li of items) {
+      const freq = /class="s">\s*([a-z-]+)/.exec(li)?.[1];
+      assert.equal(/\/ mo/.test(li), freq !== "monthly", `${freq}`);
+    }
+  });
+
+  it("with no spending in the period the page shows the empty state, without the grid", async () => {
+    const d = new DatabaseSync(dbFile);
+    try { d.exec("update fin_transactions set date = '2000-01-01'"); } finally { d.close(); }
+    const m = await main();
+    assert.match(m, /No spending in this period\./);
+    assert.doesNotMatch(m, /Connect account/);
+    assert.doesNotMatch(m, /sp-grid/);
+  });
+
+  it("with no accounts at all the empty state offers Connect account", async () => {
+    const d = new DatabaseSync(dbFile);
+    try { d.exec("pragma foreign_keys = off; delete from fin_transactions; delete from fin_accounts"); } finally { d.close(); }
+    const m = await main();
+    assert.match(m, /Nothing to add up yet/);
+    assert.match(m, /Connect account/);
+  });
+});
