@@ -382,6 +382,7 @@ export async function OverviewPage(c: C) {
                   label="This month"
                   xDays
                   xTicks={4}
+                  xTicksNarrow={3}
                   series={pace.current.map((p) => ({ date: `${today.slice(0, 8)}${String(p.d).padStart(2, "0")}`, value: p.value }))}
                   compare={
                     pace.hasTypical

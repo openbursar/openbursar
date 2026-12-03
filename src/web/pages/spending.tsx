@@ -272,7 +272,8 @@ export async function SpendingPage(c: C) {
                   currency={cur}
                   label={per.isCurrent ? "This month" : monthName(per.ym)}
                   xDays
-                  xTicks={3}
+                  xTicks={4}
+                  xTicksNarrow={3}
                   series={pace.current.map((p) => ({ date: dayDate(p.d), value: p.value }))}
                   compare={
                     hasTypical

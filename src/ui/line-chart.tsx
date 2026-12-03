@@ -138,8 +138,8 @@ export function buildXAxisTicks(
   return out;
 }
 
-export function LineChart({ series, compare, label, height = 180, fromZero = false, currency = "USD", xDays = false, xTicks = 6, tone = "series", format = "money" }: {
-  series: Pt[]; compare?: { name: string; points: Pt[] }; label: string; height?: number; fromZero?: boolean; currency?: string; xDays?: boolean; xTicks?: number; tone?: "series" | "ink"; format?: "money" | "percent";
+export function LineChart({ series, compare, label, height = 180, fromZero = false, currency = "USD", xDays = false, xTicks = 6, xTicksNarrow, tone = "series", format = "money" }: {
+  series: Pt[]; compare?: { name: string; points: Pt[] }; label: string; height?: number; fromZero?: boolean; currency?: string; xDays?: boolean; xTicks?: number; xTicksNarrow?: number; tone?: "series" | "ink"; format?: "money" | "percent";
 }) {
   const all = [...series.map((p) => p.value), ...(compare?.points.map((p) => p.value) ?? [])];
   let minVal = all.length ? Math.min(...all) : 0;
@@ -159,6 +159,7 @@ export function LineChart({ series, compare, label, height = 180, fromZero = fal
   const last = series[series.length - 1];
   const dates = (series.length >= (compare?.points.length ?? 0) ? series : compare!.points).map((p) => p.date);
   const xTickItems = buildXAxisTicks(dates, { xDays, xTicks });
+  const xTickNarrow = xTicksNarrow ? buildXAxisTicks(dates, { xDays, xTicks: xTicksNarrow }) : null;
   const keys = [label, ...(compare ? [compare.name] : [])];
   const fmtVal = (v: number) => (format === "percent" ? percent(v, { sign: true, digits: 1 }) : moneyWhole(v, { currency }));
   const data = dates.map((d, i) => [
@@ -198,9 +199,14 @@ export function LineChart({ series, compare, label, height = 180, fromZero = fal
         <span className="hover-dot" hidden />
         <div className="tooltip" hidden />
       </div>
-      <div className="chart-x thin">
+      <div className={xTickNarrow ? "chart-x thin chart-x-wide" : "chart-x thin"}>
         {xTickItems.map((t) => <span key={t.index} style={{ left: `${x(t.index)}%` }}>{t.label}</span>)}
       </div>
+      {xTickNarrow ? (
+        <div className="chart-x thin chart-x-narrow">
+          {xTickNarrow.map((t) => <span key={t.index} style={{ left: `${x(t.index)}%` }}>{t.label}</span>)}
+        </div>
+      ) : null}
     </figure>
   );
 }

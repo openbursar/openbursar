@@ -566,6 +566,12 @@ async function main() {
     const onlyScreen = process.env.OB_SHOT_ONLY || "";
     const onlyProfile = process.env.OB_SHOT_PROFILE || "";
     const partial = Boolean(onlyScreen || onlyProfile);
+    if (onlyScreen && !allScreens.some((sc) => sc.name === onlyScreen)) {
+      console.warn(`warning: OB_SHOT_ONLY="${onlyScreen}" matches no screen (${allScreens.map((sc) => sc.name).join(", ")}); nothing will be captured`);
+    }
+    if (onlyProfile && !profiles.some((pr) => pr.name === onlyProfile)) {
+      console.warn(`warning: OB_SHOT_PROFILE="${onlyProfile}" matches no profile (${profiles.map((pr) => pr.name).join(", ")}); nothing will be captured`);
+    }
     const themes = ["light", "dark"];
     const useCwebp = hasCwebp();
 
