@@ -6,7 +6,7 @@ import { localDate, prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
 import { alignBenchmarkComparison } from "../../ui/benchmark";
 import { formatSinceMonth, InvestmentsChart } from "../../ui/benchmark-chart";
-import { Amount, EmptyState, formatGainLoss, heroSizeClass, isCashPosition, PageHead, summarizePortfolioTotals } from "../../ui/ui";
+import { Amount, EmptyState, formatGainLoss, heroSizeClass, holdingLabel, PageHead, summarizePortfolioTotals } from "../../ui/ui";
 
 const SLOT: Record<string, number> = { equity: 1, etf: 2, "mutual fund": 3, "fixed income": 4, cash: 5, cryptocurrency: 6 };
 const CLASS: Record<string, string> = {
@@ -289,13 +289,14 @@ export async function InvestmentsPage(c: C) {
                         <td />
                       </tr>
                       {grp.rows.map((r, i) => {
-                        const gain = r.unrealized_gain == null ? null : Number(r.unrealized_gain);
-                        const cash = isCashPosition(r);
+                        const hl = holdingLabel(r);
+                        const cash = hl.cash;
+                        const gain = cash || r.unrealized_gain == null ? null : Number(r.unrealized_gain);
                         return (
                           <tr key={`${grp.id}-${i}`}>
                             <td>
-                              <span className="iv-tk">{String(r.ticker || "—")}</span>
-                              <span className="iv-nm">{String(r.security ?? "")}</span>
+                              <span className="iv-tk">{hl.ticker}</span>
+                              <span className="iv-nm">{hl.name}</span>
                             </td>
                             <td className="r am">
                               {!cash && r.quantity != null ? Number(r.quantity).toLocaleString("en-US", { maximumFractionDigits: 4 }) : "—"}
@@ -333,18 +334,19 @@ export async function InvestmentsPage(c: C) {
                 </div>
                 <ul className="iv-hl">
                   {grp.rows.map((r, i) => {
-                    const gain = r.unrealized_gain == null ? null : Number(r.unrealized_gain);
-                    const cash = isCashPosition(r);
+                    const hl = holdingLabel(r);
+                    const cash = hl.cash;
+                    const gain = cash || r.unrealized_gain == null ? null : Number(r.unrealized_gain);
                     const qty = !cash && r.quantity != null ? Number(r.quantity).toLocaleString("en-US", { maximumFractionDigits: 4 }) : null;
                     return (
                       <li key={`${grp.id}-p-${i}`}>
                         <span className="iv-a">
-                          <b>{String(r.ticker || "—")}</b>
+                          <b>{hl.ticker}</b>
                           <i>{percent(Number(r.allocation_pct), { digits: 0 })}</i>
                         </span>
                         <span className="iv-v"><Amount value={Number(r.value)} currency={cur} /></span>
                         <span className="iv-b">
-                          <em>{String(r.security || r.ticker || "—")}</em>
+                          <em>{hl.name || hl.ticker}</em>
                           {qty != null ? <s>{qty} sh</s> : null}
                         </span>
                         <span className="iv-g">{renderGainCell(gain, cur)}</span>
@@ -379,7 +381,7 @@ export async function InvestmentsPage(c: C) {
               {act.activity.map((a) => {
                 const title = a.description
                   ? String(a.description)
-                  : [a.type ? String(a.type) : null, a.ticker ? String(a.ticker) : null].filter(Boolean).join(" ") || "Activity";
+                  : [a.type ? String(a.type) : null, a.ticker ? holdingLabel({ ticker: a.ticker }).ticker : null].filter(Boolean).join(" ") || "Activity";
                 return (
                   <li key={String(a.id)}>
                     <div>

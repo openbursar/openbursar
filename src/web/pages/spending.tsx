@@ -221,14 +221,16 @@ export async function SpendingPage(c: C) {
               const cell = isMonth
                 ? hasTypical ? againstTypical(v, typPer(key), cur, noTypical(key)) : null
                 : prevBy.has(key) ? { ...formatSpendingDelta(v - prevBy.get(key)!, cur), cls: "" } : { text: "New", cls: "sp-new" };
-              const color = categoryColor(key) ?? "var(--chart-other)";
+              const color = key === "UNCATEGORIZED" ? "var(--text-3)" : categoryColor(key) ?? "var(--chart-other)";
               return (
                 <a
                   key={key}
                   className="sp-row"
                   href={`/transactions?category=${encodeURIComponent(key)}&from=${start}&to=${end}`}
                 >
-                  <span className="sp-n"><CategoryChip category={key} /></span>
+                  <span className="sp-n">
+                    {key === "UNCATEGORIZED" ? <span className="chip"><span className="dot dot-uncat" />Uncategorized</span> : <CategoryChip category={key} />}
+                  </span>
                   <span className="sp-bar"><i style={{ width: `${(v / max) * 100}%`, background: color }} /></span>
                   <span className="sp-pct num">{percent((v / spent) * 100, { digits: 0 })}</span>
                   <span className="sp-amt"><Amount value={v} currency={cur} /></span>
