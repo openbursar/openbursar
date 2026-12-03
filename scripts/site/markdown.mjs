@@ -622,13 +622,24 @@ function renderShotBlock(block, guideSlugs, shotCtx) {
 
 function renderImageBlock(block, guideSlugs, shotCtx) {
   const resolved = shotCtx.resolveImage ? shotCtx.resolveImage({ src: block.src }) : null;
-  const imgSrc = resolved?.href ?? block.src;
+  const pngHref = resolved?.pngHref ?? resolved?.href ?? block.src;
+  const webpHref = resolved?.webpHref ?? "";
+  const styleAttr = resolved?.cssWidth ? ` style="--fig-w:${resolved.cssWidth}px"` : "";
   const dimsAttrs =
     resolved?.cssWidth && resolved?.cssHeight ? ` width="${resolved.cssWidth}" height="${resolved.cssHeight}"` : "";
+  const sourceTag = webpHref ? `<source type="image/webp" srcset="${escapeHtml(webpHref)}">` : "";
+  const imgTag = `<img src="${escapeHtml(pngHref)}"${dimsAttrs} alt="${escapeHtml(block.alt)}" loading="lazy" decoding="async">`;
+  const pictureHtml = `<picture>${sourceTag}${imgTag}</picture>`;
   const capHtml = block.caption.trim()
-    ? `<figcaption>${renderInline(block.caption.trim(), guideSlugs)}</figcaption>`
+    ? `<figcaption class="g-fig-cap">${renderInline(block.caption.trim(), guideSlugs)}</figcaption>`
     : "";
-  return `<figure class="g-fig"><img src="${escapeHtml(imgSrc)}"${dimsAttrs} alt="${escapeHtml(block.alt)}" loading="lazy" decoding="async">${capHtml}</figure>`;
+  return [
+    `<figure class="g-fig"${styleAttr}>`,
+    `<div class="g-fig-src">OpenBursar</div>`,
+    `<a class="g-fig-view" href="${escapeHtml(pngHref)}" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size image">${pictureHtml}</a>`,
+    capHtml,
+    `</figure>`,
+  ].join("");
 }
 
 function renderBlock(block, guideSlugs, headingCounts, shotCtx, topLevel = false) {
