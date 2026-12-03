@@ -361,42 +361,115 @@ describe("Desk Transactions", () => {
 describe("Desk Investments", () => {
   const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
   const main = async (p = "/investments") => { const h = (await owner.req(p)).text; return h.slice(h.indexOf('id="main"')); };
+  const dollars = (t: string | undefined) => Number(strip(t).replace(/[^\d.−-]/g, "").replace("−", "-"));
+  const divFigure = (m: string) => strip(new RegExp("Dividends this year</dt><dd>([\\s\\S]*?)</dd>").exec(m)?.[1]);
+  const changeOf = (m: string) => {
+    const g = /Change since ([^<]*)<\/dt><dd[^>]*>([\s\S]*?)<\/dd><dd class="sub">([\s\S]*?)<\/dd>/.exec(m);
+    return g ? { since: g[1], amount: dollars(g[2]), sub: strip(g[3]) } : null;
+  };
+  const chartPoints = (m: string) => {
+    const raw = /data-chart="([^"]*)"/.exec(m)?.[1] ?? "[]";
+    return JSON.parse(raw.replace(/&quot;/g, '"').replace(/&amp;/g, "&")) as unknown[][];
+  };
+  const withDb = <T,>(f: (d: DatabaseSync) => T): T => { const d = new DatabaseSync(dbFile); try { return f(d); } finally { d.close(); } };
+  const iso = (offset = 0) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
 
-  it("lays out the hero row, then Holdings before Allocation and Activity", async () => {
+  it("lays out the hero row, then Allocation, Holdings and Activity in reading order", async () => {
     const m = await main();
     for (const c of ["sec is-strong iv-top", "iv-figs", "iv-grid", "iv-holdings", "iv-mix", "iv-act"]) assert.ok(m.includes(c), c);
-    assert.ok(m.indexOf("iv-holdings") < m.indexOf("iv-mix") && m.indexOf("iv-mix") < m.indexOf("iv-act"));
+    assert.ok(m.indexOf("iv-mix") < m.indexOf("iv-holdings") && m.indexOf("iv-holdings") < m.indexOf("iv-act"), "DOM order = visual order below 1100px");
     assert.match(m, /class="lab page-eyebrow"[^>]*>Holdings as of /);
     assert.match(m, /<h1[^>]*>Investments<\/h1>/);
   });
 
-  it("dividends this year is the sum of this year's dividend rows", async () => {
-    const data = new DatabaseSync(dbFile, { readOnly: true });
-    let want: number;
-    try {
-      const year = `${new Date().getUTCFullYear()}-01-01`;
-      want = (data.prepare("select coalesce(sum(amount_cents),0) as t from fin_investment_transactions where date >= ? and lower(coalesce(subtype,'')) like '%dividend%' and lower(coalesce(subtype,'')) not like '%reinvest%'").get(year) as { t: number }).t / 100;
-    } finally { data.close(); }
-    const m = await main();
-    const got = strip(new RegExp('Dividends this year</dt><dd>([\\s\\S]*?)</dd>').exec(m)?.[1]);
-    assert.equal(Number(got.replace(/[^\d.]/g, "")), Math.round(want));
+  it("finds the household-local year start, not the UTC one", async () => {
+    const { localYearStart } = await import("../../lib/format");
+    const t = new Date("2027-01-01T03:00:00Z"); // still Dec 31 in Los Angeles, already 2027 in UTC and Tokyo
+    assert.equal(localYearStart("UTC", t), "2027-01-01");
+    assert.equal(localYearStart("America/Los_Angeles", t), "2026-01-01");
+    assert.equal(localYearStart("Asia/Tokyo", new Date("2026-12-31T20:00:00Z")), "2027-01-01");
+    assert.equal(localYearStart("America/Los_Angeles", new Date("2026-12-31T20:00:00Z")), "2026-01-01");
   });
 
-  it("labels the snapshot change honestly", async () => {
+  it("dividends this year counts visible base-currency dividends of this year only", async () => {
+    const before = dollars(divFigure(await main()));
+    assert.ok(before > 0);
+    const year = new Date().getUTCFullYear();
+    withDb((d) => {
+      const conn = (d.prepare("select id from fin_connections limit 1").get() as { id: string }).id;
+      const acct = (name: string, hidden: number, cur: string) => {
+        const id = `t-${name}`;
+        d.prepare("insert into fin_accounts (id, connection_id, external_id, name, type, currency, hidden) values (?, ?, ?, ?, 'investment', ?, ?)").run(id, conn, id, name, cur, hidden);
+        return id;
+      };
+      const hidden = acct("hidden-brokerage", 1, "USD"), euro = acct("euro-brokerage", 0, "EUR");
+      const visible = (d.prepare("select id from fin_accounts where type = 'investment' and not hidden and currency = 'USD' and id not like 't-%' limit 1").get() as { id: string }).id;
+      let n = 0;
+      const tx = (acctId: string, date: string, subtype: string, cents: number, cur: string) =>
+        d.prepare("insert into fin_investment_transactions (connection_id, external_id, account_id, date, type, subtype, amount_cents, currency) values (?, ?, ?, ?, 'cash', ?, ?, ?)").run(conn, `t-${++n}`, acctId, date, subtype, cents, cur);
+      tx(hidden, iso(), "dividend", 900_000, "USD");            // hidden account: excluded
+      tx(euro, iso(), "dividend", 800_000, "EUR");              // foreign-currency account: excluded
+      tx(visible, iso(), "dividend", 700_000, "EUR");           // foreign-currency row in a visible account: excluded
+      tx(visible, iso(), "dividend reinvestment", 600_000, "USD"); // reinvestment leg: not counted again
+      tx(visible, `${year - 1}-12-31`, "dividend", 500_000, "USD"); // last year: excluded
+      tx(visible, iso(), "dividend", 100_000, "USD");           // counted: $1,000
+    });
+    assert.equal(dollars(divFigure(await main())), before + 1000);
+  });
+
+  it("labels the change since the last snapshot before today honestly", async () => {
     const m = await main();
-    assert.match(strip(/Change since [A-Z][a-z]{2} \d+/.exec(m)?.[0]), /^Change since /);
-    assert.match(m, /includes deposits/);
+    const ch = changeOf(m);
+    assert.ok(ch, "figure present");
+    assert.match(ch!.sub, /includes deposits, withdrawals and account changes$/);
     assert.doesNotMatch(m, />Today</);
+    // live total minus the last snapshot dated before today (not last-minus-previous snapshot)
+    const total = Number(/class="figure hero-fig[^"]*" title="([\d.]+)"/.exec(m)?.[1]);
+    const { base, day } = withDb((d) => {
+      const rows = d.prepare("select date, sum(value) as v from agent_portfolio_value_daily group by date order by date desc").all() as { date: string; v: number }[];
+      const b = rows.find((r) => r.date < iso())!;
+      d.prepare("update fin_holding_snapshots set value_cents = value_cents - 123400 where date = ? and (account_id, security_id) = (select account_id, security_id from fin_holding_snapshots where date = ? limit 1)").run(b.date, b.date);
+      return { base: b.v - 1234, day: b.date };
+    });
+    const after = changeOf(await main())!;
+    assert.equal(after.amount, Math.round(total - base));
+    assert.match(after.since, /^[A-Z][a-z]{2} \d+$/);
+    void day;
   });
 
-  it("range links narrow the chart window and an unknown range falls back to 1y", async () => {
+  it("range links slice the chart points and an unknown range falls back to 1y", async () => {
     const m = await main();
     assert.match(m, /class="ranges iv-rng"/);
     for (const r of ["1m", "3m", "6m", "1y", "all"]) assert.match(m, new RegExp(`href="/investments\\?range=${r}"`));
-    assert.match(m, /aria-current="true"[^>]*>1Y|href="\/investments\?range=1y"[^>]*aria-current|aria-current[^>]*href="\/investments\?range=1y"/);
-    const w = await main("/investments?range=3m");
-    assert.match(w, /range=3m"[^>]*aria-current|aria-current[^>]*range=3m"/);
-    const bad = await main("/investments?range=bogus");
-    assert.match(bad, /range=1y"[^>]*aria-current|aria-current[^>]*range=1y"/);
+    const cur = (h: string) => /<a href="\/investments\?range=(\w+)" aria-current="true"/.exec(h)?.[1];
+    const n = async (r: string) => { const h = await main(`/investments?range=${r}`); return { pts: chartPoints(h), cur: cur(h) }; };
+    const [m1, m3, y1, all, bad] = [await n("1m"), await n("3m"), await n("1y"), await n("all"), await n("bogus")];
+    assert.equal(m1.cur, "1m"); assert.equal(m3.cur, "3m"); assert.equal(bad.cur, "1y");
+    assert.ok(m1.pts.length >= 20 && m1.pts.length <= 32, `1m has ${m1.pts.length} points`);
+    assert.ok(m3.pts.length > m1.pts.length && y1.pts.length > m3.pts.length && all.pts.length >= y1.pts.length);
+    assert.equal(bad.pts.length, y1.pts.length);
+  });
+
+  it("uses a full date in the lede for 1M and 3M", async () => {
+    assert.match(strip(await main("/investments?range=1m")), /since [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+    assert.match(strip(await main("/investments?range=1y")), /since [A-Z][a-z]{2} \d{4}\./);
+  });
+
+  it("a stale snapshot (nothing today) still measures from the last one", async () => {
+    const last = withDb((d) => {
+      d.prepare("delete from fin_holding_snapshots where date >= ?").run(iso());
+      return (d.prepare("select max(date) as d from fin_holding_snapshots").get() as { d: string }).d;
+    });
+    const m = await main();
+    const ch = changeOf(m)!;
+    const label = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${last}T00:00:00Z`));
+    assert.ok(ch.since.startsWith(label), `${ch.since} vs ${label}`);
+  });
+
+  it("dividends show $0 with investment activity but none this year, and a dash with no activity at all", async () => {
+    withDb((d) => d.exec("update fin_investment_transactions set subtype = 'buy' where lower(coalesce(subtype,'')) like '%dividend%'"));
+    assert.equal(divFigure(await main()), "$0");
+    withDb((d) => d.exec("delete from fin_investment_transactions"));
+    assert.equal(divFigure(await main()), "—");
   });
 });

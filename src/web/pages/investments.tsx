@@ -2,7 +2,7 @@ import type { C } from "../ctx";
 import { benchmarkSeries, type BenchmarkSeries } from "@/lib/benchmark";
 import { portfolioReturnSeries, type PortfolioReturnResult } from "@/lib/portfolio-return";
 import * as q from "@/lib/queries";
-import { prefs } from "@/lib/settings";
+import { localDate, prefs } from "@/lib/settings";
 import { moneyWhole, percent, plainDate } from "@/lib/format";
 import { alignBenchmarkComparison } from "../../ui/benchmark";
 import { formatSinceMonth, InvestmentsChart } from "../../ui/benchmark-chart";
@@ -39,17 +39,17 @@ function renderGainCell(gain: number | null, currency: string) {
 }
 
 const RANGES = [["1m", 30], ["3m", 91], ["6m", 182], ["1y", 365], ["all", 100000]] as const;
-const DAY = 86400_000;
+const DAY_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const formatSinceDay = (d: string) => { const t = new Date(`${d}T00:00:00Z`); return Number.isNaN(t.getTime()) ? null : DAY_FMT.format(t); };
 
 export async function InvestmentsPage(c: C) {
-  const { baseCurrency: cur } = await prefs();
-  const yearStart = `${new Date().getUTCFullYear()}-01-01`;
+  const { baseCurrency: cur, timezone } = await prefs();
   const [pos, byType, hist, act, divs] = await Promise.all([
     q.holdings(),
     q.holdings({ group_by: "security_type" }),
     q.portfolioHistory({ interval: "day" }),
     q.investmentActivity({ limit: 8 }),
-    q.dividendIncome({ start_date: yearStart }),
+    q.dividendIncome(),
   ]);
 
   if (!pos.rows.length) {
@@ -68,9 +68,14 @@ export async function InvestmentsPage(c: C) {
   const series = hist.series.map((p) => ({ date: String(p.date), value: Number(p.value) }));
   const range = RANGES.find(([k]) => k === c.req.query("range"))?.[0] ?? "1y";
   const days = RANGES.find(([k]) => k === range)![1];
-  const cutoff = new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+  const today = localDate(timezone);
+  const cutoff = localDate(timezone, -days);
   const inRange = series.filter((p) => p.date >= cutoff);
-  const chartSeries = inRange.length >= 2 ? inRange : series;
+  // A range with fewer than two points cannot draw a line: show the full history and mark ALL, not the range asked for.
+  const shortRange = inRange.length < 2;
+  const chartSeries = shortRange ? series : inRange;
+  const activeRange = shortRange ? "all" : range;
+  const sinceLabel = (d: string) => (range === "1m" || range === "3m" ? formatSinceDay(d) : formatSinceMonth(d));
   let bench: BenchmarkSeries | null = null;
   let portfolioReturn: PortfolioReturnResult | null = null;
   if (chartSeries.length >= 2) {
@@ -98,7 +103,7 @@ export async function InvestmentsPage(c: C) {
       : pts[0].value > 0
         ? ((pts[pts.length - 1].value / pts[0].value) - 1) * 100
         : 0;
-    const startLabel = formatSinceMonth(aligned ? aligned.portfolio[0].date : pts[0].date);
+    const startLabel = sinceLabel(aligned ? aligned.portfolio[0].date : pts[0].date);
     lede = `Time-weighted return ${percent(twrPct, { sign: true, digits: 1 })}${startLabel ? ` since ${startLabel}` : ""}.`;
   } else if (chartSeries.length >= 2) {
     const endPt = chartSeries[chartSeries.length - 1];
@@ -106,7 +111,7 @@ export async function InvestmentsPage(c: C) {
     const startPt = (alignedStartDate ? chartSeries.find((p) => p.date === alignedStartDate) : undefined) ?? chartSeries[0];
     const change = endPt.value - startPt.value;
     const spanDays = (Date.parse(`${endPt.date}T00:00:00Z`) - Date.parse(`${startPt.date}T00:00:00Z`)) / 86400_000;
-    const startLabel = formatSinceMonth(startPt.date);
+    const startLabel = sinceLabel(startPt.date);
     const periodPhrase = startLabel && (spanDays < 330 || spanDays > 400) ? `since ${startLabel}` : "over the past year";
     lede =
       Math.round(change) === 0
@@ -116,11 +121,10 @@ export async function InvestmentsPage(c: C) {
   const total = Number(pos.total_value);
   const { totalCostBasis, unrealizedGain: portfolioGain, noBasisCount: noBasis } = summarizePortfolioTotals(pos.rows);
 
-  // Change between the last two daily snapshots. It is a change in value, so deposits and withdrawals are in it.
-  const lastSnap = series[series.length - 1];
-  const prevSnap = series.length >= 2 ? series[series.length - 2] : null;
-  const snapChange = lastSnap && prevSnap ? lastSnap.value - prevSnap.value : null;
-  const snapPct = snapChange != null && prevSnap && prevSnap.value > 0 ? (snapChange / prevSnap.value) * 100 : null;
+  // Live value minus the last snapshot taken before today. Deposits, withdrawals and account changes are in it.
+  const baseSnap = [...series].reverse().find((p) => p.date < today) ?? null;
+  const snapChange = baseSnap ? total - baseSnap.value : null;
+  const snapPct = snapChange != null && baseSnap && baseSnap.value > 0 ? (snapChange / baseSnap.value) * 100 : null;
   const snapGain = snapChange != null ? formatGainLoss(snapChange, { currency: cur, whole: true }) : null;
   const gainPct = portfolioGain != null && totalCostBasis ? (portfolioGain / totalCostBasis) * 100 : null;
   const asOf = pos.rows.map((r) => (r.as_of ? String(r.as_of).slice(0, 10) : "")).sort().pop() || null;
@@ -169,7 +173,7 @@ export async function InvestmentsPage(c: C) {
           {series.length >= 14 ? (
             <nav className="ranges iv-rng" aria-label="Range">
               {RANGES.map(([k]) => (
-                <a key={k} href={`/investments?range=${k}`} aria-current={k === range ? "true" : undefined}>
+                <a key={k} href={`/investments?range=${k}`} aria-current={k === activeRange ? "true" : undefined}>
                   {k.toUpperCase()}
                 </a>
               ))}
@@ -186,11 +190,11 @@ export async function InvestmentsPage(c: C) {
               <dd className={gainToneClass(totalGainFmt.tone)}>{totalGainFmt.text}</dd>
               {gainPct != null ? <dd className="sub desk-only">{percent(gainPct, { sign: true, digits: 1 })} on cost basis</dd> : null}
             </div>
-            {snapGain && prevSnap ? (
+            {snapGain && baseSnap ? (
               <div className="desk-only">
-                <dt className="lab">Change since {plainDate(prevSnap.date, { today: lastSnap.date })}</dt>
+                <dt className="lab">Change since {plainDate(baseSnap.date, { today })}</dt>
                 <dd className={gainToneClass(snapGain.tone)}>{snapGain.text}</dd>
-                <dd className="sub">{snapPct != null ? `${percent(snapPct, { sign: true, digits: 2 })}, ` : ""}includes deposits</dd>
+                <dd className="sub">{snapPct != null ? `${percent(snapPct, { sign: true, digits: 2 })}, ` : ""}includes deposits, withdrawals and account changes</dd>
               </div>
             ) : null}
             <div className="desk-only">
@@ -202,6 +206,55 @@ export async function InvestmentsPage(c: C) {
       </section>
 
       <div className={`iv-grid${act.activity.length ? "" : " no-act"}`}>
+      <section className="sec iv-mix">
+        <div className="sec-m"><h2 className="lab">Mix</h2></div>
+        <div className="sec-b">
+          <div className="sec-h">
+            <h2>Allocation</h2>
+            <span className="meta">
+              {moneyWhole(total, { currency: cur })} in {byType.rows.length} asset {byType.rows.length === 1 ? "class" : "classes"}
+            </span>
+          </div>
+          <div className="iv-bar" role="img" aria-label={byType.rows.map((r) => `${cls(r.key)} ${percent(Number(r.allocation_pct))}`).join(", ")}>
+            {byType.rows.map((r) => (
+              <i
+                key={String(r.key)}
+                style={{ flex: Math.max(Number(r.value), 0.01), background: slotColor(r.key) }}
+                title={`${cls(r.key)}: ${moneyWhole(Number(r.value), { currency: cur })}`}
+              />
+            ))}
+          </div>
+          <table className="iv-tbl iv-al">
+            <thead>
+              <tr>
+                <th>Asset class</th>
+                <th className="r">Share</th>
+                <th className="r">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {byType.rows.map((r) => (
+                <tr key={String(r.key)}>
+                  <td>
+                    <span className="iv-sq" style={{ background: slotColor(r.key) }} />
+                    {cls(r.key)}
+                  </td>
+                  <td className="r">{percent(Number(r.allocation_pct), { digits: 0 })}</td>
+                  <td className="r am"><Amount value={Number(r.value)} currency={cur} /></td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="iv-tot">
+                <td>Total</td>
+                <td className="r">100%</td>
+                <td className="r am"><Amount value={total} currency={cur} /></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
       <section className="sec iv-holdings">
         <div className="sec-m"><h2 className="lab">Positions</h2></div>
         <div className="sec-b">
@@ -314,55 +367,6 @@ export async function InvestmentsPage(c: C) {
               </p>
             </div>
           ) : null}
-        </div>
-      </section>
-
-      <section className="sec iv-mix">
-        <div className="sec-m"><h2 className="lab">Mix</h2></div>
-        <div className="sec-b">
-          <div className="sec-h">
-            <h2>Allocation</h2>
-            <span className="meta">
-              {moneyWhole(total, { currency: cur })} in {byType.rows.length} asset {byType.rows.length === 1 ? "class" : "classes"}
-            </span>
-          </div>
-          <div className="iv-bar" role="img" aria-label={byType.rows.map((r) => `${cls(r.key)} ${percent(Number(r.allocation_pct))}`).join(", ")}>
-            {byType.rows.map((r) => (
-              <i
-                key={String(r.key)}
-                style={{ flex: Math.max(Number(r.value), 0.01), background: slotColor(r.key) }}
-                title={`${cls(r.key)}: ${moneyWhole(Number(r.value), { currency: cur })}`}
-              />
-            ))}
-          </div>
-          <table className="iv-tbl iv-al">
-            <thead>
-              <tr>
-                <th>Asset class</th>
-                <th className="r">Share</th>
-                <th className="r">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byType.rows.map((r) => (
-                <tr key={String(r.key)}>
-                  <td>
-                    <span className="iv-sq" style={{ background: slotColor(r.key) }} />
-                    {cls(r.key)}
-                  </td>
-                  <td className="r">{percent(Number(r.allocation_pct), { digits: 0 })}</td>
-                  <td className="r am"><Amount value={Number(r.value)} currency={cur} /></td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="iv-tot">
-                <td>Total</td>
-                <td className="r">100%</td>
-                <td className="r am"><Amount value={total} currency={cur} /></td>
-              </tr>
-            </tfoot>
-          </table>
         </div>
       </section>
 
