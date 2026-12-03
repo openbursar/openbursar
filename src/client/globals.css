@@ -234,6 +234,8 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .chart-y span { position:absolute; right:0; transform:translateY(-50%); white-space:nowrap; }
 .chart-y::before { content:"$000,000"; visibility:hidden; display:block; height:0; overflow:hidden; }
 .chart-y.narrow::before { content:"$000K"; }
+.chart-y.auto::before { content:none; }
+.chart-y span.chart-y-spacer { position:static; display:block; height:0; visibility:hidden; overflow:hidden; transform:none; }
 .chart-plot { position:relative; height:var(--chart-h, 180px); touch-action:pan-y; }
 .chart-plot svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
 .chart-plot svg * { vector-effect:non-scaling-stroke; }
@@ -252,6 +254,7 @@ a.ms { text-decoration:underline; text-decoration-thickness:1px; text-underline-
 .chart-x span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
 .chart-x span:first-child { transform:none; }
 .chart-x span:last-child { transform:translateX(-100%); }
+.chart-x span:only-child { transform:translateX(-50%); }
 .chart-x.centered span:first-child, .chart-x.centered span:last-child { transform:translateX(-50%); }
 .crosshair { position:absolute; top:0; bottom:0; width:1px; background:var(--text-3); pointer-events:none; }
 .tooltip { position:absolute; top:4px; z-index:3; min-width:128px; padding:8px 10px; border-radius:0; background:var(--surface); border:1px solid var(--text); box-shadow:var(--shadow-overlay); font-size:12px; line-height:16px; pointer-events:none; white-space:nowrap; }
