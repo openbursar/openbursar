@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -455,7 +455,7 @@ async function main() {
       CHROMIUM,
       [
         "--headless=new",
-        "--window-size=1180,830",
+        "--window-size=1360,957",
         "--no-sandbox",
         "--disable-gpu",
         "--hide-scrollbars",
@@ -512,17 +512,17 @@ async function main() {
     const profiles = [
       {
         name: "hero-desktop",
-        width: 1180,
-        height: 830,
-        deviceScaleFactor: 2,
+        width: 1360,
+        height: 957,
+        deviceScaleFactor: 1.5,
         mobile: false,
         screens: [allScreens[0]],
       },
       {
         name: "desktop",
-        width: 900,
-        height: 690,
-        deviceScaleFactor: 4 / 3,
+        width: 1360,
+        height: 1043,
+        deviceScaleFactor: 1.5,
         mobile: false,
         screens: allScreens,
       },
@@ -603,6 +603,11 @@ async function main() {
         }
       }
     }
+
+    // The README shows the same Overview shot as the site hero.
+    const readmeDir = path.join(ROOT, "docs/screenshots");
+    copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-light.png"), path.join(readmeDir, "overview.png"));
+    copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-dark.png"), path.join(readmeDir, "overview-dark.png"));
 
     for (const entry of readdirSync(OUT_DIR)) {
       if (!expectedFiles.has(entry)) {
