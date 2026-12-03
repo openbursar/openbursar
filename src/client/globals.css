@@ -564,6 +564,12 @@ details.menu > summary::-webkit-details-marker { display:none; }
 .alloc { display:flex; gap:2px; height:20px; }
 .alloc > div { border-radius:0; overflow:hidden; min-width:2px; }
 .chart-empty { height:120px; display:grid; place-items:center; text-align:center; font-size:13px; color:var(--text-2); background:var(--surface-2); border-radius:0; padding:0 24px; }
+.sp-step { display:inline-flex; align-items:center; gap:2px; margin-right:12px; }
+.sp-step-label { min-width:150px; text-align:center; white-space:nowrap; font:500 16px/1 var(--font-display); font-variation-settings:"opsz" 24; }
+.sp-step-btn { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; color:var(--text); }
+.sp-step-btn.is-prev svg { transform:rotate(180deg); }
+a.sp-step-btn:hover { background:var(--sel); }
+.sp-step-btn.is-off { color:var(--text-2); opacity:.35; }
 .ranges { display:inline-flex; align-items:center; gap:16px; }
 .ranges a { position:relative; display:inline-flex; align-items:center; min-height:32px; padding:4px 0; font:600 11.5px/1 var(--font-sans); letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); }
 .ranges a:hover { color:var(--text); }
@@ -744,10 +750,14 @@ ol.steps { margin:0; padding:0; list-style:none; }
 .stale { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--text); border-bottom:2px solid var(--warning-mark); padding-bottom:1px; line-height:1.2; }
 
 /* Spending page */
-.sp-cats { --sp-cols:minmax(0,1fr) 170px 48px 112px 124px; margin-top:4px; font-variant-numeric:lining-nums tabular-nums; }
+.sp-cats { --sp-bar-w:170px; --sp-pct-w:48px; --sp-amt-w:112px; --sp-vs-w:124px; --sp-cols:minmax(0,1fr) var(--sp-bar-w) var(--sp-pct-w) var(--sp-amt-w) var(--sp-vs-w); margin-top:4px; font-variant-numeric:lining-nums tabular-nums; }
 .sp-head, .sp-row, .sp-total { display:grid; grid-template-columns:var(--sp-cols); column-gap:18px; align-items:center; }
-.sp-head { height:34px; align-items:end; padding-bottom:8px; border-bottom:1px solid var(--rs); white-space:nowrap; }
+.sp-head { min-height:34px; align-items:end; padding-bottom:8px; border-bottom:1px solid var(--rs); white-space:nowrap; }
 .sp-head .r { text-align:right; }
+.sp-head .r:last-child { white-space:normal; line-height:1.25; }
+.sp-cats.no-vs { --sp-cols:minmax(0,1fr) var(--sp-bar-w) var(--sp-pct-w) var(--sp-amt-w); }
+.sp-vs.sp-over { color:var(--text); font-weight:600; }
+.sp-vs.sp-under, .sp-vs.sp-new, .sp-vs.sp-even { color:var(--text-2); }
 .sp-row { min-height:56px; padding:6px 0; border-bottom:1px solid var(--hair); color:var(--text); }
 .sp-row:hover .sp-n { text-decoration:underline 1px var(--hair-2); text-underline-offset:5px; }
 .sp-n { font-weight:600; min-width:0; }
@@ -834,7 +844,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .led > li, .led > .row { min-height:58px; }
   .gh .tot { font-size:17px; }
   .sp-head { display:none; }
-  .sp-cats { --sp-cols:minmax(0,1fr) auto auto; }
+  .sp-cats, .sp-cats.no-vs { --sp-cols:minmax(0,1fr) auto auto; }
   .sp-row { grid-template-columns:minmax(0,1fr) auto auto; grid-template-areas:"n n amt" "bar pct vs"; row-gap:8px; column-gap:12px; padding:12px 0 13px; min-height:76px; }
   .sp-row .sp-n { grid-area:n; }
   .sp-row .sp-amt { grid-area:amt; }
@@ -1423,15 +1433,18 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 
 /* ---------- Desk Spending (spec-desk-frame §4): below 1100px the page is as before ---------- */
+.sp-said { font-size:13px; margin-top:8px; }
+.sp-legend { display:inline-flex; gap:14px; font:400 13px/1 var(--font-sans); color:var(--text-2); white-space:nowrap; }
+.sp-legend span { display:inline-flex; align-items:center; gap:6px; }
 @media (min-width:1100px) {
-  /* row 1: the spent figure in a wider first column, the three figures to its right, hairlines between */
-  .sec.sp-top { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:auto auto; padding:24px 0 26px; }
+  /* row 1: the spent figure in a wider first column, the typical sentence under it, the figures to its right */
+  .sec.sp-top { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:auto auto 1fr; padding:24px 0 26px; }
   .sp-top > .sec-m, .sp-top > .sec-b { display:contents; }
   .sp-top > .sec-m .lab { grid-column:1; grid-row:1; padding:0; }
-  .sp-top .hero-fig { grid-column:1; grid-row:2; font-size:44px; margin:-20px 0 0 -2px; }
+  .sp-top .hero-fig { grid-column:1; grid-row:2; font-size:44px; margin:6px 0 0 -2px; }
   .sp-top .hero-fig.is-7 { font-size:40px; }
   .sp-top .hero-fig.is-8 { font-size:36px; }
-  .sp-top > .sec-m .said { display:none; }
+  .sp-top .sp-said { grid-column:1; grid-row:3; margin:2px 16px 0 0; }
   .sp-top .figs { grid-column:2 / -1; grid-row:1 / -1; margin:0; padding:0; border-top:0; align-content:start; }
   .sp-top .figs > * { padding:0 24px; border-left:1px solid var(--hair-2); }
   .sp-top .figs dt { min-height:0; padding-top:0; }
@@ -1440,20 +1453,22 @@ ol.steps { margin:0; padding:0; list-style:none; }
 
   /* rows 2 and 3 */
   .sp-grid { display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); align-items:start; }
-  .sp-grid > .sec { display:block; min-width:0; padding:22px 0 26px; }
-  .sp-grid > .sec > .sec-m { display:none; }
+  .sp-grid > .sec, .sp-side > .sec { display:block; min-width:0; padding:22px 0 26px; }
+  .sp-grid .sec > .sec-m { display:none; }
   .sp-grid .sec-h { margin-bottom:8px; }
   .sp-grid .sec-h h2 { font-size:20px; white-space:nowrap; }
   .sp-grid .sec-h .meta { font-size:13px; white-space:nowrap; }
   .sp-grid > .sp-cat { grid-column:1 / 8; grid-row:1; padding-right:16px; }
-  .sp-grid > .sp-trend { grid-column:8 / -1; grid-row:1; align-self:stretch; padding-left:16px; border-left:1px solid var(--hair-2); }
-  .sp-grid.no-trend > .sp-cat { grid-column:1 / -1; padding-right:0; }
+  .sp-grid > .sp-side { grid-column:8 / -1; grid-row:1; align-self:stretch; padding-left:16px; border-left:1px solid var(--hair-2); display:flex; flex-direction:column; min-width:0; }
+  .sp-grid.no-side > .sp-cat { grid-column:1 / -1; padding-right:0; }
   .sp-grid > .sp-merchants { grid-column:1 / 7; grid-row:2; padding-right:16px; }
   .sp-grid > .sp-rec { grid-column:7 / -1; grid-row:2; align-self:stretch; padding-left:16px; border-left:1px solid var(--hair-2); }
   .sp-grid.no-rec > .sp-merchants { grid-column:1 / -1; padding-right:0; }
-  .sp-grid > .sp-trend .col-chart { --chart-h:250px !important; margin-top:18px; }
+  .sp-side > .sp-pace { padding-bottom:14px; }
+  .sp-side > .sp-pace + .sp-trend { border-top:1px solid var(--hair); }
+  .sp-side > .sp-trend .col-chart { --chart-h:220px !important; margin-top:18px; }
   .sp-trend .col-bar { width:40%; max-width:32px; }
-  .sp-grid .sp-cats { --sp-cols:minmax(0,1fr) 96px 40px 92px 104px; }
+  .sp-grid .sp-cats { --sp-bar-w:96px; --sp-pct-w:40px; --sp-amt-w:92px; --sp-vs-w:104px; }
   .sp-grid .sp-head, .sp-grid .sp-row, .sp-grid .sp-total { column-gap:12px; }
   .sp-grid .sp-row { min-height:48px; }
   .sp-grid .sp-head { position:sticky; top:0; z-index:1; background:var(--bg); }
@@ -1462,29 +1477,33 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 @media (min-width:1100px) and (max-width:1359px) {
   .sp-top .figs dt { letter-spacing:.06em; }
-  .sp-top .hero-fig { font-size:40px; margin-top:-17px; }
+  .sp-top .hero-fig { font-size:40px; margin-top:6px; }
   .sp-top .hero-fig.is-7 { font-size:36px; }
   .sp-top .hero-fig.is-8 { font-size:32px; }
   .sp-top .figs > * { padding:0 14px; }
   .sp-top .figs dd:not(.sub) { font-size:28px; }
-  /* tighter: by category and the trend chart each take the full width; merchants and recurring stay side by side */
+  /* tighter: by category takes the full width; the two charts sit side by side under it */
   .sp-grid > .sp-cat { grid-column:1 / -1; grid-row:1; padding-right:0; }
-  .sp-grid .sp-cats { --sp-cols:minmax(0,1fr) 170px 48px 112px 124px; }
+  .sp-grid .sp-cats { --sp-bar-w:170px; --sp-pct-w:48px; --sp-amt-w:112px; --sp-vs-w:124px; }
   .sp-grid .sp-head, .sp-grid .sp-row, .sp-grid .sp-total { column-gap:18px; }
-  .sp-grid > .sp-trend { grid-column:1 / -1; grid-row:2; padding-left:0; border-left:0; }
+  .sp-grid > .sp-side { grid-column:1 / -1; grid-row:2; padding-left:0; border-left:0; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); column-gap:32px; }
+  .sp-side > :only-child { grid-column:1 / -1; }
+  .sp-side > .sp-pace + .sp-trend { border-top:0; border-left:1px solid var(--hair-2); padding-left:16px; }
+  .sp-side > .sp-pace { padding-right:16px; padding-bottom:26px; }
+  .sp-side > .sp-trend .col-chart { --chart-h:190px !important; }
   .sp-grid > .sp-merchants { grid-row:3; padding-right:14px; }
   .sp-grid > .sp-rec { grid-row:3; padding-left:14px; }
-  .sp-grid.no-trend > .sp-merchants, .sp-grid.no-trend > .sp-rec { grid-row:2; }
+  .sp-grid.no-side > .sp-merchants, .sp-grid.no-side > .sp-rec { grid-row:2; }
 }
 @media (min-width:1360px) {
-  /* the plot grows so the column ends level with By category's total line */
-  .sp-grid > .sp-trend { display:flex; flex-direction:column; align-items:stretch; }
-  .sp-grid > .sp-trend > .sec-b { flex:1; width:100%; display:flex; flex-direction:column; min-height:0; }
-  .sp-grid > .sp-trend .col-chart { flex:1; display:flex; flex-direction:column; min-height:0; }
-  .sp-grid > .sp-trend .col-chart .chart { flex:1; grid-template-rows:minmax(0,1fr) auto; }
-  .sp-grid > .sp-trend .col-chart .chart-y, .sp-grid > .sp-trend .col-chart .chart-plot { height:auto; min-height:250px; }
+  /* the trend plot grows so the column ends level with By category's total line */
+  .sp-side > .sp-trend { flex:1; display:flex; flex-direction:column; }
+  .sp-side > .sp-trend > .sec-b { flex:1; width:100%; display:flex; flex-direction:column; min-height:0; }
+  .sp-side > .sp-trend .col-chart { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .sp-side > .sp-trend .col-chart .chart { flex:1; grid-template-rows:minmax(0,1fr) auto; }
+  .sp-side > .sp-trend .col-chart .chart-y, .sp-side > .sp-trend .col-chart .chart-plot { height:auto; min-height:180px; }
 }
 @media (min-width:1360px) and (max-width:1439px) {
-  /* 12 labels no longer fit side by side: every second one, counted back from the current month (..., AUG, OCT, DEC) */
-  .sp-trend .col-x span:nth-child(odd) { visibility:hidden; }
+  /* 12 labels no longer fit side by side: every second one, counted back from the last month (..., AUG, OCT, DEC), for any number of months */
+  .sp-trend .col-x span:nth-last-child(even) { visibility:hidden; }
 }

@@ -478,17 +478,85 @@ describe("Desk Spending", () => {
   const strip = (s: string | undefined) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
   const main = async (p = "/spending") => { const h = (await owner.req(p)).text; return h.slice(h.indexOf('id="main"')); };
 
-  it("keeps DOM order = reading order: figures, category, trend, merchants, recurring", async () => {
+  it("keeps DOM order = reading order: figures, category, pace chart, trend, merchants, recurring", async () => {
     const m = await main();
-    const at = ["sec is-strong sp-top", "sp-grid", "sec sp-cat", "sec sp-trend", "sec sp-merchants", "sec sp-rec"].map((c) => m.indexOf(c));
+    const at = ["sec is-strong sp-top", "sp-grid", "sec sp-cat", "sp-side", "sec sp-pace", "sec sp-trend", "sec sp-merchants", "sec sp-rec"].map((c) => m.indexOf(c));
     assert.ok(at.every((i) => i >= 0), `all blocks present: ${at}`);
     assert.deepEqual([...at].sort((a, b) => a - b), at);
   });
 
   it("page head carries the period label with the real dates, and no second rule class", async () => {
-    const m = await main("/spending?days=90");
-    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 90 days · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
+    const m = await main("/spending?period=3m");
+    assert.match(m, /class="lab page-eyebrow"[^>]*>Last 3 months · [A-Z][a-z]{2} \d{1,2}(, \d{4})? to [A-Z][a-z]{2} \d{1,2}(, \d{4})?</);
     assert.match(m, /<h1[^>]*>Spending<\/h1>/);
+  });
+
+  it("the old ?days links land on this month, 3 months and year", async () => {
+    assert.match(await main("/spending?days=30"), /page-eyebrow[^>]*>[A-Z][a-z]+ \d{4} · /);
+    assert.match(await main("/spending?days=90"), /page-eyebrow[^>]*>Last 3 months · /);
+    assert.match(await main("/spending?days=365"), /page-eyebrow[^>]*>Year to date · /);
+  });
+
+  it("invalid or future months fall back to the current month", async () => {
+    const cur = /page-eyebrow[^>]*>([A-Z][a-z]+ \d{4}) · /.exec(await main("/spending"))?.[1];
+    assert.ok(cur);
+    for (const bad of ["2099-01", "nope", "2026-13"]) {
+      assert.equal(/page-eyebrow[^>]*>([A-Z][a-z]+ \d{4}) · /.exec(await main(`/spending?period=month&month=${bad}`))?.[1], cur, bad);
+    }
+  });
+
+  it("the stepper and tabs are plain links; Next is disabled at the current month", async () => {
+    const m = await main();
+    assert.match(m, /class="sp-step"/);
+    assert.match(m, /href="\/spending\?period=month&(amp;)?month=\d{4}-\d{2}"/, "previous month link");
+    assert.match(m, /href="\/spending\?period=3m"/);
+    assert.match(m, /href="\/spending\?period=year"/);
+    const step = /<nav class="sp-step"[\s\S]*?<\/nav>/.exec(m)?.[0] ?? "";
+    assert.match(step, /is-off/);
+  });
+
+  it("category rows link to Transactions with the category and the period's dates", async () => {
+    const m = await main("/spending?period=3m");
+    assert.match(m, /href="\/transactions\?category=[^"]+&(amp;)?from=\d{4}-\d{2}-01&(amp;)?to=\d{4}-\d{2}-\d{2}"/);
+    assert.doesNotMatch(m, /start_date|end_date/);
+  });
+
+  it("3m and year drop the typical-month chart and label the column vs. the previous period", async () => {
+    for (const [p, head] of [["3m", "vs. previous 3 months"], ["year", "vs. previous year"]]) {
+      const m = await main(`/spending?period=${p}`);
+      assert.match(strip(m), new RegExp(head));
+      assert.doesNotMatch(m, /sec sp-pace/);
+      assert.match(m, /sec sp-trend/);
+      assert.doesNotMatch(m, /Against typical/);
+    }
+  });
+
+  it("a stepped-back month compares the whole month and never says 'by <date>'", async () => {
+    const prev = /href="(\/spending\?period=month&(?:amp;)?month=\d{4}-\d{2})"/.exec(await main())?.[1]?.replace(/&amp;/g, "&");
+    assert.ok(prev);
+    const m = await main(prev);
+    assert.doesNotMatch(strip(m), /than a typical month by/);
+    assert.match(m, /sec sp-pace/);
+  });
+
+  it("Overview and Spending show the same typical figure", async () => {
+    const dollars = (h: string, re: RegExp) => re.exec(strip(h))?.[1]?.replace(/[^\d]/g, "");
+    const ov = (await owner.req("/")).text;
+    const sp = await main();
+    const a = dollars(ov, /(\$[\d,]+) (?:less|more) than typical by/);
+    const b = dollars(sp, /(\$[\d,]+) (?:less|more) than a typical month by/);
+    if (a === undefined && b === undefined) {
+      assert.match(strip(ov) + strip(sp), /on pace|typical/i);
+    } else {
+      assert.equal(a, b);
+    }
+  });
+
+  it("the typical chart and column appear together or not at all", async () => {
+    const m = await main();
+    const col = /Against typical/.test(m);
+    const dashed = /sp-pace[\s\S]*Typical/.test(m);
+    assert.equal(col, dashed);
   });
 
   it("the headline equals the category total", async () => {
