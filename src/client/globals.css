@@ -1428,7 +1428,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
   .sec.sp-top { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:auto auto; padding:24px 0 26px; }
   .sp-top > .sec-m, .sp-top > .sec-b { display:contents; }
   .sp-top > .sec-m .lab { grid-column:1; grid-row:1; padding:0; }
-  .sp-top .hero-fig { grid-column:1; grid-row:2; font-size:44px; margin:10px 0 0 -2px; }
+  .sp-top .hero-fig { grid-column:1; grid-row:2; font-size:44px; margin:-20px 0 0 -2px; }
   .sp-top .hero-fig.is-7 { font-size:40px; }
   .sp-top .hero-fig.is-8 { font-size:36px; }
   .sp-top > .sec-m .said { display:none; }
@@ -1462,7 +1462,7 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 @media (min-width:1100px) and (max-width:1359px) {
   .sp-top .figs dt { letter-spacing:.06em; }
-  .sp-top .hero-fig { font-size:40px; }
+  .sp-top .hero-fig { font-size:40px; margin-top:-17px; }
   .sp-top .hero-fig.is-7 { font-size:36px; }
   .sp-top .hero-fig.is-8 { font-size:32px; }
   .sp-top .figs > * { padding:0 14px; }
@@ -1478,9 +1478,13 @@ ol.steps { margin:0; padding:0; list-style:none; }
 }
 @media (min-width:1360px) {
   /* the plot grows so the column ends level with By category's total line */
-  .sp-grid > .sp-trend { display:flex; flex-direction:column; }
-  .sp-grid > .sp-trend > .sec-b { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .sp-grid > .sp-trend { display:flex; flex-direction:column; align-items:stretch; }
+  .sp-grid > .sp-trend > .sec-b { flex:1; width:100%; display:flex; flex-direction:column; min-height:0; }
   .sp-grid > .sp-trend .col-chart { flex:1; display:flex; flex-direction:column; min-height:0; }
   .sp-grid > .sp-trend .col-chart .chart { flex:1; grid-template-rows:minmax(0,1fr) auto; }
   .sp-grid > .sp-trend .col-chart .chart-y, .sp-grid > .sp-trend .col-chart .chart-plot { height:auto; min-height:250px; }
+}
+@media (min-width:1360px) and (max-width:1439px) {
+  /* 12 labels no longer fit side by side: every second one (JAN, MAR, ...) */
+  .sp-trend .col-x span:nth-child(even) { visibility:hidden; }
 }
