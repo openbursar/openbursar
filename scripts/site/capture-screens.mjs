@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -318,6 +318,29 @@ function createCdpClient(wsUrl) {
   });
 }
 
+// The demo app has no clock hook, so every process that reads "today" gets the
+// same shifted clock: real time moved so that the date is PIN_DATE. The server
+// loads the shim through NODE_OPTIONS, the browser through
+// Page.addScriptToEvaluateOnNewDocument, and this script patches its own Date.
+const PIN_DATE = process.env.OB_SHOT_DATE || "2026-11-24";
+const PIN_OFFSET_MS = (() => {
+  const real = new Date();
+  const target = Date.parse(`${PIN_DATE}T00:00:00Z`);
+  const todayStart = Date.UTC(real.getUTCFullYear(), real.getUTCMonth(), real.getUTCDate());
+  return target - todayStart;
+})();
+const CLOCK_SHIM = `(() => {
+  const off = ${PIN_OFFSET_MS};
+  const RealDate = Date;
+  class ShiftedDate extends RealDate {
+    constructor(...a) { if (a.length === 0) super(RealDate.now() + off); else super(...a); }
+    static now() { return RealDate.now() + off; }
+  }
+  globalThis.Date = ShiftedDate;
+})();`;
+
+(0, eval)(CLOCK_SHIM);
+
 function seedReviewAndBenchmarks(dbFile) {
   const db = new DatabaseSync(dbFile);
   try {
@@ -398,6 +421,8 @@ async function main() {
     const port = await freePort();
     const origin = `http://localhost:${port}`;
     let serverLog = "";
+    const shimFile = path.join(tmpDir, "clock-shim.cjs");
+    writeFileSync(shimFile, CLOCK_SHIM);
     serverProc = spawn(process.execPath, [path.join(ROOT, "dist/server.mjs")], {
       cwd: tmpDir,
       stdio: ["ignore", "pipe", "pipe"],
@@ -409,6 +434,7 @@ async function main() {
         HOST: "127.0.0.1",
         OB_DB_PATH: dbFile,
         OB_SYNC: "off",
+        NODE_OPTIONS: `--require ${shimFile}`,
       },
     });
     serverProc.stdout.on("data", (d) => (serverLog += d));
@@ -455,7 +481,7 @@ async function main() {
       CHROMIUM,
       [
         "--headless=new",
-        "--window-size=1180,830",
+        "--window-size=1200,844",
         "--no-sandbox",
         "--disable-gpu",
         "--hide-scrollbars",
@@ -489,6 +515,7 @@ async function main() {
 
     cdp = await createCdpClient(pageTarget.webSocketDebuggerUrl);
     await cdp.send("Page.enable");
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK_SHIM });
     await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
 
@@ -512,17 +539,17 @@ async function main() {
     const profiles = [
       {
         name: "hero-desktop",
-        width: 1180,
-        height: 830,
+        width: 1200,
+        height: 844,
         deviceScaleFactor: 2,
         mobile: false,
         screens: [allScreens[0]],
       },
       {
         name: "desktop",
-        width: 900,
-        height: 690,
-        deviceScaleFactor: 4 / 3,
+        width: 1200,
+        height: 920,
+        deviceScaleFactor: 2,
         mobile: false,
         screens: allScreens,
       },
@@ -603,6 +630,11 @@ async function main() {
         }
       }
     }
+
+    // The README shows the same Overview shot as the site hero.
+    const readmeDir = path.join(ROOT, "docs/screenshots");
+    copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-light.png"), path.join(readmeDir, "overview.png"));
+    copyFileSync(path.join(OUT_DIR, "overview-hero-desktop-dark.png"), path.join(readmeDir, "overview-dark.png"));
 
     for (const entry of readdirSync(OUT_DIR)) {
       if (!expectedFiles.has(entry)) {

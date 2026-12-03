@@ -410,12 +410,12 @@ function renderPickerPage({ guidesBySlug, securityHref, includeHosted = false })
 }
 
 const SCREEN_ALTS = {
-  overview: "OpenBursar Overview page with demo data: net worth $177,257 and a one-year chart.",
+  overview: "OpenBursar Overview page with demo data: net worth $174,645 with a one-year chart, items to review, upcoming bills and recent transactions, beside the account rail.",
   transactions:
     "OpenBursar Transactions page with demo data: searchable ledger across accounts with categories and review indicators.",
   investments:
-    "OpenBursar Investments page with demo data: $119,761 portfolio with time-weighted return compared against the S&P 500.",
-  spending: "OpenBursar Spending page with demo data: $5,437 spent over 30 days by category and daily average.",
+    "OpenBursar Investments page with demo data: $117,863 portfolio with time-weighted return compared against the S&P 500.",
+  spending: "OpenBursar Spending page with demo data: $5,089 spent so far this month by category, against a typical month.",
 };
 
 function renderScreenPicture(name) {
@@ -427,7 +427,7 @@ function renderScreenPicture(name) {
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/${name}-desktop-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/${name}-desktop-dark.png">
   <source type="image/webp" srcset="/assets/screens/${name}-desktop-light.webp">
-  <img src="/assets/screens/${name}-desktop-light.png" width="900" height="690" alt="${escapeHtml(SCREEN_ALTS[name])}" loading="lazy" decoding="async">
+  <img src="/assets/screens/${name}-desktop-light.png" width="1200" height="920" alt="${escapeHtml(SCREEN_ALTS[name])}" loading="lazy" decoding="async">
 </picture>`;
 }
 
@@ -540,7 +540,7 @@ function renderLandingPage({ root, securityHref, guidesBySlug, includeHosted = f
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-hero-desktop-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="/assets/screens/overview-hero-desktop-dark.png">
   <source type="image/webp" srcset="/assets/screens/overview-hero-desktop-light.webp">
-  <img src="/assets/screens/overview-hero-desktop-light.png" width="1180" height="830" alt="${escapeHtml(SCREEN_ALTS.overview)}" loading="eager" decoding="async">
+  <img src="/assets/screens/overview-hero-desktop-light.png" width="1200" height="844" alt="${escapeHtml(SCREEN_ALTS.overview)}" loading="eager" decoding="async">
 </picture>`;
   const overviewPhonePic = `<picture>
   <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="/assets/screens/overview-phone-light.webp">
