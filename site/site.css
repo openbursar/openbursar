@@ -442,8 +442,11 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
 .guide header + p { margin-top: 24px; }
 .guide h2 + p, .guide h3 + p, .guide h4 + p { margin-top: 10px; }
 .guide p + p { margin-top: 12px; }
-.guide a:not(.s-btn):not(.path-link):not(.g-fig-view):not(.g-shot-view) { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.guide a:not(.s-btn):not(.path-link):not(.g-fig-view):not(.g-shot-view):hover { color: var(--accent-hover); }
+.guide a:not(.s-btn):not(.path-link):not(.g-fig-view):not(.g-shot-view):not(.g-img-link) { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.guide a:not(.s-btn):not(.path-link):not(.g-fig-view):not(.g-shot-view):not(.g-img-link):hover { color: var(--accent-hover); }
+.guide p.g-cta, .guide ol.g-olist > li p.g-cta, .guide ul.g-list > li p.g-cta { margin: 14px 0 6px; }
+.guide a.g-img-link, .g-img-link { display: inline-block; line-height: 0; vertical-align: middle; text-decoration: none; }
+.g-img-link img { display: block; max-width: 100%; height: auto; }
 
 /* Lists & plain numbered instruction steps (spec §15: 1px --text border box) */
 .guide ul.g-list { margin-top: 14px; border-top: 1px solid var(--rs); }
@@ -594,6 +597,7 @@ table.src { width: 100%; border-collapse: collapse; font-size: 15.5px; }
   .dg .opts .opt { padding: 12px 11px 14px; }
   .opts > .opt:nth-child(odd):last-child { grid-column: 1 / -1; }
   .path li small { flex-shrink: 0; margin-left: auto; }
+  .g-cta .s-btn { width: 100%; }
   .g-fig { width: 100%; padding-right: 4px; }
   .guide a.g-fig-view, .g-fig-view { box-shadow: 4px 4px 0 var(--hair-2); }
   .g-shot { width: 100%; }
